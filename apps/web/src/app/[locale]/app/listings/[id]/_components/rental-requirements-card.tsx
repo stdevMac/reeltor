@@ -8,7 +8,13 @@ import { getQualificationSchema } from '@reeltor/listings/qualification';
 import type { MarketCode } from '@reeltor/listings/markets';
 import { setRentalRequirementsAction } from '../_actions';
 import { TagInput } from '../../../settings/_components/tag-input';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_EYEBROW,
+  APP_INPUT,
+  APP_PANEL,
+} from '@/components/app-chrome';
 
 function summary(reqs: RentalRequirements | null, market: string | null, labels: { months: string; petsYes: string; petsNo: string }): string | null {
   if (!reqs) return null;
@@ -128,7 +134,7 @@ export function RentalRequirementsCard({
 
   if (editing) {
     return (
-      <form onSubmit={handleSave} className="rounded-md border border-sand-300/20 bg-sand-300/[0.04] px-3 py-3">
+      <form onSubmit={handleSave} className="rounded-xl border border-sand-300/20 bg-sand-300/[0.04] p-4">
         <p className={`${APP_EYEBROW} text-sand-200`}>
           {labels.title}
         </p>
@@ -144,7 +150,7 @@ export function RentalRequirementsCard({
               max={10}
               step={0.5}
               defaultValue={editDefault.incomeMultiple ?? ''}
-              className="mt-1.5 w-full rounded-md border border-white/10 bg-white/[0.02] px-3 py-2 text-[14.5px] text-neutral-100 outline-none transition focus:border-sand-300/60 focus:bg-white/[0.04]"
+              className={`mt-1.5 ${APP_INPUT}`}
             />
           </label>
 
@@ -156,7 +162,7 @@ export function RentalRequirementsCard({
               {suggested.map((key) => (
                 <label
                   key={key}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/10 bg-white/[0.02] px-3 py-1.5 text-[13px] text-neutral-200 transition has-checked:border-sand-300/60 has-checked:bg-sand-300/[0.08] has-checked:text-sand-100"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-white/[0.08] bg-surface-elevated px-3 py-1.5 text-xs font-medium text-neutral-200 transition-colors duration-150 ease-out has-checked:border-sand-300/60 has-checked:bg-sand-300/[0.08] has-checked:text-sand-100"
                 >
                   <input
                     type="checkbox"
@@ -192,7 +198,7 @@ export function RentalRequirementsCard({
               max={12}
               step={0.5}
               defaultValue={editDefault.upfrontMonths ?? ''}
-              className="mt-1.5 w-full rounded-md border border-white/10 bg-white/[0.02] px-3 py-2 text-[14.5px] text-neutral-100 outline-none transition focus:border-sand-300/60 focus:bg-white/[0.04]"
+              className={`mt-1.5 ${APP_INPUT}`}
             />
           </label>
 
@@ -205,7 +211,7 @@ export function RentalRequirementsCard({
               defaultValue={
                 editDefault.petsAllowed == null ? '' : editDefault.petsAllowed ? 'yes' : 'no'
               }
-              className="mt-1.5 w-full rounded-md border border-white/10 bg-white/[0.02] px-3 py-2 text-[14.5px] text-neutral-100 outline-none transition focus:border-sand-300/60 focus:bg-white/[0.04]"
+              className={`mt-1.5 ${APP_INPUT}`}
             >
               <option value="">{labels.petsUnset}</option>
               <option value="yes">{labels.petsYes}</option>
@@ -222,22 +228,22 @@ export function RentalRequirementsCard({
               maxLength={500}
               rows={2}
               defaultValue={editDefault.otherConditions ?? ''}
-              className="mt-1.5 w-full rounded-md border border-white/10 bg-white/[0.02] px-3 py-2 text-[14.5px] text-neutral-100 outline-none transition focus:border-sand-300/60 focus:bg-white/[0.04]"
+              className={`mt-1.5 ${APP_INPUT}`}
             />
           </label>
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
           <button
             type="submit"
             disabled={saving}
-            className="rounded-full bg-sand-200 px-4 py-2 text-[13px] font-medium text-neutral-950 transition hover:bg-sand-100 active:scale-[0.98] disabled:opacity-50"
+            className={APP_BTN_PRIMARY}
           >
             {saving ? 'Saving…' : labels.save}
           </button>
           <button
             type="button"
             onClick={handleBackToDefault}
-            className="rounded-full border border-white/10 px-4 py-2 text-[13px] font-medium text-neutral-300 transition hover:bg-white/[0.04]"
+            className={APP_BTN_SECONDARY}
           >
             {labels.backToDefault}
           </button>
@@ -247,19 +253,19 @@ export function RentalRequirementsCard({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-md border border-white/[0.06] bg-white/[0.015] px-3 py-3">
+    <div className={`${APP_PANEL} flex flex-wrap items-center gap-3`}>
       <div className="flex-1">
         <p className={`${APP_EYEBROW} text-sand-200`}>
           {labels.title}
         </p>
-        <p className="mt-1.5 max-w-[60ch] text-[13px] leading-relaxed text-neutral-400">
+        <p className="mt-1.5 max-w-[60ch] text-sm leading-relaxed text-neutral-400">
           {listingReqs ? defaultSummary : `${labels.usingDefault}${agentReqs ? ` · ${defaultSummary}` : ''}`}
         </p>
       </div>
       <button
         type="button"
         onClick={() => setEditing(true)}
-        className="rounded-full border border-white/10 px-4 py-2 text-[13px] font-medium text-neutral-300 transition hover:bg-white/[0.04]"
+        className={APP_BTN_SECONDARY}
       >
         {listingReqs ? labels.customizeLabel : labels.customizeLabel}
       </button>

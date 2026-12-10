@@ -59,15 +59,15 @@ export default async function HelpIndexPage({
   const articles = getHelpArticles(locale);
 
   return (
-    <main id="main-content" tabIndex={-1} className="relative outline-none">
+    <main id="main-content" tabIndex={-1} className="relative focus-visible:outline-none">
       {await MarketingShellNav({ locale })}
 
       <section className="mx-auto max-w-[820px] px-6 py-24">
         <Reveal>
-          <h1 className="font-display text-[38px] font-semibold leading-[1.05] tracking-tighter text-neutral-50">
+          <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 md:text-4xl">
             {t('indexTitle')}
           </h1>
-          <p className="mt-4 max-w-[62ch] text-[16px] leading-relaxed text-neutral-400">
+          <p className="mt-4 max-w-[62ch] text-base leading-relaxed text-neutral-400">
             {t('indexIntro')}
           </p>
         </Reveal>
@@ -83,12 +83,12 @@ export default async function HelpIndexPage({
               >
                 <Link
                   href={helpHref(locale, slug)}
-                  className="block rounded-2xl border border-white/[0.06] bg-white/[0.015] p-6 transition hover:border-sand-300/30 hover:bg-white/[0.03]"
+                  className="block rounded-2xl border border-white/[0.08] bg-surface p-6 transition-colors duration-150 ease-out hover:border-white/[0.16] hover:bg-surface-elevated"
                 >
-                  <span className="block text-[16px] font-medium text-neutral-100">
+                  <span className="block text-base font-medium text-neutral-100">
                     {article.title}
                   </span>
-                  <span className="mt-2 block text-[14px] leading-relaxed text-neutral-400">
+                  <span className="mt-2 block text-sm leading-relaxed text-neutral-400">
                     {article.summary}
                   </span>
                 </Link>

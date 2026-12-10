@@ -9,6 +9,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { CircleNotch } from '@phosphor-icons/react';
 
 interface StatusResponse {
   status: 'pending' | 'succeeded' | 'failed' | null;
@@ -93,7 +94,7 @@ export function ImportStatus({
     return (
       <div
         role="alert"
-        className="mt-4 rounded-lg border surface-error px-4 py-3 text-[13px]"
+        className="mt-4 rounded-xl border surface-error px-4 py-3 text-sm"
       >
         {failureReason}
       </div>
@@ -104,7 +105,7 @@ export function ImportStatus({
     return (
       <div
         role="alert"
-        className="mt-4 rounded-lg border surface-error px-4 py-3 text-[13px]"
+        className="mt-4 rounded-xl border surface-error px-4 py-3 text-sm"
       >
         {timeoutLabel}
       </div>
@@ -113,13 +114,15 @@ export function ImportStatus({
   return (
     <div
       role="status"
-      className="mt-4 flex items-center gap-3 rounded-lg border border-white/10 bg-white/[0.02] px-4 py-3"
+      className="mt-4 flex items-center gap-3 rounded-xl border border-white/[0.08] bg-surface-elevated px-4 py-3"
     >
-      <span
+      <CircleNotch
+        size={16}
+        weight="bold"
         aria-hidden="true"
-        className="h-4 w-4 animate-spin rounded-full border-2 border-sand-300/30 border-t-sand-200"
+        className="animate-spin text-sand-200 motion-reduce:animate-none"
       />
-      <p className="text-[13px] text-neutral-300">{label}</p>
+      <p className="text-sm text-neutral-300">{label}</p>
     </div>
   );
 }

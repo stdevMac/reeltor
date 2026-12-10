@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import QRCode from 'qrcode';
 import { Warning } from '@phosphor-icons/react';
+import { APP_CARD } from '@/components/app-chrome';
 
 export function EvolutionQrPanel({
   locale,
@@ -75,9 +76,9 @@ export function EvolutionQrPanel({
       <div
         role="alert"
         data-testid="evolution-tos-warning"
-        className="flex items-start gap-3 rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4 text-[13.5px] leading-relaxed text-amber-100"
+        className="flex items-start gap-3 rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4 text-sm leading-relaxed text-amber-100"
       >
-        <Warning size={20} weight="fill" className="mt-0.5 shrink-0 text-amber-300" />
+        <Warning size={20} weight="fill" className="mt-0.5 shrink-0 text-amber-300" aria-hidden="true" />
         <div>
           <p className="font-semibold text-amber-50">
             {t('channels.evolutionTosTitle')}
@@ -95,15 +96,15 @@ export function EvolutionQrPanel({
       </div>
 
       {!paired && (
-        <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
-          <p className="text-[13.5px] font-medium text-neutral-200">{statusText}</p>
+        <div className={`${APP_CARD} p-5`}>
+          <p className="text-sm font-medium text-neutral-200">{statusText}</p>
           {qrDataUrl ? (
             <div className="mt-4 inline-block rounded-xl bg-white p-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={qrDataUrl} alt={t('evolution.qrAlt')} className="h-56 w-56" />
             </div>
           ) : (
-            <p className="mt-2 text-[12.5px] text-neutral-400">
+            <p className="mt-2 text-xs text-neutral-400">
               {t('evolution.startProfileHint')}{' '}
               <code className="font-mono text-sand-200">--profile whatsapp-qr</code>
             </p>

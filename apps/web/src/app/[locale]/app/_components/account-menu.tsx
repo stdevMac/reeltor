@@ -137,7 +137,7 @@ export function AccountMenu({
     <div
       ref={rootRef}
       data-testid="account-surface"
-      className="relative border-t border-white/[0.05] px-2 pb-2 pt-2 group-data-[collapsed=true]/sidebar:px-1.5 group-data-[collapsed=true]/sidebar:pb-2"
+      className="relative border-t border-white/[0.08] px-2 pb-2 pt-2 group-data-[collapsed=true]/sidebar:px-2 group-data-[collapsed=true]/sidebar:pb-2"
     >
       {open && (
         <div
@@ -145,10 +145,10 @@ export function AccountMenu({
           id={menuId}
           role="menu"
           aria-label={labels.trigger}
-          className="absolute bottom-full left-2 z-50 mb-2 w-56 overflow-hidden rounded-xl border border-white/[0.09] bg-neutral-900 p-1.5 shadow-2xl shadow-neutral-950/50"
+          className="absolute bottom-full left-2 z-50 mb-2 w-56 overflow-hidden rounded-xl border border-white/[0.08] bg-surface-elevated p-2 shadow-2xl shadow-black/50"
         >
-          <Link href="/app/settings" role="menuitem" onClick={() => setOpen(false)} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12px] text-neutral-200 transition hover:bg-white/[0.05] active:scale-[0.99]">
-            <Gear size={17} weight="regular" aria-hidden="true" />
+          <Link href="/app/settings" role="menuitem" onClick={() => setOpen(false)} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-neutral-200 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-50">
+            <Gear size={16} weight="regular" aria-hidden="true" />
             {labels.settings}
           </Link>
           {isAdmin && (
@@ -156,13 +156,13 @@ export function AccountMenu({
               href="/app/admin"
               role="menuitem"
               onClick={() => setOpen(false)}
-              className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12px] text-neutral-200 transition hover:bg-white/[0.05] active:scale-[0.99]"
+              className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-neutral-200 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-50"
             >
-              <ShieldCheck size={17} weight="regular" aria-hidden="true" />
+              <ShieldCheck size={16} weight="regular" aria-hidden="true" />
               {labels.admin}
             </Link>
           )}
-          <div className="my-1 border-t border-white/[0.06]" />
+          <div className="my-1 border-t border-white/[0.08]" />
           <p className={`flex items-center gap-2 px-2.5 py-1 ${APP_EYEBROW} text-neutral-500`}>
             <Translate size={14} aria-hidden="true" /> {labels.language}
           </p>
@@ -180,7 +180,7 @@ export function AccountMenu({
                 }
               }}
               aria-current={locale === account.locale ? 'true' : undefined}
-              className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-neutral-300 transition hover:bg-white/[0.05] hover:text-neutral-50"
+              className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-neutral-300 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-50"
             >
               <span className="flex items-center gap-2.5">
                 <LocaleFlag locale={locale} size={16} />
@@ -190,12 +190,12 @@ export function AccountMenu({
             </button>
           ))}
           {onCookiePreferences && (
-            <button type="button" role="menuitem" onClick={() => { setOpen(false); onCookiePreferences(triggerRef.current); }} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12px] text-neutral-300 transition hover:bg-white/[0.05] hover:text-neutral-50">
-              <Cookie size={17} aria-hidden="true" /> {labels.cookies}
+            <button type="button" role="menuitem" onClick={() => { setOpen(false); onCookiePreferences(triggerRef.current); }} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-neutral-300 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-50">
+              <Cookie size={16} aria-hidden="true" /> {labels.cookies}
             </button>
           )}
-          <div className="my-1 border-t border-white/[0.06]" />
-          <div role="none" className="px-2.5 py-2 text-[12px] text-neutral-300 [&_button]:w-full [&_button]:text-left [&_button]:transition [&_button:hover]:text-neutral-50">
+          <div className="my-1 border-t border-white/[0.08]" />
+          <div role="none" className="px-2.5 py-2 text-xs text-neutral-300 [&_button]:w-full [&_button]:text-left [&_button]:transition-colors [&_button]:duration-150 [&_button]:ease-out [&_button:hover]:text-neutral-50">
             {signOut}
           </div>
         </div>
@@ -219,20 +219,20 @@ export function AccountMenu({
             setOpen(true);
           }
         }}
-        className="group/account flex w-full items-center gap-2.5 rounded-xl border border-white/[0.07] bg-white/[0.025] p-2 text-left transition hover:border-sand-300/25 hover:bg-sand-300/[0.05] active:scale-[0.985] group-data-[collapsed=true]/sidebar:justify-center group-data-[collapsed=true]/sidebar:border-transparent group-data-[collapsed=true]/sidebar:bg-transparent group-data-[collapsed=true]/sidebar:p-1.5 group-data-[collapsed=true]/sidebar:hover:border-white/[0.08] group-data-[collapsed=true]/sidebar:hover:bg-white/[0.04]"
+        className="group/account flex w-full items-center gap-2.5 rounded-xl border border-white/[0.08] bg-surface p-2 text-left transition-colors duration-150 ease-out hover:border-sand-300/30 hover:bg-surface-elevated group-data-[collapsed=true]/sidebar:justify-center group-data-[collapsed=true]/sidebar:border-transparent group-data-[collapsed=true]/sidebar:bg-transparent group-data-[collapsed=true]/sidebar:p-1.5 group-data-[collapsed=true]/sidebar:hover:border-white/[0.08] group-data-[collapsed=true]/sidebar:hover:bg-surface-hover"
       >
         <AccountAvatar
           account={account}
           testId="account-avatar"
-          className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/[0.09] bg-sand-300/[0.12] font-display text-[12px] font-semibold text-sand-100"
+          className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/[0.10] bg-sand-300/[0.12] font-display text-xs font-semibold text-sand-100"
         />
         <span className="min-w-0 flex-1 group-data-[collapsed=true]/sidebar:hidden">
-          <span className="block truncate text-[12.5px] font-medium text-neutral-100">{account.name}</span>
-          <span className="block truncate text-[10.5px] text-neutral-500">{account.email}</span>
-          <span className="mt-0.5 block truncate text-[11px] font-medium text-sand-200/80">{account.planLabel}</span>
+          <span className="block truncate text-xs font-medium text-neutral-100">{account.name}</span>
+          <span className="block truncate text-[11px] text-neutral-400">{account.email}</span>
+          <span className="mt-0.5 block truncate text-[11px] font-medium text-sand-200/90">{account.planLabel}</span>
         </span>
         <CaretUpDown size={15} weight="bold" aria-hidden="true" className="shrink-0 text-neutral-500 group-data-[collapsed=true]/sidebar:hidden" />
-        <span aria-hidden="true" className="pointer-events-none absolute left-full z-50 ml-3 hidden whitespace-nowrap rounded-md border border-white/[0.08] bg-neutral-900 px-2.5 py-1 text-[12px] font-medium text-neutral-100 opacity-0 shadow-lg group-hover/account:opacity-100 group-data-[collapsed=true]/sidebar:block">{labels.trigger}</span>
+        <span aria-hidden="true" className="pointer-events-none absolute left-full z-50 ml-3 hidden whitespace-nowrap rounded-md border border-white/[0.08] bg-surface-elevated px-2.5 py-1 text-xs font-medium text-neutral-100 opacity-0 shadow-lg transition-opacity duration-150 ease-out group-hover/account:opacity-100 group-data-[collapsed=true]/sidebar:block">{labels.trigger}</span>
       </button>
     </div>
   );

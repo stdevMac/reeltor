@@ -11,7 +11,12 @@
  */
 import { useState, useTransition, type FormEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BTN_PRIMARY,
+  APP_CARD,
+  APP_EYEBROW,
+  APP_INPUT,
+} from '@/components/app-chrome';
 
 export interface PortalLinkPasteLabels {
   title: string;
@@ -154,7 +159,7 @@ export function PortalLinkPaste({
         {labels.title}
       </h2>
       {labels.description && (
-        <p className="mt-2 max-w-[60ch] text-[13px] leading-relaxed text-neutral-400">
+        <p className="mt-2 max-w-[60ch] text-sm leading-relaxed text-neutral-400">
           {labels.description}
         </p>
       )}
@@ -168,18 +173,18 @@ export function PortalLinkPaste({
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           disabled={pending}
-          className="flex-1 rounded-md border border-white/10 bg-white/[0.02] px-3 py-2 text-[14px] text-neutral-100 placeholder:text-neutral-500 outline-none transition focus:border-sand-300/60 focus:bg-white/[0.04]"
+          className={`flex-1 ${APP_INPUT}`}
         />
         <button
           type="submit"
           disabled={pending}
-          className="inline-flex items-center justify-center rounded-full bg-sand-200 px-5 py-2 text-[13.5px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition active:scale-[0.98] hover:bg-sand-100 disabled:opacity-50"
+          className={APP_BTN_PRIMARY}
         >
           {pending ? labels.submitting : labels.submit}
         </button>
       </form>
       {error && (
-        <div role="alert" className="mt-3 rounded-md border surface-error px-3 py-2 text-[12.5px]">
+        <div role="alert" className="mt-3 rounded-lg border surface-error px-3 py-2 text-xs">
           {error}
         </div>
       )}
@@ -188,9 +193,5 @@ export function PortalLinkPaste({
   );
 
   if (variant === 'bare') return <div>{body}</div>;
-  return (
-    <section className="rounded-lg border border-white/10 bg-white/[0.02] p-5">
-      {body}
-    </section>
-  );
+  return <section className={APP_CARD}>{body}</section>;
 }

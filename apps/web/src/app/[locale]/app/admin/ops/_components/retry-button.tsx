@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { APP_BTN_SECONDARY } from '@/components/app-chrome';
 
 export function RetryButton({ videoId }: { videoId: string }) {
   const router = useRouter();
@@ -28,11 +29,12 @@ export function RetryButton({ videoId }: { videoId: string }) {
 
   return (
     <span className="inline-flex items-center gap-2">
-      {err && <span className="text-[11px] text-rose-300">{err}</span>}
+      {err && <span className="text-xs text-rose-300">{err}</span>}
       <button
+        type="button"
         disabled={pending}
         onClick={onClick}
-        className="rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-1 text-[12px] text-neutral-300 hover:bg-white/[0.08] disabled:opacity-50"
+        className={`${APP_BTN_SECONDARY} min-h-10 px-3 py-1.5 text-xs sm:min-h-8 sm:px-2.5 sm:py-1`}
       >
         {pending ? '…' : 'Retry'}
       </button>

@@ -20,7 +20,7 @@ import {
   showAgentToViewerImpact,
   type AssignableRole,
 } from './role-eligibility';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { APP_BADGE, APP_EYEBROW, APP_INPUT } from '@/components/app-chrome';
 
 export interface MemberRowData {
   userId: string;
@@ -195,32 +195,32 @@ export function MemberRow({
   // RESP-01: ≥44px touch targets on phone; denser padding at sm+ so desktop
   // roster rows stay compact. Height is enforced via min-h, not only py.
   const capInputCls =
-    'w-full min-h-[44px] rounded-lg border border-white/[0.08] bg-white/[0.02] px-2.5 py-2.5 text-[13px] text-neutral-100 outline-none transition placeholder:text-neutral-500 focus:border-sand-300/40 focus:ring-2 focus:ring-sand-300/30 disabled:opacity-50 sm:min-h-0 sm:py-1.5';
+    `${APP_INPUT} min-h-[44px] px-2.5 py-2.5 text-sm tabular-nums sm:min-h-0 sm:py-1.5`;
 
   return (
     <li className="flex flex-col gap-4 py-5 lg:flex-row lg:items-start lg:justify-between">
       {/* Identity — wrap long names/emails so 320px never forces horizontal scroll. */}
       <div className="min-w-0 lg:pt-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="break-words text-[15px] font-medium text-neutral-100">
+          <span className="break-words text-base font-medium text-neutral-100">
             {member.name}
           </span>
           {member.isOwner && (
-            <span className="inline-flex items-center rounded-full border border-sand-300/40 bg-sand-300/[0.08] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-sand-100">
+            <span className={`${APP_BADGE} border-sand-300/40 bg-sand-300/[0.08] text-sand-100`}>
               {t('members.owner')}
             </span>
           )}
           {isSelf && (
-            <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-300">
+            <span className={APP_BADGE}>
               {t('members.you')}
             </span>
           )}
         </div>
-        <p className="mt-0.5 break-all text-[13px] text-neutral-500">
+        <p className="mt-0.5 break-all text-xs text-neutral-500">
           {member.email}
         </p>
         {/* Month-to-date usage of each capped kind (matches the enforced cap). */}
-        <p className="mt-1.5 font-mono text-[11px] tabular-nums text-neutral-500">
+        <p className="mt-1.5 font-mono text-xs tabular-nums text-neutral-500">
           {t('caps.video')}: {member.usage.video}
           {member.caps.video !== null ? ` / ${member.caps.video}` : ''} ·{' '}
           {t('caps.message')}: {member.usage.message}
@@ -259,7 +259,7 @@ export function MemberRow({
             disabled={member.isOwner || rolePending}
             onChange={(e) => changeRole(e.target.value as OrgRole)}
             aria-describedby={describedBy}
-            className="mt-1 w-full cursor-pointer rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-1.5 text-[13px] text-neutral-100 outline-none transition focus:border-sand-300/40 focus:ring-2 focus:ring-sand-300/30 disabled:cursor-not-allowed disabled:opacity-50 sm:w-[140px]"
+            className={`mt-1 cursor-pointer py-1.5 sm:w-[140px] ${APP_INPUT}`}
           >
             {roleOptions.map((r) => (
               <option key={r} value={r}>
@@ -269,20 +269,20 @@ export function MemberRow({
           </select>
           <p
             id={roleHelpId}
-            className="mt-1.5 text-[11.5px] leading-relaxed text-neutral-500"
+            className="mt-1.5 text-xs leading-relaxed text-neutral-500"
           >
             {member.isOwner ? t('roles.helpOwner') : roleHelp(helpRole)}
           </p>
           {impactVisible && (
             <p
               id={impactId}
-              className="mt-1 text-[11.5px] leading-relaxed text-amber-200/90"
+              className="mt-1 text-xs leading-relaxed text-amber-200/90"
             >
               {t('roles.agentToViewerImpact')}
             </p>
           )}
           {!canManageManagers && !member.isOwner && member.role !== 'manager' && (
-            <p className="mt-1 text-[11.5px] leading-relaxed text-neutral-500">
+            <p className="mt-1 text-xs leading-relaxed text-neutral-500">
               {t('roles.ownerOnlyManagers')}
             </p>
           )}
@@ -305,7 +305,7 @@ export function MemberRow({
                 disabled={capsPending}
                 onChange={(e) => applyPreset(e.target.value as PresetKey)}
                 aria-label={t('members.presets.label')}
-                className="w-full cursor-pointer rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-1.5 text-[13px] text-neutral-100 outline-none transition focus:border-sand-300/40 focus:ring-2 focus:ring-sand-300/30 disabled:cursor-not-allowed disabled:opacity-50"
+                className={`cursor-pointer py-1.5 ${APP_INPUT}`}
               >
                 {PRESET_ORDER.map((key) => (
                   <option key={key} value={key}>
@@ -376,7 +376,7 @@ export function MemberRow({
               onClick={saveCaps}
               disabled={capsPending}
               data-testid="team-cap-save"
-              className="col-span-2 w-full min-h-[44px] self-end rounded-full border border-white/10 bg-white/[0.02] px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-200 transition hover:border-white/20 disabled:opacity-50 sm:col-span-1 sm:min-h-0 sm:py-1.5"
+              className="col-span-2 inline-flex min-h-[44px] w-full items-center justify-center self-end rounded-lg border border-white/[0.08] bg-surface-elevated px-4 py-2.5 text-xs font-medium text-neutral-100 transition-colors duration-150 ease-out hover:border-white/[0.16] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 disabled:cursor-not-allowed disabled:opacity-40 sm:col-span-1 sm:min-h-0 sm:py-1.5"
             >
               {capsPending ? t('members.saving') : t('members.save')}
             </button>

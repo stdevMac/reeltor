@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { CheckCircle, ShieldCheck } from '@phosphor-icons/react';
+import { CheckCircle, CircleNotch } from '@phosphor-icons/react';
 
 interface AltchaChallenge {
   algorithm: string;
@@ -135,7 +135,7 @@ export function AltchaField({
   return (
     <div
       data-testid="altcha-widget"
-      className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.02] px-2.5 py-1.5 text-[11.5px] text-neutral-300"
+      className="inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-surface-elevated px-2.5 py-1.5 text-xs text-neutral-300"
     >
       {status === 'solved' ? (
         <>
@@ -146,7 +146,7 @@ export function AltchaField({
         <span className="text-rose-300">{failedText}</span>
       ) : (
         <>
-          <ShieldCheck size={14} className="animate-pulse text-sand-300" />
+          <CircleNotch size={14} className="animate-spin motion-reduce:animate-none text-sand-300" />
           <span>{verifyingText}</span>
         </>
       )}

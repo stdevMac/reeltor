@@ -13,9 +13,11 @@
 // ask the buyer to resend, rather than failing every subsequent message.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChatCircle, X } from '@phosphor-icons/react';
 import { TurnstileField } from '@/components/turnstile-widget';
 import { AltchaField } from '@/components/altcha-widget';
 import { useInstanceConfig } from '@/components/instance-provider';
+import { LISTING_MEDIA_BADGE } from '@/components/public/listing-chrome';
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -192,7 +194,7 @@ function TypingDots({ label }: { label: string }) {
       <style>{`
         @keyframes reeltor-chat-dot { 0%, 60%, 100% { opacity: .25 } 30% { opacity: 1 } }
       `}</style>
-      <div className="flex items-center gap-1 rounded-2xl rounded-bl-sm border border-white/[0.06] bg-white/[0.04] px-3.5 py-3">
+      <div className="flex items-center gap-1 rounded-2xl rounded-bl-sm border border-white/[0.08] bg-surface-elevated px-3.5 py-3">
         {[0, 1, 2].map((i) => (
           <span
             key={i}
@@ -735,26 +737,19 @@ export function ListingChat({
           data-testid="listing-chat-dialog"
           tabIndex={-1}
           onKeyDown={onDialogKeyDown}
-          className="flex h-[min(70vh,560px)] w-[min(92vw,380px)] flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-neutral-950/90 shadow-2xl backdrop-blur-xl motion-reduce:transition-none"
+          className="flex h-[min(70vh,560px)] w-[min(92vw,380px)] flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-surface/95 shadow-2xl backdrop-blur-xl motion-reduce:transition-none"
         >
-          <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3">
-            <span className="text-[13px] font-medium tracking-tight text-neutral-100">
+          <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
+            <span className="text-sm font-medium text-neutral-100">
               {labels.bubble}
             </span>
             <button
               type="button"
               onClick={closeDialog}
               aria-label={labels.close}
-              className="-mr-2 grid h-10 w-10 place-items-center rounded-full text-neutral-400 outline-none transition hover:bg-white/[0.06] hover:text-neutral-100 focus-visible:ring-2 focus-visible:ring-sand-300/50"
+              className="-mr-2 grid h-11 w-11 place-items-center rounded-full text-neutral-400 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M6 6l12 12M18 6L6 18"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                />
-              </svg>
+              <X size={16} aria-hidden="true" />
             </button>
           </div>
 
@@ -773,7 +768,7 @@ export function ListingChat({
               >
                 <div className="max-w-[84%] space-y-2">
                   {m.who === 'agent' && (
-                    <div className="px-1 font-mono text-[10px] uppercase tracking-[0.12em] text-sand-200/90">
+                    <div className="px-1 text-xs font-medium text-sand-200">
                       {agentName}
                     </div>
                   )}
@@ -781,17 +776,17 @@ export function ListingChat({
                     <div
                       className={
                         m.who === 'buyer'
-                          ? 'rounded-2xl rounded-br-sm bg-sand-200/90 px-3.5 py-2 text-[13px] leading-snug text-neutral-900'
+                          ? 'rounded-2xl rounded-br-sm bg-sand-200 px-3.5 py-2 text-sm leading-snug text-neutral-950'
                           : m.who === 'agent'
-                            ? 'rounded-2xl rounded-bl-sm border border-sand-300/35 bg-sand-300/[0.09] px-3.5 py-2 text-[13px] leading-snug text-sand-50'
-                            : 'rounded-2xl rounded-bl-sm border border-white/[0.06] bg-white/[0.04] px-3.5 py-2 text-[13px] leading-snug text-neutral-200'
+                            ? 'rounded-2xl rounded-bl-sm border border-sand-300/30 bg-sand-300/[0.08] px-3.5 py-2 text-sm leading-snug text-sand-50'
+                            : 'rounded-2xl rounded-bl-sm border border-white/[0.08] bg-surface-elevated px-3.5 py-2 text-sm leading-snug text-neutral-200'
                       }
                     >
                       {m.text}
                     </div>
                   )}
                   {m.audioUrl && (
-                    <div className="rounded-xl border border-white/[0.08] bg-white/[0.04] p-2">
+                    <div className="rounded-xl border border-white/[0.08] bg-surface-elevated p-2">
                       {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
                       <audio controls preload="none" src={m.audioUrl} className="h-8 w-full max-w-[240px]" />
                     </div>
@@ -804,7 +799,7 @@ export function ListingChat({
                       {m.photos.map((p, photoIndex) => (
                         <figure
                           key={p.id ?? `${p.url}-${photoIndex}`}
-                          className="relative overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.03]"
+                          className="relative overflow-hidden rounded-xl border border-white/[0.08] bg-surface-elevated"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
@@ -814,7 +809,7 @@ export function ListingChat({
                             className="aspect-[4/3] w-full object-cover"
                           />
                           {p.isAiEnhanced && labels.aiEnhancedBadge && (
-                            <figcaption className="absolute bottom-1.5 left-1.5 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-neutral-100 ring-1 ring-white/15 backdrop-blur-md">
+                            <figcaption className={`absolute bottom-1.5 left-1.5 ${LISTING_MEDIA_BADGE}`}>
                               {labels.aiEnhancedBadge}
                             </figcaption>
                           )}
@@ -831,7 +826,7 @@ export function ListingChat({
             {remaining !== null && remaining > 0 && !showCapture && (
               <div
                 data-testid="chat-remaining"
-                className="text-right text-[11px] leading-none text-neutral-500"
+                className="text-right font-mono text-xs leading-none tabular-nums text-neutral-400"
               >
                 {labels.remainingLabel
                   ? labels.remainingLabel.replace('{count}', String(remaining))
@@ -840,11 +835,11 @@ export function ListingChat({
             )}
 
             {showCapture && (
-              <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4">
-                <div className="text-[13px] font-medium text-neutral-100">
+              <div className="border-t border-white/[0.08] pt-4">
+                <div className="text-sm font-medium text-neutral-100">
                   {labels.captureTitle}
                 </div>
-                <div className="mt-1 text-[12.5px] leading-snug text-neutral-400">
+                <div className="mt-1 text-xs leading-relaxed text-neutral-400">
                   {labels.captureBody}
                 </div>
                 {/* Demo: no human staffs the inbox, so don't harvest a lead
@@ -855,15 +850,15 @@ export function ListingChat({
                   <button
                     type="button"
                     onClick={() => setCaptureReason(null)}
-                    className="mt-3 inline-flex w-full items-center justify-center rounded-xl bg-sand-200 px-4 py-2.5 text-[13px] font-medium text-neutral-900 outline-none transition hover:bg-sand-100 focus-visible:ring-2 focus-visible:ring-sand-300/60"
+                    className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-sand-200 px-4 py-2.5 text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/60"
                   >
                     {labels.captureKeepAsking}
                   </button>
                 )}
                 {!demo && !contactLeft && (
-                  <form onSubmit={submitContact} className="mt-3 space-y-2">
+                  <form onSubmit={submitContact} className="mt-3 space-y-2.5">
                     <div className="grid gap-1.5">
-                      <label htmlFor="listing-chat-capture-name" className="text-[11.5px] font-medium text-neutral-300">
+                      <label htmlFor="listing-chat-capture-name" className="text-xs font-medium text-neutral-300">
                         {labels.captureNamePlaceholder}
                       </label>
                       <input
@@ -873,11 +868,11 @@ export function ListingChat({
                         onChange={(e) => setCaptureName(e.target.value)}
                         placeholder={labels.captureNamePlaceholder}
                         autoComplete="name"
-                        className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 text-[13px] text-neutral-100 placeholder:text-neutral-500 outline-none transition focus:border-sand-300/50 focus-visible:ring-2 focus-visible:ring-sand-300/40"
+                        className="w-full rounded-xl border border-white/[0.08] bg-surface-elevated px-3.5 py-2.5 text-sm text-neutral-100 placeholder:text-neutral-500 transition-colors duration-150 ease-out focus:border-sand-300/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
                       />
                     </div>
                     <div className="grid gap-1.5">
-                      <label htmlFor="listing-chat-capture-phone" className="text-[11.5px] font-medium text-neutral-300">
+                      <label htmlFor="listing-chat-capture-phone" className="text-xs font-medium text-neutral-300">
                         {labels.capturePhonePlaceholder}
                       </label>
                       <input
@@ -889,7 +884,7 @@ export function ListingChat({
                         autoComplete="tel"
                         aria-invalid={captureInvalid}
                         aria-describedby={captureInvalid ? 'listing-chat-capture-phone-error' : undefined}
-                        className="w-full rounded-xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 text-[13px] text-neutral-100 placeholder:text-neutral-500 outline-none transition focus:border-sand-300/50 focus-visible:ring-2 focus-visible:ring-sand-300/40"
+                        className="w-full rounded-xl border border-white/[0.08] bg-surface-elevated px-3.5 py-2.5 text-sm text-neutral-100 placeholder:text-neutral-500 transition-colors duration-150 ease-out focus:border-sand-300/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
                       />
                     </div>
                     {/* Honeypot: off-screen, never shown to a real buyer. Bots that
@@ -911,7 +906,7 @@ export function ListingChat({
                       <div
                         id="listing-chat-capture-phone-error"
                         role="alert"
-                        className="text-[12px] leading-snug text-rose-300"
+                        className="text-xs leading-snug text-rose-300"
                       >
                         {labels.captureInvalidPhone}
                       </div>
@@ -919,7 +914,7 @@ export function ListingChat({
                     <button
                       type="submit"
                       disabled={captureSending}
-                      className="inline-flex w-full items-center justify-center rounded-xl bg-sand-200 px-4 py-2.5 text-[13px] font-medium text-neutral-900 outline-none transition hover:bg-sand-100 focus-visible:ring-2 focus-visible:ring-sand-300/60 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-sand-200 px-4 py-2.5 text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/60 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {labels.captureSubmit}
                     </button>
@@ -930,7 +925,7 @@ export function ListingChat({
                     href={waHref}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="mt-2 inline-flex w-full items-center justify-center rounded-xl border border-white/[0.1] bg-white/[0.04] px-4 py-2.5 text-[13px] font-medium text-neutral-100 outline-none transition hover:bg-white/[0.08] focus-visible:ring-2 focus-visible:ring-sand-300/60"
+                    className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-white/[0.1] bg-surface-elevated px-4 py-2.5 text-sm font-medium text-neutral-100 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/60"
                   >
                     {labels.continueWa}
                   </a>
@@ -942,7 +937,7 @@ export function ListingChat({
                   <button
                     type="button"
                     onClick={() => setCaptureReason(null)}
-                    className="mt-2 w-full text-center text-[12px] text-neutral-400 underline-offset-2 outline-none transition hover:text-neutral-200 hover:underline focus-visible:ring-2 focus-visible:ring-sand-300/40"
+                    className="mt-2 inline-flex min-h-10 w-full items-center justify-center text-xs text-neutral-400 underline-offset-4 transition-colors duration-150 ease-out hover:text-neutral-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
                   >
                     {labels.captureKeepAsking}
                   </button>
@@ -955,19 +950,19 @@ export function ListingChat({
                 href={waHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex w-full items-center justify-center rounded-xl bg-sand-200 px-4 py-2.5 text-[13px] font-medium text-neutral-900 outline-none transition hover:bg-sand-100 focus-visible:ring-2 focus-visible:ring-sand-300/60"
+                className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-sand-200 px-4 py-2.5 text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/60"
               >
                 {labels.continueWa}
               </a>
             )}
 
             {error && (
-              <div className="text-[12.5px] leading-snug text-rose-300">{labels.error}</div>
+              <div className="text-xs leading-snug text-rose-300">{labels.error}</div>
             )}
           </div>
 
           {!showCapture && (
-            <form onSubmit={onSubmit} className="border-t border-white/[0.06] p-3">
+            <form onSubmit={onSubmit} className="border-t border-white/[0.08] p-3">
               {captchaRequired && !firstSent && (
                 <div className="mb-2 space-y-1.5">
                   {effectiveCaptchaProvider === 'altcha' ? (
@@ -987,19 +982,19 @@ export function ListingChat({
                     />
                   ) : null}
                   {needsToken && !turnstileFailed && (
-                    <div className="text-[11.5px] leading-snug text-neutral-500" role="status">
+                    <div className="text-xs leading-snug text-neutral-400" role="status">
                       {labels.verifying}
                     </div>
                   )}
                   {turnstileFailed && (
                     <div className="space-y-1.5" role="alert">
-                      <div className="text-[11.5px] leading-snug text-rose-300">
+                      <div className="text-xs leading-snug text-rose-300">
                         {labels.verificationFailed}
                       </div>
                       <button
                         type="button"
                         onClick={retryTurnstile}
-                        className="text-[11.5px] font-medium text-sand-200 underline-offset-2 outline-none transition hover:text-sand-100 hover:underline focus-visible:ring-2 focus-visible:ring-sand-300/40"
+                        className="text-xs font-medium text-sand-200 underline-offset-4 transition-colors duration-150 ease-out hover:text-sand-100 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
                       >
                         {labels.verificationRetry}
                       </button>
@@ -1017,12 +1012,12 @@ export function ListingChat({
                   aria-label={labels.placeholder}
                   autoComplete="off"
                   enterKeyHint="send"
-                  className="min-w-0 flex-1 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 text-[13px] text-neutral-100 placeholder:text-neutral-500 outline-none transition focus:border-sand-300/50 focus-visible:ring-2 focus-visible:ring-sand-300/40"
+                  className="min-h-11 min-w-0 flex-1 rounded-xl border border-white/[0.08] bg-surface-elevated px-3.5 py-2.5 text-sm text-neutral-100 placeholder:text-neutral-500 transition-colors duration-150 ease-out focus:border-sand-300/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
                 />
                 <button
                   type="submit"
                   disabled={sending || input.trim().length === 0 || (needsToken && !isResetCommand)}
-                  className="shrink-0 rounded-xl bg-sand-200 px-4 py-2.5 text-[13px] font-medium text-neutral-900 outline-none transition hover:bg-sand-100 focus-visible:ring-2 focus-visible:ring-sand-300/60 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="min-h-11 shrink-0 rounded-xl bg-sand-200 px-4 py-2.5 text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/60 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {labels.send}
                 </button>
@@ -1038,16 +1033,9 @@ export function ListingChat({
         onClick={handleOpen}
         aria-expanded={open}
         aria-haspopup="dialog"
-        className="inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-neutral-900/90 px-4 py-3 text-[13px] font-medium text-neutral-100 shadow-xl backdrop-blur-xl outline-none transition hover:border-sand-300/50 hover:text-sand-100 focus-visible:ring-2 focus-visible:ring-sand-300/60"
+        className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/[0.12] bg-surface-elevated/95 px-4 py-2.5 text-sm font-medium text-neutral-100 shadow-xl backdrop-blur-xl transition-colors duration-150 ease-out hover:border-sand-300/40 hover:bg-surface-hover hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/60"
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M4 5h16v11H8l-4 4V5z"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <ChatCircle size={18} aria-hidden="true" />
         {labels.bubble}
       </button>
     </div>

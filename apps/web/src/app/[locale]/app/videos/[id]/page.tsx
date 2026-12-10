@@ -158,9 +158,9 @@ export default async function VideoDetailPage({
           ? `/${locale}/app/listings/${video.listingId}`
           : `/${locale}/app/videos`
       }
-      className="mb-4 inline-flex min-h-9 items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-400 transition hover:text-neutral-100"
+      className="mb-4 inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-100"
     >
-      <CaretLeft size={13} weight="bold" />
+      <CaretLeft size={13} weight="bold" aria-hidden="true" />
       {(video.listingId && address) || tCommon('back')}
     </Link>
   );
@@ -170,7 +170,7 @@ export default async function VideoDetailPage({
       <>
         {backLink}
         <div className="mx-auto max-w-2xl pt-2">
-          <h1 className="font-display text-[24px] font-semibold leading-[1.1] text-neutral-50">
+          <h1 className="font-display text-2xl font-semibold leading-tight tracking-tight text-neutral-50">
             {videoHeading}
           </h1>
         </div>

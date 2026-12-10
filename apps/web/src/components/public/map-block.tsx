@@ -1,3 +1,4 @@
+import { ArrowUpRight } from '@phosphor-icons/react/dist/ssr';
 import {
   osmEmbedUrl,
   googleDirectionsUrl,
@@ -31,7 +32,7 @@ export function MapBlock({
   const embedUrl = osmEmbedUrl(lat, lng);
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-white/[0.06] bg-white/[0.02]">
+    <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-surface">
       <PublicMap lat={lat} lng={lng} title={title} />
       <noscript>
         <iframe
@@ -44,25 +45,27 @@ export function MapBlock({
         />
       </noscript>
       {directionsLabel && (
-        <div className="flex flex-wrap items-center gap-2 px-4 pt-3 text-[12.5px]">
+        <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.06] px-4 py-3 text-xs">
           <span className="text-neutral-400">{directionsLabel}</span>
           <a
             href={googleDirectionsUrl(lat, lng)}
             target="_blank"
             rel="noopener noreferrer"
             referrerPolicy="no-referrer"
-            className="inline-flex min-h-9 items-center rounded-full border border-white/10 px-3 text-neutral-300 outline-none transition hover:border-sand-300/60 hover:text-neutral-50 focus-visible:ring-2 focus-visible:ring-sand-300/60"
+            className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-white/[0.08] bg-surface-elevated px-3 text-neutral-200 transition-colors duration-150 ease-out hover:border-sand-300/40 hover:bg-surface-hover hover:text-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/60"
           >
-            Google Maps ↗
+            <span>Google Maps</span>
+            <ArrowUpRight size={13} aria-hidden="true" />
           </a>
           <a
             href={osmDirectionsUrl(lat, lng)}
             target="_blank"
             rel="noopener noreferrer"
             referrerPolicy="no-referrer"
-            className="inline-flex min-h-9 items-center rounded-full border border-white/10 px-3 text-neutral-300 outline-none transition hover:border-sand-300/60 hover:text-neutral-50 focus-visible:ring-2 focus-visible:ring-sand-300/60"
+            className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-white/[0.08] bg-surface-elevated px-3 text-neutral-200 transition-colors duration-150 ease-out hover:border-sand-300/40 hover:bg-surface-hover hover:text-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/60"
           >
-            OSM ↗
+            <span>OSM</span>
+            <ArrowUpRight size={13} aria-hidden="true" />
           </a>
         </div>
       )}

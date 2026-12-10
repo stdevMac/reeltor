@@ -19,8 +19,8 @@ export interface InboxRowStyle {
 export function inboxRowStyle(unread: boolean): InboxRowStyle {
   return {
     name: unread
-      ? 'min-w-0 truncate text-[15.5px] font-medium text-neutral-50'
-      : 'min-w-0 truncate text-[15.5px] text-neutral-100',
+      ? 'min-w-0 truncate text-base font-medium text-neutral-50'
+      : 'min-w-0 truncate text-base text-neutral-100',
     preview: unread
       ? 'line-clamp-2 text-[13px] leading-snug text-neutral-200 sm:line-clamp-1'
       : 'line-clamp-2 text-[13px] leading-snug text-neutral-400 sm:line-clamp-1',

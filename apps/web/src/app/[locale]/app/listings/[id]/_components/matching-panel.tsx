@@ -18,6 +18,16 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { CircleHalf } from "@phosphor-icons/react";
+import {
+  APP_BADGE,
+  APP_BTN_GHOST,
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+  APP_EYEBROW,
+  APP_INPUT,
+} from "@/components/app-chrome";
 
 import { firstTouchErrorLabel } from "../_first-touch-error";
 
@@ -70,17 +80,17 @@ export function MatchingPanel(props: MatchingPanelProps) {
   const [openLeadId, setOpenLeadId] = useState<string | null>(null);
   if (props.rows.length === 0) {
     return (
-      <div className="mt-5 rounded-2xl border border-white/[0.06] bg-white/[0.015] p-5 text-center">
-        <span
+      <div className={`mt-5 ${APP_CARD} text-center`}>
+        <CircleHalf
+          size={18}
+          weight="fill"
           aria-hidden="true"
-          className="font-mono text-[16px] text-sand-200/70"
-        >
-          ◐
-        </span>
-        <p className="mt-2 font-mono text-[12px] text-neutral-300">
+          className="mx-auto text-sand-200/70"
+        />
+        <p className="mt-2 text-sm font-medium text-neutral-200">
           {props.labels.empty}
         </p>
-        <p className="mt-2 text-[12.5px] leading-relaxed text-neutral-400">
+        <p className="mt-2 text-xs leading-relaxed text-neutral-400">
           {props.labels.emptyHint}
         </p>
       </div>
@@ -131,18 +141,18 @@ function MatchingRowItem({
 }) {
   const isQualified = row.state === "qualified";
   return (
-    <li className="rounded-2xl border border-white/[0.06] bg-white/[0.015] p-4">
+    <li className={`${APP_CARD} p-4`}>
       <div className="flex items-baseline justify-between gap-3">
         <div className="min-w-0">
-          <div className="truncate font-mono text-[12.5px] text-neutral-100">
+          <div className="truncate text-sm font-medium text-neutral-100">
             {row.buyerLabel}
           </div>
-          <div className="mt-1 flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.16em]">
+          <div className="mt-1.5 flex items-center gap-2">
             <span
               className={
                 isQualified
-                  ? "rounded-full border border-sand-300/40 bg-sand-300/[0.08] px-1.5 py-px text-sand-100"
-                  : "rounded-full border border-white/10 px-1.5 py-px text-neutral-400"
+                  ? `${APP_BADGE} border-sand-300/40 bg-sand-300/[0.08] text-sand-100`
+                  : `${APP_BADGE} text-neutral-400`
               }
             >
               {isQualified ? labels.qualified : labels.soft}
@@ -150,7 +160,7 @@ function MatchingRowItem({
             {row.conversationId && (
               <a
                 href={`/${locale}/app/inbox/${row.conversationId}`}
-                className="text-sand-200 hover:text-sand-100"
+                className="text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100"
               >
                 {labels.inboxCta}
               </a>
@@ -158,12 +168,12 @@ function MatchingRowItem({
           </div>
         </div>
         <div className="text-right">
-          <div className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-neutral-500">
+          <div className={`${APP_EYEBROW} text-neutral-400`}>
             Match
           </div>
-          <div className="font-mono text-[18px] font-semibold tabular-nums text-neutral-50 leading-none">
+          <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-neutral-50 leading-none">
             {row.score}
-            <span className="text-[11px] font-normal text-neutral-400">
+            <span className="text-xs font-normal text-neutral-400">
               /100
             </span>
           </div>
@@ -178,8 +188,8 @@ function MatchingRowItem({
           title={whatsappPaired ? undefined : labels.sendCtaDisabledTooltip}
           className={
             whatsappPaired
-              ? "rounded-full border border-sand-300/40 bg-sand-300/[0.08] px-3 py-2 font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-100 transition hover:bg-sand-300/[0.16]"
-              : "cursor-not-allowed rounded-full border border-white/10 bg-white/[0.02] px-3 py-2 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-400"
+              ? `${APP_BTN_SECONDARY} min-h-9 border-sand-300/40 bg-sand-300/[0.08] px-3 py-1.5 text-xs text-sand-100 hover:border-sand-300/60 hover:bg-sand-300/[0.16]`
+              : `${APP_BTN_SECONDARY} min-h-9 px-3 py-1.5 text-xs text-neutral-400`
           }
         >
           {labels.sendCta}
@@ -268,16 +278,16 @@ function FirstTouchModal({
       onClick={close}
     >
       <div
-        className="w-full max-w-[480px] rounded-[24px] border border-white/[0.08] bg-neutral-950 p-6 md:p-7"
+        className={`${APP_CARD} w-full max-w-[480px] p-6 md:p-7`}
         onClick={(e) => e.stopPropagation()}
       >
         <h3
           id="first-touch-title"
-          className="font-display text-[20px] font-semibold leading-tight tracking-tight text-neutral-50"
+          className="font-display text-xl font-semibold leading-tight tracking-tight text-neutral-50"
         >
           {labels.modalTitle}
         </h3>
-        <p className="mt-2 text-[13px] leading-relaxed text-neutral-400">
+        <p className="mt-2 text-sm leading-relaxed text-neutral-400">
           {labels.modalSubtitle.replace("{buyer}", row.buyerLabel)}
         </p>
         <textarea
@@ -286,12 +296,12 @@ function FirstTouchModal({
           rows={5}
           disabled={pending || sent}
           aria-label={labels.modalTitle}
-          className="mt-4 w-full resize-y rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3 font-mono text-[13px] leading-relaxed text-neutral-100 outline-none focus:border-sand-300/40"
+          className={`${APP_INPUT} mt-4 resize-y p-3 leading-relaxed`}
         />
         {error && (
           <div
             role="alert"
-            className="mt-3 rounded-xl border surface-error px-3 py-2 font-mono text-[11px]"
+            className="mt-3 rounded-lg border surface-error px-3 py-2 text-xs"
           >
             {error}
           </div>
@@ -299,7 +309,7 @@ function FirstTouchModal({
         {sent && (
           <div
             role="status"
-            className="mt-3 rounded-xl border surface-success px-3 py-2 font-mono text-[11px]"
+            className="mt-3 rounded-lg border surface-success px-3 py-2 text-xs"
           >
             {labels.modalSent}
           </div>
@@ -309,7 +319,7 @@ function FirstTouchModal({
             type="button"
             onClick={close}
             disabled={pending}
-            className="font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-400 transition hover:text-neutral-200 disabled:opacity-50"
+            className={APP_BTN_GHOST}
           >
             {labels.modalCancelButton}
           </button>
@@ -317,7 +327,7 @@ function FirstTouchModal({
             type="button"
             onClick={send}
             disabled={pending || sent}
-            className="rounded-full border border-sand-300/40 bg-sand-300/[0.12] px-4 py-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-sand-100 transition hover:bg-sand-300/[0.22] disabled:cursor-wait disabled:opacity-60"
+            className={APP_BTN_PRIMARY}
           >
             {pending
               ? labels.modalSending

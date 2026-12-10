@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { ArrowLeft } from '@phosphor-icons/react';
 
 const ITEMS = [
   { seg: '', labelKey: 'overview' as const },
@@ -33,11 +34,12 @@ export function AdminNav({
     <div className="mb-8 space-y-4">
       <Link
         href={`/${locale}/app`}
-        className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-400 transition hover:text-neutral-200"
+        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
       >
-        ← {labels.backToApp}
+        <ArrowLeft size={14} aria-hidden="true" />
+        {labels.backToApp}
       </Link>
-      <nav className="flex gap-1 overflow-x-auto border-b border-white/[0.06] pb-px">
+      <nav className="flex gap-1 overflow-x-auto border-b border-white/[0.08] pb-px">
         {ITEMS.map((it) => {
           const href = it.seg ? `${base}/${it.seg}` : base;
           const active = it.seg
@@ -48,9 +50,9 @@ export function AdminNav({
               key={it.seg || 'overview'}
               href={href}
               aria-current={active ? 'page' : undefined}
-              className={`shrink-0 rounded-t-md px-3 py-2 text-[12px] font-medium transition ${
+              className={`shrink-0 rounded-t-lg px-3 py-2 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sand-300/40 ${
                 active
-                  ? 'bg-white/[0.06] text-neutral-50'
+                  ? 'bg-surface-elevated text-neutral-50'
                   : 'text-neutral-400 hover:text-neutral-200'
               }`}
             >

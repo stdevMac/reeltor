@@ -13,6 +13,16 @@ import {
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
+import {
+  APP_BADGE,
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+  APP_EYEBROW,
+  APP_INPUT,
+  APP_PANEL,
+} from '@/components/app-chrome';
+import { Skeleton } from '../../_components/skeleton';
 
 type SettingSource = 'db' | 'env' | 'default' | 'unset';
 
@@ -637,22 +647,22 @@ function StatusBadge({
 }) {
   if (kind === 'connected') {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-0.5 font-mono text-[10.5px] uppercase tracking-[0.12em] text-emerald-200">
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
+      <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-400/30 bg-emerald-400/10 px-2 py-0.5 text-xs font-medium text-emerald-200">
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" aria-hidden="true" />
         {labels.connected}
       </span>
     );
   }
   if (kind === 'local') {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-sand-300/30 bg-sand-300/10 px-2.5 py-0.5 font-mono text-[10.5px] uppercase tracking-[0.12em] text-sand-200">
-        <span className="h-1.5 w-1.5 rounded-full bg-sand-200" />
+      <span className="inline-flex items-center gap-1.5 rounded-md border border-sand-300/30 bg-sand-300/10 px-2 py-0.5 text-xs font-medium text-sand-200">
+        <span className="h-1.5 w-1.5 rounded-full bg-sand-200" aria-hidden="true" />
         {labels.local}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-0.5 font-mono text-[10.5px] uppercase tracking-[0.12em] text-neutral-400">
+    <span className={`${APP_BADGE} text-neutral-400`}>
       {labels.optional}
     </span>
   );
@@ -668,20 +678,20 @@ function SourcePill({
   if (!source || source === 'unset') return null;
   if (source === 'db') {
     return (
-      <span className="rounded bg-sand-300/15 px-1.5 py-0.5 font-mono text-[9.5px] font-medium uppercase tracking-[0.08em] text-sand-200">
+      <span className="rounded-md bg-sand-300/15 px-1.5 py-0.5 text-xs font-medium text-sand-200">
         {labels.db}
       </span>
     );
   }
   if (source === 'env') {
     return (
-      <span className="rounded bg-sky-400/15 px-1.5 py-0.5 font-mono text-[9.5px] font-medium uppercase tracking-[0.08em] text-sky-200">
+      <span className="rounded-md bg-sky-400/15 px-1.5 py-0.5 text-xs font-medium text-sky-200">
         {labels.env}
       </span>
     );
   }
   return (
-    <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[9.5px] font-medium uppercase tracking-[0.08em] text-neutral-400">
+    <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-xs font-medium text-neutral-400">
       {labels.defaultVal}
     </span>
   );
@@ -998,11 +1008,11 @@ export function IntegrationsHub() {
 
   if (loading) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-4" aria-busy="true">
         {[1, 2, 3].map((i) => (
-          <div
+          <Skeleton
             key={i}
-            className="h-40 animate-pulse rounded-2xl border border-white/[0.06] bg-white/[0.02]"
+            className="h-40 rounded-2xl border border-white/[0.08] motion-reduce:animate-none"
           />
         ))}
       </div>
@@ -1011,7 +1021,7 @@ export function IntegrationsHub() {
 
   if (loadError) {
     return (
-      <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 p-4 text-[13.5px] text-rose-100">
+      <div className="rounded-xl border border-rose-400/30 bg-rose-500/10 p-4 text-sm text-rose-100">
         {loadError}
       </div>
     );
@@ -1031,8 +1041,8 @@ export function IntegrationsHub() {
   return (
     <div className="space-y-6">
       {locked && (
-        <div className="flex items-start gap-3 rounded-2xl border border-amber-400/30 bg-amber-400/[0.06] p-4 text-[13px] text-amber-100">
-          <LockSimple size={18} className="mt-0.5 shrink-0" />
+        <div className="flex items-start gap-3 rounded-2xl border border-amber-400/30 bg-amber-400/[0.06] p-4 text-sm text-amber-100">
+          <LockSimple size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
           <div>
             <p className="font-medium">{t('integrations.lockedByEnvTitle')}</p>
             <p className="mt-0.5 text-amber-100/80">{t('integrations.lockedByEnvNotice')}</p>
@@ -1058,17 +1068,17 @@ export function IntegrationsHub() {
             <section
               key={card.id}
               data-testid={`integration-card-${card.id}`}
-              className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5 md:p-6"
+              className={APP_CARD}
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="max-w-2xl">
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <h3 className="font-display text-[19px] font-medium text-neutral-50">
+                    <h3 className="font-display text-lg font-medium text-neutral-50">
                       {t(card.titleKey as 'integrations.groups.llm.title')}
                     </h3>
                     <StatusBadge kind={badge} labels={badgeLabels} />
                   </div>
-                  <p className="mt-1.5 text-[13px] leading-relaxed text-neutral-400">
+                  <p className="mt-1.5 text-sm leading-relaxed text-neutral-400">
                     {t(card.descriptionKey as 'integrations.groups.llm.description')}
                   </p>
                 </div>
@@ -1077,18 +1087,18 @@ export function IntegrationsHub() {
                     href={card.keyLink.href}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-3 py-1.5 text-[12px] font-medium text-sand-200 transition hover:border-sand-300/40 hover:text-sand-100"
+                    className={`${APP_BTN_SECONDARY} min-h-8 px-3 py-1 text-xs text-sand-200 hover:text-sand-100`}
                   >
                     {t(card.keyLink.labelKey as 'integrations.actions.getApiKey')}
-                    <ArrowSquareOut size={13} />
+                    <ArrowSquareOut size={13} aria-hidden="true" />
                   </a>
                 )}
               </div>
 
               {/* Quick-fill provider chips on the LLM card */}
               {card.id === 'llm' && !locked && (
-                <div className="mt-4 space-y-2 rounded-xl border border-white/[0.06] bg-white/[0.015] p-3.5">
-                  <p className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-neutral-400">
+                <div className={`mt-4 space-y-2 ${APP_PANEL}`}>
+                  <p className={`${APP_EYEBROW} text-neutral-400`}>
                     {t('integrations.presets.heading')}
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -1100,14 +1110,14 @@ export function IntegrationsHub() {
                           key={preset.id}
                           type="button"
                           onClick={() => applyLlmPreset(preset)}
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] transition ${
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ${
                             active
                               ? 'border-sand-300/60 bg-sand-300/15 text-sand-100'
-                              : 'border-white/10 bg-white/[0.02] text-neutral-300 hover:border-white/25 hover:text-neutral-100'
+                              : 'border-white/[0.08] bg-surface text-neutral-300 hover:border-white/[0.16] hover:text-neutral-100'
                           }`}
                         >
                           <span>{t(preset.labelKey as 'integrations.presets.ollama')}</span>
-                          <span className="font-mono text-[10px] opacity-75">
+                          <span className="text-xs opacity-75">
                             {t(preset.badgeKey as 'integrations.presets.localBadge')}
                           </span>
                         </button>
@@ -1118,7 +1128,7 @@ export function IntegrationsHub() {
               )}
 
               {showEvolutionWarning && (
-                <div className="mt-4 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-amber-100">
+                <div className="mt-4 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-100">
                   <strong className="font-semibold">
                     {t('integrations.groups.messaging.evolutionTosTitle')}:
                   </strong>{' '}
@@ -1148,20 +1158,20 @@ export function IntegrationsHub() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <label
                           htmlFor={`setting-${field.key}`}
-                          className="font-mono text-[11px] uppercase tracking-[0.12em] text-neutral-400"
+                          className={`${APP_EYEBROW} text-neutral-400`}
                         >
                           {t(field.labelKey as 'integrations.groups.llm.baseUrlLabel')}
                         </label>
                         <div className="flex items-center gap-1.5">
                           {isSecretConfigured && (
-                            <span className="inline-flex items-center gap-1 rounded bg-emerald-400/15 px-1.5 py-0.5 font-mono text-[9.5px] text-emerald-200">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-400/15 px-1.5 py-0.5 font-mono text-xs tabular-nums text-emerald-200">
                               {t('integrations.actions.secretConfiguredBadge', {
                                 preview: meta?.value ?? '••••',
                               })}
                             </span>
                           )}
                           {field.type === 'password' && clearedSecrets.has(field.key) && (
-                            <span className="rounded bg-amber-400/15 px-1.5 py-0.5 font-mono text-[9.5px] text-amber-200">
+                            <span className="rounded-md bg-amber-400/15 px-1.5 py-0.5 text-xs font-medium text-amber-200">
                               {t('integrations.actions.secretPendingClear')}
                             </span>
                           )}
@@ -1175,7 +1185,7 @@ export function IntegrationsHub() {
                           disabled={locked}
                           value={val || field.options[0]?.value || ''}
                           onChange={(e) => onFieldChange(field.key, e.target.value)}
-                          className="rounded-lg border border-white/10 bg-canvas px-3 py-2 text-[13.5px] text-neutral-100 outline-none focus:border-sand-300/50 disabled:opacity-50"
+                          className={APP_INPUT}
                         >
                           {field.options.map((opt) => (
                             <option key={opt.value} value={opt.value}>
@@ -1191,7 +1201,7 @@ export function IntegrationsHub() {
                             aria-label={t(field.labelKey as 'integrations.fields.BRAND_COLOR')}
                             value={/^#[0-9a-f]{6}$/i.test(val) ? val : '#E7CC8B'}
                             onChange={(e) => onFieldChange(field.key, e.target.value)}
-                            className="h-9 w-11 shrink-0 cursor-pointer rounded-lg border border-white/15 bg-transparent p-0.5 disabled:opacity-50"
+                            className="h-9 w-11 shrink-0 cursor-pointer rounded-lg border border-white/[0.12] bg-transparent p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 disabled:opacity-50"
                           />
                           <input
                             id={`setting-${field.key}`}
@@ -1201,7 +1211,7 @@ export function IntegrationsHub() {
                             onChange={(e) => onFieldChange(field.key, e.target.value)}
                             placeholder={placeholder}
                             autoComplete="off"
-                            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 font-mono text-[13px] text-neutral-100 placeholder:text-neutral-500 outline-none focus:border-sand-300/50 disabled:opacity-50"
+                            className={`min-w-0 flex-1 ${APP_INPUT} font-mono`}
                           />
                         </div>
                       ) : field.type === 'password' ? (
@@ -1214,7 +1224,7 @@ export function IntegrationsHub() {
                             onChange={(e) => onFieldChange(field.key, e.target.value)}
                             placeholder={placeholder}
                             autoComplete="new-password"
-                            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 font-mono text-[13px] text-neutral-100 placeholder:text-neutral-500 outline-none focus:border-sand-300/50 disabled:opacity-50"
+                            className={`min-w-0 flex-1 ${APP_INPUT} font-mono`}
                           />
                           {!locked && isSecretConfigured && (
                             <button
@@ -1222,9 +1232,9 @@ export function IntegrationsHub() {
                               onClick={() => onClearSecret(field.key)}
                               title={t('integrations.actions.clearSecret')}
                               aria-label={t('integrations.actions.clearSecret')}
-                              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-white/10 px-2.5 text-[11.5px] text-neutral-300 transition hover:border-rose-400/40 hover:text-rose-200"
+                              className={`${APP_BTN_SECONDARY} min-h-9 shrink-0 px-2.5 py-1.5 text-xs hover:border-rose-400/40 hover:text-rose-200`}
                             >
-                              <X size={13} />
+                              <X size={13} aria-hidden="true" />
                               {t('integrations.actions.clear')}
                             </button>
                           )}
@@ -1238,12 +1248,12 @@ export function IntegrationsHub() {
                           onChange={(e) => onFieldChange(field.key, e.target.value)}
                           placeholder={placeholder}
                           autoComplete="off"
-                          className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 font-mono text-[13px] text-neutral-100 placeholder:text-neutral-500 outline-none focus:border-sand-300/50 disabled:opacity-50"
+                          className={`${APP_INPUT} font-mono`}
                         />
                       )}
 
                       {field.hintKey && (
-                        <p className="text-[11.5px] leading-snug text-neutral-500">
+                        <p className="text-xs leading-snug text-neutral-500">
                           {t(field.hintKey as 'integrations.groups.llm.ollamaHostHint')}
                         </p>
                       )}
@@ -1255,18 +1265,18 @@ export function IntegrationsHub() {
               {status && (
                 <div
                   role="status"
-                  className={`mt-4 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[13px] ${
+                  className={`mt-4 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm ${
                     status.ok
                       ? 'border-emerald-400/25 bg-emerald-400/[0.07] text-emerald-100'
                       : 'border-rose-400/30 bg-rose-500/10 text-rose-100'
                   }`}
                 >
                   {status.ok ? (
-                    <CheckCircle size={16} weight="fill" className="shrink-0 text-emerald-300" />
+                    <CheckCircle size={16} weight="fill" className="shrink-0 text-emerald-300" aria-hidden="true" />
                   ) : (
-                    <WarningCircle size={16} weight="fill" className="shrink-0 text-rose-300" />
+                    <WarningCircle size={16} weight="fill" className="shrink-0 text-rose-300" aria-hidden="true" />
                   )}
-                  <span>
+                  <span className="tabular-nums">
                     {status.message}
                     {typeof status.latencyMs === 'number' ? ` (${status.latencyMs}ms)` : ''}
                   </span>
@@ -1279,9 +1289,9 @@ export function IntegrationsHub() {
                     type="button"
                     disabled={isSaving || isResetting}
                     onClick={() => handleSaveCard(card)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-sand-200 px-4 py-2 text-[13px] font-medium text-neutral-950 transition hover:bg-sand-100 disabled:opacity-50"
+                    className={APP_BTN_PRIMARY}
                   >
-                    <FloppyDisk size={15} weight="bold" />
+                    <FloppyDisk size={15} weight="bold" aria-hidden="true" />
                     {isSaving
                       ? t('integrations.actions.saving')
                       : t('integrations.actions.save')}
@@ -1292,9 +1302,9 @@ export function IntegrationsHub() {
                     type="button"
                     disabled={isTesting}
                     onClick={() => handleTestCard(card)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-4 py-2 text-[13px] font-medium text-neutral-200 transition hover:border-sand-300/40 hover:text-sand-100 disabled:opacity-50"
+                    className={APP_BTN_SECONDARY}
                   >
-                    <PlugsConnected size={15} />
+                    <PlugsConnected size={15} aria-hidden="true" />
                     {isTesting
                       ? t('integrations.actions.testing')
                       : t('integrations.actions.testConnection')}
@@ -1305,9 +1315,9 @@ export function IntegrationsHub() {
                     type="button"
                     disabled={isResetting || isSaving}
                     onClick={() => handleResetCardToEnv(card)}
-                    className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-white/10 px-3.5 py-2 text-[12.5px] font-medium text-neutral-400 transition hover:border-amber-400/40 hover:text-amber-200 disabled:opacity-50"
+                    className={`${APP_BTN_SECONDARY} ml-auto text-neutral-400 hover:border-amber-400/40 hover:text-amber-200`}
                   >
-                    <ArrowCounterClockwise size={14} />
+                    <ArrowCounterClockwise size={14} aria-hidden="true" />
                     {isResetting
                       ? t('integrations.actions.resetting')
                       : t('integrations.actions.resetToEnv')}

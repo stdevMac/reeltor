@@ -1,5 +1,5 @@
 import { setAvailabilityAction } from '../_actions';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { APP_BTN_SECONDARY, APP_EYEBROW } from '@/components/app-chrome';
 
 /**
  * Server-rendered availability flip for lead round-robin. Managers can toggle
@@ -42,7 +42,7 @@ export function AvailabilityToggle({
       </span>
       <button
         type="submit"
-        className="rounded-full border border-white/15 bg-white/[0.03] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-200 transition hover:border-white/25"
+        className={`${APP_BTN_SECONDARY} min-h-7 px-2.5 py-1 text-xs`}
       >
         {acceptingLeads ? labels.turnOff : labels.turnOn}
       </button>

@@ -4,7 +4,15 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { signIn } from 'next-auth/react';
 import { useTranslations } from 'next-intl';
-import { Check, Circle, ArrowRight, ArrowLeft, Sparkle } from '@phosphor-icons/react';
+import { Check, Circle, ArrowRight, ArrowLeft, ArrowUpRight, HouseLine } from '@phosphor-icons/react';
+import {
+  APP_BTN_GHOST,
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+  APP_INPUT,
+  APP_PANEL,
+} from '@/components/app-chrome';
 
 interface SetupDefaults {
   productName: string;
@@ -280,35 +288,35 @@ export function SetupWizard({
   return (
     <div className="space-y-8">
       <header className="space-y-3">
-        <span className="inline-flex items-center gap-2 rounded-full border border-sand-300/25 bg-sand-300/[0.06] px-3 py-1 font-mono text-[11px] uppercase tracking-[0.16em] text-sand-200">
-          <Sparkle size={14} weight="fill" aria-hidden="true" />
+        <span className="inline-flex items-center gap-2 rounded-md border border-sand-300/25 bg-sand-300/[0.08] px-2.5 py-1 text-xs font-medium text-sand-200">
+          <HouseLine size={14} weight="bold" aria-hidden="true" />
           {t('badge')}
         </span>
-        <h1 className="font-display text-[32px] font-semibold leading-[1.1] tracking-tight text-neutral-50 md:text-[38px]">
+        <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 md:text-4xl">
           {t('welcome.title', { brand: displayBrand })}
         </h1>
-        <p className="text-[15px] leading-relaxed text-neutral-400">
+        <p className="text-base leading-relaxed text-neutral-400">
           {t('welcome.subtitle')}
         </p>
       </header>
 
       {/* Progress Stepper */}
-      <nav aria-label={t('wizard.stepsAria')} className="grid grid-cols-4 gap-2">
+      <nav aria-label={t('wizard.stepsAria')} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {steps.map((s) => {
           const done = step > s.num;
           const active = step === s.num;
           return (
             <div
               key={s.num}
-              className={`rounded-xl border px-3 py-2.5 text-[12px] transition ${
+              className={`rounded-xl border px-3 py-2.5 text-xs transition-colors duration-150 ease-out ${
                 active
-                  ? 'border-sand-300/50 bg-sand-300/[0.08] text-sand-100'
+                  ? 'border-sand-300/40 bg-sand-300/[0.08] text-sand-100'
                   : done
-                    ? 'border-emerald-400/25 bg-emerald-400/[0.05] text-emerald-200'
-                    : 'border-white/[0.06] bg-white/[0.015] text-neutral-500'
+                    ? 'border-emerald-400/25 bg-emerald-400/[0.06] text-emerald-200'
+                    : 'border-white/[0.08] bg-surface text-neutral-400'
               }`}
             >
-              <div className="flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em]">
+              <div className="flex items-center gap-1.5 font-mono text-xs tabular-nums">
                 {done ? <Check size={12} weight="bold" /> : <span>0{s.num}</span>}
               </div>
               <div className="mt-0.5 truncate font-medium">{s.label}</div>
@@ -320,13 +328,13 @@ export function SetupWizard({
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-[13.5px] text-rose-100"
+          className="rounded-xl border border-rose-400/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-100"
         >
           {error}
         </div>
       )}
 
-      <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-6 md:p-8">
+      <div className={`${APP_CARD} md:p-8`}>
         {/* STEP 1 */}
         {step === 1 && (
           <form
@@ -338,17 +346,17 @@ export function SetupWizard({
             className="space-y-5"
           >
             <div>
-              <h2 className="font-display text-[22px] font-medium text-neutral-50">
+              <h2 className="font-display text-xl font-medium text-neutral-50">
                 {t('wizard.step1Title')}
               </h2>
-              <p className="mt-1 text-[13.5px] text-neutral-400">
+              <p className="mt-1 text-sm text-neutral-400">
                 {t('wizard.step1Subtitle')}
               </p>
             </div>
 
             <div className="space-y-4">
               <div>
-                <label htmlFor="setup-name" className="block text-[13px] font-medium text-neutral-300">
+                <label htmlFor="setup-name" className="block text-sm font-medium text-neutral-300">
                   {t('welcome.nameLabel')}
                 </label>
                 <input
@@ -358,12 +366,12 @@ export function SetupWizard({
                   onChange={(e) => setName(e.target.value)}
                   placeholder={t('welcome.namePlaceholder')}
                   autoComplete="name"
-                  className="mt-1.5 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-[14.5px] text-neutral-50 placeholder:text-neutral-500 outline-none focus:border-sand-300/50"
+                  className={`${APP_INPUT} mt-1.5`}
                 />
               </div>
 
               <div>
-                <label htmlFor="setup-email" className="block text-[13px] font-medium text-neutral-300">
+                <label htmlFor="setup-email" className="block text-sm font-medium text-neutral-300">
                   {t('welcome.emailLabel')}
                 </label>
                 <input
@@ -375,17 +383,17 @@ export function SetupWizard({
                   onBlur={() => setEmailTouched(true)}
                   placeholder={t('welcome.emailPlaceholder')}
                   autoComplete="email"
-                  className="mt-1.5 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-[14.5px] text-neutral-50 placeholder:text-neutral-500 outline-none focus:border-sand-300/50"
+                  className={`${APP_INPUT} mt-1.5`}
                 />
                 {emailTouched && email.trim().length > 0 && !emailValid && (
-                  <p role="alert" className="mt-1.5 text-[12px] text-rose-300">
+                  <p role="alert" className="mt-1.5 text-xs text-rose-300">
                     {t('errors.invalidEmail')}
                   </p>
                 )}
               </div>
 
               <div>
-                <label htmlFor="setup-password" className="block text-[13px] font-medium text-neutral-300">
+                <label htmlFor="setup-password" className="block text-sm font-medium text-neutral-300">
                   {t('welcome.passwordLabel')}
                 </label>
                 <input
@@ -396,14 +404,14 @@ export function SetupWizard({
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete="new-password"
                   placeholder={t('welcome.passwordPlaceholder')}
-                  className="mt-1.5 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-[14.5px] text-neutral-50 placeholder:text-neutral-500 outline-none focus:border-sand-300/50"
+                  className={`${APP_INPUT} mt-1.5`}
                 />
-                <ul className="mt-2.5 space-y-1 text-[12.5px]">
-                  <li className={`flex items-center gap-2 ${pwRules.lenOk ? 'text-emerald-300' : 'text-neutral-400'}`}>
+                <ul className="mt-2.5 space-y-1 text-xs">
+                  <li className={`flex items-center gap-2 tabular-nums ${pwRules.lenOk ? 'text-emerald-300' : 'text-neutral-400'}`}>
                     {pwRules.lenOk ? <Check size={14} weight="bold" /> : <Circle size={12} />}
                     {t('wizard.ruleLength', { count: password.length })}
                   </li>
-                  <li className={`flex items-center gap-2 ${pwRules.distinctOk ? 'text-emerald-300' : 'text-neutral-400'}`}>
+                  <li className={`flex items-center gap-2 tabular-nums ${pwRules.distinctOk ? 'text-emerald-300' : 'text-neutral-400'}`}>
                     {pwRules.distinctOk ? <Check size={14} weight="bold" /> : <Circle size={12} />}
                     {t('wizard.ruleDistinct', { count: pwRules.distinctCount })}
                   </li>
@@ -415,7 +423,7 @@ export function SetupWizard({
               </div>
 
               <div>
-                <label htmlFor="setup-confirm" className="block text-[13px] font-medium text-neutral-300">
+                <label htmlFor="setup-confirm" className="block text-sm font-medium text-neutral-300">
                   {t('welcome.confirmPasswordLabel')}
                 </label>
                 <input
@@ -426,10 +434,10 @@ export function SetupWizard({
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder={t('welcome.confirmPasswordPlaceholder')}
                   autoComplete="new-password"
-                  className="mt-1.5 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-[14.5px] text-neutral-50 placeholder:text-neutral-500 outline-none focus:border-sand-300/50"
+                  className={`${APP_INPUT} mt-1.5`}
                 />
                 {confirmPassword.length > 0 && !passwordsMatch && (
-                  <p role="alert" className="mt-1.5 text-[12px] text-rose-300">
+                  <p role="alert" className="mt-1.5 text-xs text-rose-300">
                     {t('errors.passwordMismatch')}
                   </p>
                 )}
@@ -438,7 +446,7 @@ export function SetupWizard({
 
             <div className="flex items-center justify-between gap-3 pt-2">
               {!step1Valid && (email.length > 0 || password.length > 0) ? (
-                <p className="text-[12px] text-neutral-400">
+                <p className="text-xs text-neutral-400">
                   {!emailValid
                     ? t('errors.invalidEmail')
                     : !pwRules.allOk
@@ -451,7 +459,7 @@ export function SetupWizard({
               <button
                 type="submit"
                 disabled={!step1Valid}
-                className="inline-flex shrink-0 items-center gap-2 rounded-full bg-sand-200 px-5 py-2.5 text-[14px] font-medium text-neutral-950 transition hover:bg-sand-100 disabled:cursor-not-allowed disabled:opacity-45"
+                className={`${APP_BTN_PRIMARY} shrink-0`}
               >
                 {t('welcome.continueCta')}
                 <ArrowRight size={16} weight="bold" />
@@ -470,23 +478,23 @@ export function SetupWizard({
             className="space-y-5"
           >
             <div>
-              <h2 className="font-display text-[22px] font-medium text-neutral-50">
+              <h2 className="font-display text-xl font-medium text-neutral-50">
                 {t('branding.title')}
               </h2>
-              <p className="mt-1 text-[13.5px] text-neutral-400">
+              <p className="mt-1 text-sm text-neutral-400">
                 {t('branding.subtitle')}
               </p>
             </div>
 
             {settingsLocked && (
-              <div className="rounded-xl border border-amber-400/25 bg-amber-400/[0.06] px-4 py-3 text-[13px] text-amber-100">
+              <div className="rounded-xl border border-amber-400/25 bg-amber-400/[0.06] px-4 py-3 text-sm text-amber-100">
                 {t('wizard.settingsLockedNotice')}
               </div>
             )}
 
             <div className="space-y-4">
               <div>
-                <label htmlFor="setup-product" className="block text-[13px] font-medium text-neutral-300">
+                <label htmlFor="setup-product" className="block text-sm font-medium text-neutral-300">
                   {t('branding.productNameLabel')}
                 </label>
                 <input
@@ -496,12 +504,12 @@ export function SetupWizard({
                   value={productName}
                   onChange={(e) => setProductName(e.target.value)}
                   placeholder={t('branding.productNamePlaceholder')}
-                  className="mt-1.5 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-[14.5px] text-neutral-50 outline-none focus:border-sand-300/50 disabled:opacity-50"
+                  className={`${APP_INPUT} mt-1.5`}
                 />
               </div>
 
               <div>
-                <label htmlFor="setup-company" className="block text-[13px] font-medium text-neutral-300">
+                <label htmlFor="setup-company" className="block text-sm font-medium text-neutral-300">
                   {t('branding.companyNameLabel')}
                 </label>
                 <input
@@ -511,13 +519,13 @@ export function SetupWizard({
                   value={companyName}
                   onChange={(e) => setCompanyName(e.target.value)}
                   placeholder={t('branding.companyNamePlaceholder')}
-                  className="mt-1.5 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-[14.5px] text-neutral-50 placeholder:text-neutral-500 outline-none focus:border-sand-300/50 disabled:opacity-50"
+                  className={`${APP_INPUT} mt-1.5`}
                 />
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="setup-color" className="block text-[13px] font-medium text-neutral-300">
+                  <label htmlFor="setup-color" className="block text-sm font-medium text-neutral-300">
                     {t('branding.brandColorLabel')}
                   </label>
                   <div className="mt-1.5 flex items-center gap-2.5">
@@ -527,7 +535,7 @@ export function SetupWizard({
                       aria-label={t('branding.brandColorLabel')}
                       value={/^#[0-9a-f]{6}$/i.test(brandColor) ? brandColor : '#d4b896'}
                       onChange={(e) => setBrandColor(e.target.value)}
-                      className="h-10 w-12 cursor-pointer rounded-lg border border-white/15 bg-transparent p-0.5"
+                      className="h-10 w-12 cursor-pointer rounded-lg border border-white/[0.12] bg-surface-elevated p-0.5"
                     />
                     <input
                       id="setup-color"
@@ -536,13 +544,13 @@ export function SetupWizard({
                       value={brandColor}
                       onChange={(e) => setBrandColor(e.target.value)}
                       placeholder="#d4b896"
-                      className="flex-1 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 font-mono text-[13.5px] text-neutral-100 outline-none focus:border-sand-300/50 disabled:opacity-50"
+                      className={`${APP_INPUT} flex-1 font-mono`}
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label htmlFor="setup-logo" className="block text-[13px] font-medium text-neutral-300">
+                  <label htmlFor="setup-logo" className="block text-sm font-medium text-neutral-300">
                     {t('branding.logoUrlLabel')}
                   </label>
                   <input
@@ -552,7 +560,7 @@ export function SetupWizard({
                     value={logoUrl}
                     onChange={(e) => setLogoUrl(e.target.value)}
                     placeholder="https://example.com/logo.svg"
-                    className="mt-1.5 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-[14px] text-neutral-50 placeholder:text-neutral-500 outline-none focus:border-sand-300/50 disabled:opacity-50"
+                    className={`${APP_INPUT} mt-1.5`}
                   />
                 </div>
               </div>
@@ -562,13 +570,13 @@ export function SetupWizard({
               <button
                 type="button"
                 onClick={() => setStep(1)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-4 py-2 text-[13.5px] text-neutral-300 hover:border-white/30 hover:text-neutral-100"
+                className={APP_BTN_SECONDARY}
               >
                 <ArrowLeft size={15} /> {t('integrations.backCta')}
               </button>
               <button
                 type="submit"
-                className="inline-flex items-center gap-2 rounded-full bg-sand-200 px-5 py-2.5 text-[14px] font-medium text-neutral-950 transition hover:bg-sand-100"
+                className={APP_BTN_PRIMARY}
               >
                 {t('branding.continueCta')} <ArrowRight size={16} weight="bold" />
               </button>
@@ -586,17 +594,17 @@ export function SetupWizard({
             className="space-y-6"
           >
             <div>
-              <h2 className="font-display text-[22px] font-medium text-neutral-50">
+              <h2 className="font-display text-xl font-medium text-neutral-50">
                 {t('integrations.title')}
               </h2>
-              <p className="mt-1 text-[13.5px] text-neutral-400">
+              <p className="mt-1 text-sm text-neutral-400">
                 {t('integrations.subtitle')}
               </p>
             </div>
 
             {/* AI / LLM */}
-            <fieldset className="space-y-3 rounded-xl border border-white/[0.07] bg-white/[0.015] p-4">
-              <legend className="px-1 font-mono text-[11px] uppercase tracking-[0.14em] text-sand-300">
+            <fieldset className={`${APP_PANEL} space-y-3`}>
+              <legend className="px-1 text-xs font-medium text-sand-200">
                 {t('integrations.llmTitle')}
               </legend>
               <div className="flex flex-wrap gap-2">
@@ -606,14 +614,14 @@ export function SetupWizard({
                     type="button"
                     disabled={settingsLocked}
                     onClick={() => applyLlmPreset(p.id)}
-                    className={`rounded-full border px-3 py-1.5 text-[12.5px] transition ${
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ${
                       llmPreset === p.id
-                        ? 'border-sand-300/60 bg-sand-300/15 text-sand-100'
-                        : 'border-white/10 bg-white/[0.02] text-neutral-300 hover:border-white/25'
+                        ? 'border-sand-300/50 bg-sand-300/[0.14] text-sand-100'
+                        : 'border-white/[0.08] bg-surface text-neutral-300 hover:border-white/[0.16] hover:text-neutral-100'
                     }`}
                   >
                     {t(p.labelKey as 'presets.skipLabel')}{' '}
-                    <span className="ml-1 font-mono text-[10px] opacity-75">
+                    <span className="ml-1 text-xs text-neutral-400">
                       {t(p.badgeKey as 'presets.localBadge')}
                     </span>
                   </button>
@@ -623,24 +631,24 @@ export function SetupWizard({
               {llmPreset !== 'none' && (
                 <div className="grid gap-3 pt-2 sm:grid-cols-2">
                   <div className="sm:col-span-2">
-                    <label className="block text-[12px] text-neutral-400">
+                    <label className="block text-xs font-medium text-neutral-400">
                       {t('integrations.llmBaseUrlLabel')}
                     </label>
                     <input
                       type="url"
                       value={llmBaseUrl}
                       onChange={(e) => setLlmBaseUrl(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 font-mono text-[13px] text-neutral-100"
+                      className={`${APP_INPUT} mt-1 bg-surface font-mono`}
                     />
                     {llmPreset === 'ollama' && (
-                      <p className="mt-1.5 text-[11.5px] text-neutral-400">
+                      <p className="mt-1.5 text-xs text-neutral-400">
                         {t('wizard.ollamaHostHint')}
                       </p>
                     )}
                   </div>
                   <div>
                     <div className="flex items-center justify-between">
-                      <label className="text-[12px] text-neutral-400">
+                      <label className="text-xs font-medium text-neutral-400">
                         {t('integrations.llmApiKeyLabel')}{' '}
                         {activePreset?.needsKey ? '' : t('wizard.optionalSuffix')}
                       </label>
@@ -649,9 +657,10 @@ export function SetupWizard({
                           href={activePreset.keyUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-[11.5px] text-sand-300 hover:underline"
+                          className="inline-flex items-center gap-0.5 text-xs text-sand-300 hover:underline"
                         >
-                          {t('wizard.getKeyCta')} ↗
+                          {t('wizard.getKeyCta')}
+                          <ArrowUpRight size={12} weight="bold" aria-hidden="true" />
                         </a>
                       )}
                     </div>
@@ -660,22 +669,22 @@ export function SetupWizard({
                       value={llmApiKey}
                       onChange={(e) => setLlmApiKey(e.target.value)}
                       placeholder="sk-..."
-                      className="mt-1 w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 font-mono text-[13px] text-neutral-100"
+                      className={`${APP_INPUT} mt-1 bg-surface font-mono`}
                     />
                   </div>
                   <div>
-                    <label className="block text-[12px] text-neutral-400">
+                    <label className="block text-xs font-medium text-neutral-400">
                       {t('integrations.llmModelLabel')}
                     </label>
                     <input
                       type="text"
                       value={llmModel}
                       onChange={(e) => setLlmModel(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 font-mono text-[13px] text-neutral-100"
+                      className={`${APP_INPUT} mt-1 bg-surface font-mono`}
                     />
                   </div>
                   {activePreset?.needsKey && !llmApiKey.trim() && (
-                    <p className="sm:col-span-2 text-[12px] text-amber-200/90">
+                    <p className="sm:col-span-2 text-xs text-amber-200/90">
                       {t('wizard.missingApiKeyHint')}
                     </p>
                   )}
@@ -684,18 +693,18 @@ export function SetupWizard({
             </fieldset>
 
             {/* Email */}
-            <fieldset className="space-y-3 rounded-xl border border-white/[0.07] bg-white/[0.015] p-4">
-              <legend className="px-1 font-mono text-[11px] uppercase tracking-[0.14em] text-sand-300">
+            <fieldset className={`${APP_PANEL} space-y-3`}>
+              <legend className="px-1 text-xs font-medium text-sand-200">
                 {t('integrations.emailTitle')}
               </legend>
               <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={() => setEmailProvider('log')}
-                  className={`rounded-full border px-3 py-1.5 text-[12.5px] ${
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ${
                     emailProvider === 'log'
-                      ? 'border-sand-300/60 bg-sand-300/15 text-sand-100'
-                      : 'border-white/10 text-neutral-300'
+                      ? 'border-sand-300/50 bg-sand-300/[0.14] text-sand-100'
+                      : 'border-white/[0.08] bg-surface text-neutral-300 hover:border-white/[0.16]'
                   }`}
                 >
                   {t('wizard.emailConsoleLog')}
@@ -704,10 +713,10 @@ export function SetupWizard({
                   type="button"
                   disabled={settingsLocked}
                   onClick={() => setEmailProvider('smtp')}
-                  className={`rounded-full border px-3 py-1.5 text-[12.5px] ${
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ${
                     emailProvider === 'smtp'
-                      ? 'border-sand-300/60 bg-sand-300/15 text-sand-100'
-                      : 'border-white/10 text-neutral-300'
+                      ? 'border-sand-300/50 bg-sand-300/[0.14] text-sand-100'
+                      : 'border-white/[0.08] bg-surface text-neutral-300 hover:border-white/[0.16]'
                   }`}
                 >
                   {t('wizard.emailSmtpServer')}
@@ -720,43 +729,43 @@ export function SetupWizard({
                     placeholder={t('wizard.smtpHostPlaceholder')}
                     value={smtpHost}
                     onChange={(e) => setSmtpHost(e.target.value)}
-                    className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[13px] text-neutral-100"
+                    className={`${APP_INPUT} bg-surface`}
                   />
                   <input
                     type="text"
                     placeholder={t('wizard.smtpPortPlaceholder')}
                     value={smtpPort}
                     onChange={(e) => setSmtpPort(e.target.value)}
-                    className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[13px] text-neutral-100"
+                    className={`${APP_INPUT} bg-surface`}
                   />
                   <input
                     type="text"
                     placeholder={t('wizard.smtpUserPlaceholder')}
                     value={smtpUser}
                     onChange={(e) => setSmtpUser(e.target.value)}
-                    className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[13px] text-neutral-100"
+                    className={`${APP_INPUT} bg-surface`}
                   />
                   <input
                     type="password"
                     placeholder={t('wizard.smtpPassPlaceholder')}
                     value={smtpPass}
                     onChange={(e) => setSmtpPass(e.target.value)}
-                    className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[13px] text-neutral-100"
+                    className={`${APP_INPUT} bg-surface`}
                   />
                   <input
                     type="text"
                     placeholder={t('wizard.emailFromPlaceholder')}
                     value={emailFrom}
                     onChange={(e) => setEmailFrom(e.target.value)}
-                    className="sm:col-span-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[13px] text-neutral-100"
+                    className={`${APP_INPUT} sm:col-span-2 bg-surface`}
                   />
                 </div>
               )}
             </fieldset>
 
             {/* Telegram */}
-            <fieldset className="space-y-2 rounded-xl border border-white/[0.07] bg-white/[0.015] p-4">
-              <legend className="px-1 font-mono text-[11px] uppercase tracking-[0.14em] text-sand-300">
+            <fieldset className={`${APP_PANEL} space-y-2`}>
+              <legend className="px-1 text-xs font-medium text-sand-200">
                 {t('integrations.telegramTitle')}
               </legend>
               <input
@@ -765,7 +774,7 @@ export function SetupWizard({
                 value={telegramToken}
                 onChange={(e) => setTelegramToken(e.target.value)}
                 placeholder={t('wizard.telegramPlaceholder')}
-                className="w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 font-mono text-[13px] text-neutral-100 placeholder:text-neutral-500"
+                className={`${APP_INPUT} bg-surface font-mono`}
               />
             </fieldset>
 
@@ -773,11 +782,11 @@ export function SetupWizard({
               <button
                 type="button"
                 onClick={() => setStep(2)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-4 py-2 text-[13.5px] text-neutral-300 hover:border-white/30 hover:text-neutral-100"
+                className={APP_BTN_SECONDARY}
               >
                 <ArrowLeft size={15} /> {t('integrations.backCta')}
               </button>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -786,13 +795,13 @@ export function SetupWizard({
                     setTelegramToken('');
                     setStep(4);
                   }}
-                  className="text-[13px] text-neutral-400 hover:text-neutral-200"
+                  className={APP_BTN_GHOST}
                 >
                   {t('integrations.skipCta')}
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-2 rounded-full bg-sand-200 px-5 py-2.5 text-[14px] font-medium text-neutral-950 transition hover:bg-sand-100"
+                  className={APP_BTN_PRIMARY}
                 >
                   {t('integrations.continueCta')} <ArrowRight size={16} weight="bold" />
                 </button>
@@ -805,15 +814,15 @@ export function SetupWizard({
         {step === 4 && (
           <form onSubmit={handleLaunch} className="space-y-6">
             <div>
-              <h2 className="font-display text-[22px] font-medium text-neutral-50">
+              <h2 className="font-display text-xl font-medium text-neutral-50">
                 {t('ready.title', { brand: displayBrand })}
               </h2>
-              <p className="mt-1 text-[13.5px] text-neutral-400">
+              <p className="mt-1 text-sm text-neutral-400">
                 {t('ready.subtitle')}
               </p>
             </div>
 
-            <dl className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-white/[0.015] text-[13.5px]">
+            <dl className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-surface-elevated text-sm">
               <div className="flex justify-between gap-4 px-4 py-3">
                 <dt className="text-neutral-400">{t('ready.summaryAdmin')}</dt>
                 <dd className="font-medium text-neutral-100">{email}</dd>
@@ -855,16 +864,21 @@ export function SetupWizard({
                 type="button"
                 disabled={submitting}
                 onClick={() => setStep(3)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-4 py-2 text-[13.5px] text-neutral-300 hover:border-white/30 hover:text-neutral-100 disabled:opacity-50"
+                className={APP_BTN_SECONDARY}
               >
                 <ArrowLeft size={15} /> {t('integrations.backCta')}
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex items-center gap-2 rounded-full bg-sand-200 px-6 py-2.5 text-[14px] font-semibold text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] transition hover:bg-sand-100 disabled:opacity-50"
+                className={APP_BTN_PRIMARY}
               >
-                {submitting ? t('wizard.launching') : `${t('ready.launchCta')} →`}
+                {submitting ? t('wizard.launching') : (
+                  <>
+                    {t('ready.launchCta')}
+                    <ArrowRight size={16} weight="bold" aria-hidden="true" />
+                  </>
+                )}
               </button>
             </div>
           </form>

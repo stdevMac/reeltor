@@ -8,6 +8,7 @@ import {
   resolveWorkspaceScope,
 } from '@reeltor/db';
 import { ensureUserCached as ensureUser } from '@/lib/ensure-user';
+import { APP_CARD } from '@/components/app-chrome';
 import { AgentReportPanel } from './_components/agent-report-panel';
 import { toggleOwnerReportAction } from './_actions';
 
@@ -57,22 +58,27 @@ export default async function ReportsPage({
 
   return (
     <section>
-      <header className="mb-8">
-        <h1 className="font-display text-[26px] font-semibold tracking-tight text-neutral-50">
-          {t('title')}
-        </h1>
-        <p className="mt-1 text-[13.5px] text-neutral-400">{t('subtitle')}</p>
-        <nav className="mt-4 flex gap-2" aria-label={t('rangeLabel')}>
+      <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50">
+            {t('title')}
+          </h1>
+          <p className="mt-1 text-sm text-neutral-400">{t('subtitle')}</p>
+        </div>
+        <nav
+          className="inline-flex items-center gap-1 rounded-xl border border-white/[0.08] bg-surface p-1"
+          aria-label={t('rangeLabel')}
+        >
           {(['14', '30', '90'] as const).map((r) => (
             <a
               key={r}
               href={`?range=${r}`}
               aria-current={String(days) === String(RANGES[r]) ? 'page' : undefined}
               className={
-                'inline-flex min-h-8 items-center rounded-full border px-3 py-1 font-mono text-[11px] uppercase tracking-[0.14em] ' +
+                'inline-flex min-h-8 items-center rounded-lg border px-3 py-1 text-xs font-medium tabular-nums transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ' +
                 (days === RANGES[r]
-                  ? 'border-sand-200/60 text-sand-100'
-                  : 'border-white/[0.08] text-neutral-400')
+                  ? 'border-white/[0.08] bg-surface-elevated text-sand-100'
+                  : 'border-transparent text-neutral-400 hover:bg-surface-hover hover:text-neutral-200')
               }
             >
               {t('rangeDays', { days: RANGES[r] })}
@@ -106,15 +112,15 @@ export default async function ReportsPage({
         }}
       />
 
-      <section className="mt-10 rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-6">
-        <h2 className="font-display text-[16px] font-semibold tracking-tight text-neutral-50">
+      <section className={`mt-8 ${APP_CARD}`}>
+        <h2 className="font-display text-base font-semibold tracking-tight text-neutral-50">
           {tOwner('optInTitle')}
         </h2>
-        <p className="mt-1 max-w-2xl text-[13px] text-neutral-400">{tOwner('optInHint')}</p>
-        <ul className="mt-4 space-y-2">
+        <p className="mt-1 max-w-2xl text-sm text-neutral-400">{tOwner('optInHint')}</p>
+        <ul className="mt-4 divide-y divide-white/[0.06] border-t border-white/[0.06]">
           {ownerListings.map((l) => (
-            <li key={l.id} className="flex items-center justify-between gap-4">
-              <span className="truncate text-[13.5px] text-neutral-200">{l.label}</span>
+            <li key={l.id} className="flex items-center justify-between gap-4 py-3 first:pt-3 last:pb-0">
+              <span className="truncate text-sm text-neutral-200">{l.label}</span>
               <form
                 action={async () => {
                   'use server';
@@ -126,17 +132,17 @@ export default async function ReportsPage({
                   aria-pressed={l.enabled}
                   aria-label={`${l.label}: ${l.enabled ? tOwner('optInOn') : tOwner('optInOff')}`}
                   className={
-                    'inline-flex min-h-8 items-center gap-2 rounded-full border px-3 py-1 font-mono text-[11px] uppercase tracking-[0.14em] transition ' +
+                    'inline-flex min-h-8 items-center gap-2 rounded-lg border px-3 py-1 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ' +
                     (l.enabled
-                      ? 'border-sand-300/50 bg-sand-300/[0.10] text-sand-100 hover:bg-sand-300/[0.16]'
-                      : 'border-white/[0.12] text-neutral-300 hover:border-white/25 hover:text-neutral-100')
+                      ? 'border-sand-300/40 bg-sand-300/[0.10] text-sand-100 hover:bg-sand-300/[0.16]'
+                      : 'border-white/[0.08] bg-surface-elevated text-neutral-300 hover:border-white/[0.16] hover:text-neutral-100')
                   }
                 >
                   <span
                     aria-hidden="true"
                     className={
                       'h-1.5 w-1.5 rounded-full ' +
-                      (l.enabled ? 'bg-sand-200' : 'bg-white/20')
+                      (l.enabled ? 'bg-sand-200' : 'bg-neutral-500')
                     }
                   />
                   {l.enabled ? tOwner('optInOn') : tOwner('optInOff')}

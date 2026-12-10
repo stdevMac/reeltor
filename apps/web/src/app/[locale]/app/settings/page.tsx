@@ -47,7 +47,15 @@ import {
   publicProfileUrlDisplay,
   publicProfileUrlPrefix,
 } from '@/lib/public-url';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { ArrowRight, ArrowUpRight } from '@phosphor-icons/react/dist/ssr';
+import {
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+  APP_EYEBROW,
+  APP_INPUT,
+  APP_PANEL,
+} from '@/components/app-chrome';
 
 export async function generateMetadata({
   params,
@@ -213,10 +221,10 @@ export default async function SettingsPage({
     <section className="max-w-3xl">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="font-display text-[34px] font-semibold leading-[1.05] tracking-tighter text-neutral-50">
+          <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 sm:text-4xl">
             {t('title')}
           </h1>
-          <p className="mt-3 max-w-[60ch] text-[14.5px] leading-relaxed text-neutral-400">
+          <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-neutral-400">
             {t('subtitle', { brand })}
           </p>
         </div>
@@ -226,14 +234,15 @@ export default async function SettingsPage({
               href={`/${locale}/u/${profile.slug}`}
               target="_blank"
               rel="noopener"
-              className="rounded-full border border-white/15 bg-white/[0.02] px-3.5 py-1.5 text-[12.5px] text-neutral-200 transition hover:border-white/25 hover:bg-white/[0.04]"
+              className={`${APP_BTN_SECONDARY} min-h-9 px-3.5 py-1.5 text-xs`}
             >
-              {t('previewPublicProfile')} ↗
+              {t('previewPublicProfile')}
+              <ArrowUpRight size={14} aria-hidden="true" />
             </Link>
           )}
           <Link
             href={`/${locale}/app/onboarding/interview`}
-            className="rounded-full border border-white/15 bg-white/[0.02] px-3.5 py-1.5 text-[12.5px] text-neutral-200 transition hover:border-white/25 hover:bg-white/[0.04]"
+            className={`${APP_BTN_SECONDARY} min-h-9 px-3.5 py-1.5 text-xs`}
           >
             {t('rerunOnboarding')}
           </Link>
@@ -289,7 +298,7 @@ export default async function SettingsPage({
           </div>
           <Field label={t('field.slug')} hint={t('field.slugHint')} htmlFor="slug">
             <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
-              <span className="shrink-0 font-mono text-[13px] text-neutral-400">
+              <span className="shrink-0 font-mono text-xs text-neutral-400">
                 {publicProfileUrlPrefix()}
               </span>
               <input
@@ -394,7 +403,7 @@ export default async function SettingsPage({
         </Group>
 
         <Group label={t('section.webChat')}>
-          <label className="flex cursor-pointer items-start gap-3 rounded-[14px] border border-white/10 bg-white/[0.02] px-4 py-3 transition has-checked:border-sand-300/60 has-checked:bg-sand-300/[0.06]">
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-white/[0.08] bg-surface-elevated px-4 py-3 transition-colors duration-150 ease-out has-checked:border-sand-300/60 has-checked:bg-sand-300/[0.06]">
             <input
               type="checkbox"
               name="webChatAi"
@@ -403,15 +412,15 @@ export default async function SettingsPage({
               className="mt-0.5 h-3.5 w-3.5 accent-sand-300"
             />
             <span>
-              <span className="block text-[14px] text-neutral-100">
+              <span className="block text-sm text-neutral-100">
                 {t('field.webChatAi')}
               </span>
-              <span className="mt-1 block text-[12px] leading-relaxed text-neutral-400">
+              <span className="mt-1 block text-xs leading-relaxed text-neutral-400">
                 {t('field.webChatAiHint')}
               </span>
             </span>
           </label>
-          <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-[14px] border border-white/10 bg-white/[0.02] px-4 py-3 transition has-checked:border-sand-300/60 has-checked:bg-sand-300/[0.06]">
+          <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-xl border border-white/[0.08] bg-surface-elevated px-4 py-3 transition-colors duration-150 ease-out has-checked:border-sand-300/60 has-checked:bg-sand-300/[0.06]">
             <input
               type="checkbox"
               name="voiceReplies"
@@ -420,10 +429,10 @@ export default async function SettingsPage({
               className="mt-0.5 h-3.5 w-3.5 accent-sand-300"
             />
             <span>
-              <span className="block text-[14px] text-neutral-100">
+              <span className="block text-sm text-neutral-100">
                 {t('voiceReplies.title')}
               </span>
-              <span className="mt-1 block text-[12px] leading-relaxed text-neutral-400">
+              <span className="mt-1 block text-xs leading-relaxed text-neutral-400">
                 {t('voiceReplies.help')}
               </span>
             </span>
@@ -440,10 +449,10 @@ export default async function SettingsPage({
               max={500}
               defaultValue={profile?.voiceReplyDailyCap ?? ''}
               placeholder="40"
-              className={inputCls + ' font-mono'}
+              className={`${inputCls} font-mono tabular-nums`}
             />
           </Field>
-          <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-[14px] border border-white/10 bg-white/[0.02] px-4 py-3 transition has-checked:border-sand-300/60 has-checked:bg-sand-300/[0.06]">
+          <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-xl border border-white/[0.08] bg-surface-elevated px-4 py-3 transition-colors duration-150 ease-out has-checked:border-sand-300/60 has-checked:bg-sand-300/[0.06]">
             <input
               type="checkbox"
               name="interactiveCarousel"
@@ -452,10 +461,10 @@ export default async function SettingsPage({
               className="mt-0.5 h-3.5 w-3.5 accent-sand-300"
             />
             <span>
-              <span className="block text-[14px] text-neutral-100">
+              <span className="block text-sm text-neutral-100">
                 {t('carousel.title')}
               </span>
-              <span className="mt-1 block text-[12px] leading-relaxed text-neutral-400">
+              <span className="mt-1 block text-xs leading-relaxed text-neutral-400">
                 {t('carousel.help')}
               </span>
             </span>
@@ -491,7 +500,7 @@ export default async function SettingsPage({
                 ariaLabel={t('field.areasServed')}
               />
             </span>
-            <span className="mt-1.5 block text-[12px] leading-relaxed text-neutral-400">
+            <span className="mt-1.5 block text-xs leading-relaxed text-neutral-400">
               {t('field.areasServedHint')}
             </span>
           </div>
@@ -597,7 +606,7 @@ export default async function SettingsPage({
               {locales.map((code) => (
                 <label
                   key={code}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/10 bg-white/[0.02] px-3 py-1.5 text-[13px] text-neutral-200 transition has-checked:border-sand-300/60 has-checked:bg-sand-300/[0.08] has-checked:text-sand-100"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-white/[0.08] bg-surface-elevated px-3 py-1.5 text-sm text-neutral-200 transition-colors duration-150 ease-out has-checked:border-sand-300/60 has-checked:bg-sand-300/[0.08] has-checked:text-sand-100"
                 >
                   <input
                     type="checkbox"
@@ -615,7 +624,7 @@ export default async function SettingsPage({
                 </label>
               ))}
             </div>
-            <p className="mt-2 text-[12px] leading-relaxed text-neutral-400">
+            <p className="mt-2 text-xs leading-relaxed text-neutral-400">
               {t('field.languagesHint')}
             </p>
           </fieldset>
@@ -624,7 +633,7 @@ export default async function SettingsPage({
 
         <SettingsTabPanel value="ai">
         <Group label={t('rentals.title')} first>
-          <p className="max-w-[60ch] text-[13.5px] leading-relaxed text-neutral-400">
+          <p className="max-w-[60ch] text-sm leading-relaxed text-neutral-400">
             {t('rentals.subtitle')}
           </p>
         </Group>
@@ -674,7 +683,7 @@ export default async function SettingsPage({
               {getQualificationSchema(profile?.market ?? null).rental.suggestedGuarantees.map((key) => (
                 <label
                   key={key}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/10 bg-white/[0.02] px-3 py-1.5 text-[13px] text-neutral-200 transition has-checked:border-sand-300/60 has-checked:bg-sand-300/[0.08] has-checked:text-sand-100"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-white/[0.08] bg-surface-elevated px-3 py-1.5 text-sm text-neutral-200 transition-colors duration-150 ease-out has-checked:border-sand-300/60 has-checked:bg-sand-300/[0.08] has-checked:text-sand-100"
                 >
                   <input
                     type="checkbox"
@@ -747,7 +756,7 @@ export default async function SettingsPage({
         </Group>
 
           <Group label={t('knowledge.title')}>
-            <p className="max-w-[60ch] text-[13.5px] leading-relaxed text-neutral-400">
+            <p className="max-w-[60ch] text-sm leading-relaxed text-neutral-400">
               {t('knowledge.subtitle')}
             </p>
             <HelpLink
@@ -774,7 +783,7 @@ export default async function SettingsPage({
             </Field>
             {/* One Group child so the panel's space-y-6 doesn't tear the
                 counter away from the line that explains it. */}
-            <div className="text-[12px] leading-relaxed text-neutral-400">
+            <div className="text-xs leading-relaxed tabular-nums text-neutral-400">
               <p>{knowledgeCounter}</p>
               {knowledgeAllowance.shared && (
                 <p className="mt-1">
@@ -788,7 +797,7 @@ export default async function SettingsPage({
           </Group>
 
           <Group label={t('ai.title')}>
-            <p className="max-w-[60ch] text-[13.5px] leading-relaxed text-neutral-400">
+            <p className="max-w-[60ch] text-sm leading-relaxed text-neutral-400">
               {t('ai.subtitle')}
             </p>
           </Group>
@@ -838,7 +847,7 @@ export default async function SettingsPage({
           </Group>
 
           <Group label={t('ai.qualification')}>
-            <p className="max-w-[60ch] text-[13.5px] leading-relaxed text-neutral-400">
+            <p className="max-w-[60ch] text-sm leading-relaxed text-neutral-400">
               {t('ai.qualificationHint')}
             </p>
             <div className="mt-3 space-y-2">
@@ -902,7 +911,7 @@ export default async function SettingsPage({
             <ColorField
               name="paletteBackground"
               label={t('field.paletteBackground')}
-              defaultValue={palette?.background ?? '#0a0a0a'}
+              defaultValue={palette?.background ?? '#0C0B0A'}
             />
             <ColorField
               name="paletteText"
@@ -933,7 +942,7 @@ export default async function SettingsPage({
         <SettingsSaveBar formTabs={formTabs}>
           <SubmitButton
             pendingLabel={tCommon('saving')}
-            className="rounded-full bg-sand-200 px-5 py-2.5 text-[14px] font-medium text-neutral-950 transition active:scale-[0.98] hover:bg-sand-100 disabled:cursor-not-allowed disabled:opacity-60"
+            className={APP_BTN_PRIMARY}
           >
             {t('saveProfile')}
           </SubmitButton>
@@ -972,18 +981,19 @@ export default async function SettingsPage({
         <SettingsTabPanel value="integrations">
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="font-display text-[20px] font-medium text-neutral-50">
+              <h2 className="font-display text-xl font-medium text-neutral-50">
                 {t('integrations.title')}
               </h2>
-              <p className="mt-1 text-[13.5px] text-neutral-400">
+              <p className="mt-1 text-sm text-neutral-400">
                 {t('integrations.tabHint')}
               </p>
             </div>
             <Link
               href={`/${locale}/app/settings/integrations`}
-              className="rounded-full border border-white/15 px-3.5 py-1.5 text-[12.5px] text-neutral-300 transition hover:border-sand-300/40 hover:text-sand-100"
+              className={`${APP_BTN_SECONDARY} min-h-9 px-3.5 py-1.5 text-xs`}
             >
-              {t('integrations.openFullView')} →
+              {t('integrations.openFullView')}
+              <ArrowRight size={14} aria-hidden="true" />
             </Link>
           </div>
           <IntegrationsHub />
@@ -1005,8 +1015,8 @@ export default async function SettingsPage({
           />
 
           <Group label={t('dataExport.sectionLabel')} first>
-            <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
-              <p className="text-[13.5px] leading-relaxed text-neutral-300">
+            <div className={APP_CARD}>
+              <p className="text-sm leading-relaxed text-neutral-300">
                 {t('dataExport.description')}
               </p>
               <div className="mt-4">
@@ -1061,8 +1071,7 @@ export default async function SettingsPage({
   );
 }
 
-const inputCls =
-  'w-full rounded-md border border-white/10 bg-white/[0.02] px-3 py-2 text-[14.5px] text-neutral-100 outline-none transition focus:border-sand-300/60 focus:bg-white/[0.04]';
+const inputCls = APP_INPUT;
 
 /**
  * A labelled group of fields inside a tab panel. Replaces the old two-column
@@ -1109,7 +1118,7 @@ function Field({
       </span>
       <span className="mt-1.5 block">{children}</span>
       {hint && (
-        <span className="mt-1.5 block text-[12px] leading-relaxed text-neutral-400">
+        <span className="mt-1.5 block text-xs leading-relaxed text-neutral-400">
           {hint}
         </span>
       )}
@@ -1136,10 +1145,10 @@ function ColorField({
           type="color"
           name={name}
           defaultValue={defaultValue}
-          className="h-8 w-9 cursor-pointer rounded border border-white/10 bg-transparent"
+          className="h-8 w-9 cursor-pointer rounded-md border border-white/10 bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
           aria-label={label}
         />
-        <span className="font-mono text-[12px] text-neutral-400">
+        <span className="font-mono text-xs text-neutral-400">
           {defaultValue}
         </span>
       </span>
@@ -1165,11 +1174,11 @@ function PublicUrlPreview({
   errorLabel?: string;
 }) {
   return (
-    <div className="rounded-md border border-white/[0.06] bg-white/[0.015] px-3 py-3">
+    <div className={APP_PANEL}>
       <div className={`${APP_EYEBROW} text-neutral-400`}>
         {label}
       </div>
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[13px] text-neutral-300">
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-neutral-300">
         {slug ? (
           <>
             <Link
@@ -1203,7 +1212,7 @@ function Banner({
   return (
     <div
       className={
-        'mt-8 rounded-md border px-3 py-2 text-[13.5px] ' +
+        'mt-8 rounded-lg border px-3 py-2 text-sm ' +
         (tone === 'ok' ? 'surface-info' : 'surface-error')
       }
     >

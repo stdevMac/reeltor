@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useId, useState } from 'react';
+import { X } from '@phosphor-icons/react';
+import { APP_BTN_SECONDARY, APP_INPUT } from '@/components/app-chrome';
 
 interface TagInputProps {
   /** Hidden form field name; submits a JSON array of strings. */
@@ -65,16 +67,16 @@ export function TagInput({
           {tags.map((tag) => (
             <li
               key={tag}
-              className="inline-flex items-center gap-1.5 rounded-full border border-sand-300/60 bg-sand-200/10 px-3 py-1 text-[12.5px] text-sand-200"
+              className="inline-flex items-center gap-1.5 rounded-md border border-sand-300/40 bg-sand-300/10 px-2.5 py-1 text-xs font-medium text-sand-100"
             >
               {tag}
               <button
                 type="button"
                 onClick={() => remove(tag)}
                 aria-label={`${removeLabel}: ${tag}`}
-                className="rounded text-[11px] leading-none text-neutral-400 outline-none transition hover:text-neutral-100 focus-visible:ring-2 focus-visible:ring-sand-300/40"
+                className="inline-flex h-4 w-4 items-center justify-center rounded text-neutral-400 outline-none transition-colors duration-150 ease-out hover:text-neutral-100 focus-visible:ring-2 focus-visible:ring-sand-300/40"
               >
-                ✕
+                <X size={12} weight="bold" aria-hidden="true" />
               </button>
             </li>
           ))}
@@ -95,12 +97,12 @@ export function TagInput({
             }
           }}
           placeholder={placeholder}
-          className="w-full max-w-[280px] rounded-md border border-white/10 bg-white/[0.02] px-3 py-1.5 text-[13px] text-neutral-100 outline-none transition placeholder:text-neutral-500 focus:border-sand-300/60 focus-visible:ring-2 focus-visible:ring-sand-300/40"
+          className={`${APP_INPUT} max-w-[280px]`}
         />
         <button
           type="button"
           onClick={add}
-          className="shrink-0 rounded-full border border-white/10 px-3 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-300 outline-none transition hover:border-sand-300/50 hover:text-sand-100 focus-visible:ring-2 focus-visible:ring-sand-300/40"
+          className={`${APP_BTN_SECONDARY} shrink-0`}
         >
           {addLabel}
         </button>

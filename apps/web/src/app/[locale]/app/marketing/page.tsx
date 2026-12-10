@@ -43,7 +43,7 @@ export default async function MarketingPage({
     <div className="space-y-6">
       <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-display text-[34px] font-semibold leading-[1.05] tracking-tighter text-neutral-50">
+          <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 sm:text-4xl">
             {t('title')}
           </h1>
           <p className="mt-1 text-sm text-neutral-400">{t('subtitle')}</p>

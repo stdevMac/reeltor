@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { queryCommandCenterMetrics } from '@reeltor/db';
 import { requireAdmin } from '@/lib/admin';
+import { APP_EYEBROW, APP_PANEL } from '@/components/app-chrome';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,14 +35,14 @@ function Kpi({
   sub?: string;
 }) {
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-4">
-      <div className="text-[11px] uppercase tracking-wide text-neutral-500">
+    <div className={APP_PANEL}>
+      <div className={`${APP_EYEBROW} text-neutral-400`}>
         {label}
       </div>
-      <div className="mt-1 text-[22px] font-semibold tabular-nums text-neutral-50">
+      <div className="mt-1 text-2xl font-semibold tabular-nums text-neutral-50">
         {value}
       </div>
-      {sub && <div className="mt-0.5 text-[12px] text-neutral-500">{sub}</div>}
+      {sub && <div className="mt-0.5 text-xs tabular-nums text-neutral-500">{sub}</div>}
     </div>
   );
 }
@@ -55,7 +56,7 @@ function Section({
 }) {
   return (
     <section className="mt-8">
-      <h2 className="mb-3 text-[13px] font-semibold uppercase tracking-wide text-neutral-500">
+      <h2 className={`mb-3 ${APP_EYEBROW} text-neutral-400`}>
         {title}
       </h2>
       {children}
@@ -83,16 +84,16 @@ export default async function AdminOverviewPage({
 
   return (
     <div>
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-[22px] font-semibold text-neutral-50">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-neutral-50">
           Command center
         </h1>
-        <div className="flex gap-1 rounded-lg border border-white/[0.08] bg-white/[0.02] p-0.5">
+        <div className="flex gap-1 rounded-lg border border-white/[0.08] bg-surface p-0.5">
           {WINDOWS.map((w) => (
             <Link
               key={w.key}
               href={`/${locale}/app/admin?window=${w.key}`}
-              className={`rounded-md px-3 py-1 text-[12px] font-medium transition ${
+              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ${
                 win === w.key
                   ? 'bg-sand-200 text-neutral-950'
                   : 'text-neutral-400 hover:text-neutral-200'

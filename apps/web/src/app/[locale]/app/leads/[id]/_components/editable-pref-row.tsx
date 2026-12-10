@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pencil, Check } from '@phosphor-icons/react';
 import { Select } from '@/components/select';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { APP_EYEBROW, APP_INPUT } from '@/components/app-chrome';
 
 type FieldKind = 'number' | 'text' | 'select';
 
@@ -94,11 +94,11 @@ export function EditablePrefRow({
   };
 
   return (
-    <div className="grid grid-cols-[104px_1fr_auto] items-baseline gap-3 border-b border-white/[0.04] py-3 last:border-b-0 sm:grid-cols-[140px_1fr_auto]">
+    <div className="grid grid-cols-[104px_1fr_auto] items-baseline gap-3 border-b border-white/[0.06] py-3 last:border-b-0 sm:grid-cols-[140px_1fr_auto]">
       <dt className={`${APP_EYEBROW} text-neutral-400`}>
         {label}
       </dt>
-      <dd className="text-[14px] text-neutral-100">
+      <dd className="text-sm tabular-nums text-neutral-100">
         {!editing ? (
           <button
             type="button"
@@ -106,7 +106,7 @@ export function EditablePrefRow({
               setError(false);
               setEditing(true);
             }}
-            className="-mx-1 -my-1.5 inline-flex min-h-8 items-center rounded px-1 text-left transition hover:bg-white/[0.03]"
+            className="-mx-1 -my-1.5 inline-flex min-h-8 items-center rounded-md px-1 text-left transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
           >
             {display || (
               <span className="text-neutral-500">{placeholder ?? '—'}</span>
@@ -122,7 +122,7 @@ export function EditablePrefRow({
             disabled={pending}
             onBlur={(e) => submit(e.currentTarget.value)}
             onChange={(e) => submit(e.currentTarget.value)}
-            className="rounded-md border border-white/15 bg-white/[0.04] py-1 pl-2.5 pr-8 text-[13.5px] text-neutral-100 outline-none focus:border-sand-300/60"
+            className="rounded-lg border border-white/[0.08] bg-surface-elevated py-1 pl-2.5 pr-8 text-sm text-neutral-100 outline-none transition-colors duration-150 ease-out focus:border-sand-300/60 focus-visible:ring-2 focus-visible:ring-sand-300/40"
           >
             <option value="">—</option>
             {options?.map((o) => (
@@ -145,24 +145,24 @@ export function EditablePrefRow({
             placeholder={placeholder}
             onBlur={(e) => submit(e.currentTarget.value)}
             onKeyDown={onKeyDown}
-            className="w-full rounded-md border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[13.5px] text-neutral-100 outline-none focus:border-sand-300/60"
+            className={`${APP_INPUT} py-1 tabular-nums`}
           />
         )}
       </dd>
       <div className="flex items-center gap-1.5">
         {pending && (
-          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-400">
+          <span className="text-xs font-medium text-neutral-400">
             {labels.saving}
           </span>
         )}
         {justSaved && !pending && (
-          <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.16em] text-sand-200">
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-sand-200">
             <Check size={11} weight="bold" aria-hidden="true" />
             {labels.saved}
           </span>
         )}
         {error && !pending && !justSaved && (
-          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-rose-300">
+          <span className="text-xs font-medium text-rose-300">
             {labels.saveError}
           </span>
         )}
@@ -174,7 +174,7 @@ export function EditablePrefRow({
               setEditing(true);
             }}
             aria-label={labels.editAria}
-            className="-my-2 -mr-2 grid h-9 w-9 place-items-center rounded-full text-neutral-500 transition hover:bg-white/[0.04] hover:text-neutral-200"
+            className="-my-2 -mr-2 grid h-9 w-9 place-items-center rounded-lg text-neutral-400 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
           >
             <Pencil size={14} aria-hidden="true" />
           </button>

@@ -10,7 +10,13 @@ import {
   resolveWorkspaceScope,
 } from '@reeltor/db';
 import Link from 'next/link';
+import { CircleNotch, FilmSlate, Warning } from '@phosphor-icons/react/dist/ssr';
 import type { ListingMeta } from '@reeltor/media/types';
+import {
+  APP_BADGE,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+} from '@/components/app-chrome';
 import { env } from '@/env';
 import { publicDownload } from '@reeltor/storage-notify/r2';
 import { getCoverPhotos } from '@reeltor/listings';
@@ -214,29 +220,32 @@ export default async function VideosPage({
     return (
       <div>
         <div className="mb-6 flex flex-wrap items-center gap-3">
-          <h1 className="font-display text-2xl font-semibold text-neutral-50">
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-neutral-50">
             {t('title')}
           </h1>
           {isLocalSlideshow && (
-            <span className="inline-flex items-center rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 font-mono text-[10.5px] uppercase tracking-[0.12em] text-emerald-200">
+            <span className={`${APP_BADGE} border-emerald-400/30 bg-emerald-400/10 text-emerald-200`}>
               {t('localSlideshowBadge')}
             </span>
           )}
         </div>
         <div className="mx-auto mt-16 max-w-md">
-          <div className="rounded-[24px] border border-white/[0.06] bg-white/[0.02] p-8 text-center">
-            <span aria-hidden="true" className="text-2xl">
-              🎬
-            </span>
-            <h2 className="mt-4 font-display text-[22px] font-semibold leading-[1.15] tracking-tight text-neutral-50">
+          <div className={`${APP_CARD} p-8 text-center`}>
+            <FilmSlate
+              size={28}
+              weight="regular"
+              aria-hidden="true"
+              className="mx-auto text-sand-200/80"
+            />
+            <h2 className="mt-4 font-display text-xl font-semibold leading-tight tracking-tight text-neutral-50">
               {t('emptyTitle')}
             </h2>
-            <p className="mt-4 text-[14.5px] leading-relaxed text-neutral-400">
+            <p className="mt-3 text-sm leading-relaxed text-neutral-400">
               {emptyBody}
             </p>
             <Link
               href={emptyCtaHref}
-              className="mt-6 inline-flex min-h-11 items-center rounded-full border border-sand-300/40 bg-sand-300/[0.08] px-4 py-2 text-sm font-medium text-sand-100 transition hover:bg-sand-300/[0.15]"
+              className={`${APP_BTN_SECONDARY} mt-6 min-h-11 border-sand-300/40 bg-sand-300/[0.08] text-sand-100 hover:border-sand-300/60 hover:bg-sand-300/[0.14]`}
             >
               {emptyCtaLabel}
             </Link>
@@ -267,11 +276,11 @@ export default async function VideosPage({
   return (
     <div>
       <div className="mb-6 flex flex-wrap items-center gap-3">
-        <h1 className="font-display text-2xl font-semibold text-neutral-50">
+        <h1 className="font-display text-3xl font-semibold tracking-tight text-neutral-50">
           {t('title')}
         </h1>
         {isLocalSlideshow && (
-          <span className="inline-flex items-center rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 font-mono text-[10.5px] uppercase tracking-[0.12em] text-emerald-200">
+          <span className={`${APP_BADGE} border-emerald-400/30 bg-emerald-400/10 text-emerald-200`}>
             {t('localSlideshowBadge')}
           </span>
         )}
@@ -289,15 +298,15 @@ export default async function VideosPage({
               ? 'border-red-500/50 bg-red-500/[0.12] text-red-200'
               : n > 0
                 ? 'border-red-500/30 bg-red-500/[0.06] text-red-300/90 hover:border-red-500/50 hover:text-red-200'
-                : 'border-white/[0.08] bg-white/[0.02] text-neutral-500 hover:border-white/[0.15] hover:text-neutral-300'
+                : 'border-white/[0.08] bg-surface-elevated text-neutral-400 hover:border-white/[0.16] hover:text-neutral-200'
             : active
               ? 'border-sand-300/50 bg-sand-300/[0.12] text-sand-100'
-              : 'border-white/[0.08] bg-white/[0.02] text-neutral-400 hover:border-white/[0.15] hover:text-neutral-200';
+              : 'border-white/[0.08] bg-surface-elevated text-neutral-400 hover:border-white/[0.16] hover:text-neutral-200';
           return (
             <Link
               key={value}
               href={filterHref(value)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[12px] font-medium transition ${cls}`}
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 ease-out ${cls}`}
             >
               <span>{label}</span>
               {(n > 0 || value === 'all') && (
@@ -310,13 +319,13 @@ export default async function VideosPage({
 
       {filteredVideos.length === 0 ? (
         <div className="mx-auto mt-12 max-w-md">
-          <div className="rounded-[24px] border border-white/[0.06] bg-white/[0.02] p-8 text-center">
-            <p className="text-[14.5px] leading-relaxed text-neutral-400">
+          <div className={`${APP_CARD} p-8 text-center`}>
+            <p className="text-sm leading-relaxed text-neutral-400">
               {t('emptyFilter')}
             </p>
             <Link
               href={`/${locale}/app/videos?status=all`}
-              className="mt-5 inline-block rounded-full border border-white/10 bg-white/[0.02] px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-sand-200 transition hover:border-sand-300/40 hover:text-sand-100"
+              className={`${APP_BTN_SECONDARY} mt-5`}
             >
               {t('emptyFilterCta')}
             </Link>
@@ -342,7 +351,7 @@ export default async function VideosPage({
             return (
               <div
                 key={v.id}
-                className="flex flex-col rounded-xl border border-white/[0.06] bg-white/[0.02] transition hover:border-white/[0.12] hover:bg-white/[0.04]"
+                className="flex flex-col rounded-2xl border border-white/[0.08] bg-surface transition-colors duration-150 ease-out hover:border-white/[0.16] hover:bg-surface-elevated"
               >
                 <Link
                   href={`/${locale}/app/videos/${v.id}`}
@@ -351,7 +360,6 @@ export default async function VideosPage({
                   <div className="mb-3 flex items-center justify-between">
                     <StatusBadge
                       tone={isFailed ? 'danger' : isGenerating ? 'progress' : 'success'}
-                      className={isGenerating ? 'animate-pulse' : ''}
                       label={
                         v.status === 'ready'
                           ? t('statusReady')
@@ -360,12 +368,12 @@ export default async function VideosPage({
                             : t('statusGenerating')
                       }
                     />
-                    <span className="flex items-center gap-1.5 text-[11px] text-neutral-500">
+                    <span className="flex items-center gap-1.5 text-xs text-neutral-400">
                       {language && (
                         <span
                           aria-label={`${tVideo('languageLabel')}: ${languageName(language)}`}
                           title={languageName(language)}
-                          className="rounded-md border border-white/[0.1] px-1.5 py-px font-mono text-[9.5px] uppercase tracking-[0.14em] text-neutral-300"
+                          className="rounded-md border border-white/[0.10] bg-surface-elevated px-1.5 py-0.5 font-mono text-xs uppercase text-neutral-300"
                         >
                           {language}
                         </span>
@@ -375,7 +383,7 @@ export default async function VideosPage({
                   </div>
 
                   {/* Thumbnail / poster slot — matches the skeleton's aspect-video */}
-                  <div className="relative mb-3 aspect-video w-full overflow-hidden rounded-lg bg-white/[0.03]">
+                  <div className="relative mb-3 aspect-video w-full overflow-hidden rounded-xl bg-surface-elevated">
                     {v.status === 'ready' && posterUrl ? (
                       // muted + preload=metadata extracts the first frame as poster
                       // without downloading the full video. No controls, no autoplay.
@@ -408,20 +416,25 @@ export default async function VideosPage({
                             aria-label={t('failedSlotAria')}
                             className="relative flex h-full flex-col items-center justify-center gap-2 p-3 text-center"
                           >
-                            <span aria-hidden="true" className="text-2xl">
-                              ⚠️
-                            </span>
-                            <p className="text-[11px] text-neutral-300">
+                            <Warning
+                              size={24}
+                              weight="fill"
+                              aria-hidden="true"
+                              className="text-rose-300"
+                            />
+                            <p className="text-xs text-neutral-300">
                               {t('statusFailed')}
                             </p>
                           </div>
                         ) : isGenerating ? (
                           <div className="relative flex h-full flex-col items-center justify-center gap-2">
-                            <span
-                              className="h-5 w-5 animate-spin rounded-full border-2 border-sand-300/20 border-t-sand-200/60"
+                            <CircleNotch
+                              size={20}
+                              weight="bold"
                               aria-hidden="true"
+                              className="animate-spin text-sand-200 motion-reduce:animate-none"
                             />
-                            <p className="text-[11px] text-neutral-200">
+                            <p className="text-xs text-neutral-200">
                               {t('generating')}
                             </p>
                           </div>
@@ -433,9 +446,12 @@ export default async function VideosPage({
                             className="relative flex h-full items-center justify-center"
                           >
                             {!coverUrl && (
-                              <span aria-hidden="true" className="text-2xl opacity-30">
-                                🎬
-                              </span>
+                              <FilmSlate
+                                size={24}
+                                weight="regular"
+                                aria-hidden="true"
+                                className="text-neutral-500"
+                              />
                             )}
                           </div>
                         )}
@@ -446,7 +462,7 @@ export default async function VideosPage({
                   <p className="truncate font-medium text-neutral-100">
                     {address || t('untitled')}
                   </p>
-                  <p className="mt-1 text-[12px] text-neutral-500">
+                  <p className="mt-1 text-xs tabular-nums text-neutral-400">
                     {formatLocalDate(locale, timeZone, new Date(v.createdAt))}
                   </p>
                 </Link>
@@ -456,10 +472,10 @@ export default async function VideosPage({
                     (e.g. via the API/webhook) would otherwise dead-end, so they
                     route to listings to start a fresh one. */}
                 {isFailed && (
-                  <div className="border-t border-white/[0.05] px-4 py-2.5">
+                  <div className="border-t border-white/[0.06] px-4 py-2.5">
                     <Link
                       href={videoRetryHref(locale, v.listingId)}
-                      className="inline-flex min-h-11 items-center text-[12px] text-sand-300 hover:text-sand-100"
+                      className="inline-flex min-h-11 items-center text-xs font-medium text-sand-300 transition-colors duration-150 ease-out hover:text-sand-100"
                     >
                       {v.listingId ? t('retry') : t('retryNoListing')}
                     </Link>
@@ -468,7 +484,7 @@ export default async function VideosPage({
 
                 {/* Ready: share actions */}
                 {publicUrl && (
-                  <div className="border-t border-white/[0.05] px-4 py-2.5">
+                  <div className="border-t border-white/[0.06] px-4 py-2.5">
                     <ShareVideoActions
                       publicUrl={publicUrl}
                       waText={buildWhatsAppShareText({ address, url: publicUrl })}

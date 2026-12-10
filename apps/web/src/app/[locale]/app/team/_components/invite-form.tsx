@@ -10,7 +10,13 @@ import {
   inviteRoleOptions,
   type AssignableRole,
 } from './role-eligibility';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_EYEBROW,
+  APP_INPUT,
+  APP_PANEL,
+} from '@/components/app-chrome';
 
 /**
  * Manager-only invite control. Creating an invite returns a token; we build the
@@ -127,7 +133,7 @@ export function InviteForm({
             autoComplete="off"
             required
             disabled={pending}
-            className="mt-1.5 w-full rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-[14px] text-neutral-100 outline-none transition placeholder:text-neutral-500 focus:border-sand-300/40 focus:ring-2 focus:ring-sand-300/30 disabled:opacity-50"
+            className={`mt-1.5 ${APP_INPUT}`}
           />
         </label>
 
@@ -144,7 +150,7 @@ export function InviteForm({
             onChange={(e) => setRole(e.target.value as AssignableRole)}
             disabled={pending}
             aria-describedby={roleHelpId}
-            className="mt-1.5 w-full cursor-pointer rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-[14px] text-neutral-100 outline-none transition focus:border-sand-300/40 focus:ring-2 focus:ring-sand-300/30 disabled:opacity-50"
+            className={`mt-1.5 cursor-pointer ${APP_INPUT}`}
           >
             {roleOptions.map((value) => (
               <option key={value} value={value}>
@@ -152,11 +158,11 @@ export function InviteForm({
               </option>
             ))}
           </select>
-          <p id={roleHelpId} className="mt-2 text-[12.5px] leading-relaxed text-neutral-500">
+          <p id={roleHelpId} className="mt-2 text-xs leading-relaxed text-neutral-500">
             {roleHelp(selectedRole)}
           </p>
           {!canManageManagers && (
-            <p className="mt-1.5 text-[12.5px] leading-relaxed text-neutral-500">
+            <p className="mt-1.5 text-xs leading-relaxed text-neutral-500">
               {t('roles.ownerOnlyManagers')}
             </p>
           )}
@@ -165,14 +171,14 @@ export function InviteForm({
         <button
           type="submit"
           disabled={pending}
-          className="inline-flex items-center gap-2 rounded-full bg-sand-200 px-5 py-2.5 text-[14px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition active:scale-[0.98] hover:bg-sand-100 disabled:opacity-50"
+          className={APP_BTN_PRIMARY}
         >
           {pending ? t('invite.sending') : t('invite.cta')}
         </button>
       </form>
 
       {seatBillingOn && (
-        <p className="mt-3 text-[12.5px] text-neutral-500" data-testid="invite-seat-note">
+        <p className="mt-3 text-xs tabular-nums text-neutral-500" data-testid="invite-seat-note">
           {seatPriceUsd != null
             ? t(seatNoteKey, { amount: `US$ ${seatPriceUsd}` })
             : t('invite.seatNoteNoAmount')}
@@ -180,18 +186,18 @@ export function InviteForm({
       )}
 
       {link && (
-        <div className="mt-5 rounded-[18px] border border-white/[0.06] bg-white/[0.015] p-4">
+        <div className={`mt-5 ${APP_PANEL}`}>
           <div className={`${APP_EYEBROW} text-neutral-400`}>
             {t('invite.linkLabel')}
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            <code className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-neutral-300">
+            <code className="min-w-0 flex-1 truncate font-mono text-xs text-neutral-300">
               {link}
             </code>
             <button
               type="button"
               onClick={() => void copyLink()}
-              className="shrink-0 rounded-full border border-white/10 bg-white/[0.02] px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-200 transition hover:border-white/20"
+              className={`${APP_BTN_SECONDARY} min-h-9 shrink-0 px-3 py-1.5 text-xs`}
             >
               {copied ? t('invite.copied') : t('invite.copy')}
             </button>

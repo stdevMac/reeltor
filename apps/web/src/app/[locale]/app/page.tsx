@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
-import { ChatCircleDots, Plus } from '@phosphor-icons/react/dist/ssr';
+import { ArrowRight, ChatCircleDots, Plus } from '@phosphor-icons/react/dist/ssr';
+import { APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_EYEBROW } from '@/components/app-chrome';
 import { ensureUserCached as ensureUser } from '@/lib/ensure-user';
 import { getDashboardData } from '@/lib/dashboard';
 import { getAgentProfileCached as getAgentProfileByUserId } from '@/lib/cached-profile';
@@ -63,10 +64,8 @@ function dayPartIn(timezone: string | null, now: Date = new Date()): DayPart {
   return 'evening';
 }
 
-const PRIMARY_BTN =
-  'inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-sand-200 px-5 py-2.5 text-[14px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition hover:bg-sand-100 active:scale-[0.98]';
-const SECONDARY_BTN =
-  'inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-white/[0.12] bg-white/[0.03] px-5 py-2.5 text-[14px] font-medium text-neutral-100 transition hover:border-white/[0.2] hover:bg-white/[0.06] active:scale-[0.98]';
+const PRIMARY_BTN = `${APP_BTN_PRIMARY} shrink-0 whitespace-nowrap`;
+const SECONDARY_BTN = `${APP_BTN_SECONDARY} shrink-0 whitespace-nowrap`;
 
 export default async function AppDashboardPage({
   params,
@@ -275,19 +274,19 @@ export default async function AppDashboardPage({
       <section className="max-w-4xl">
         <SkylineBackdrop />
         {adminStrip}
-        <p className="text-[12.5px] font-semibold uppercase tracking-[0.08em] text-sand-200">
+        <p className={`${APP_EYEBROW} text-sand-200`}>
           {t('empty.eyebrow')}
         </p>
-        <h1 className="font-display mt-3 text-[36px] font-semibold leading-[1.05] tracking-tighter text-neutral-50 md:text-[46px]">
+        <h1 className="font-display mt-3 text-3xl font-semibold leading-[1.05] tracking-tighter text-neutral-50 md:text-5xl">
           {greeting} {t('empty.title')}
         </h1>
-        <p className="mt-4 max-w-[60ch] text-[15px] leading-relaxed text-neutral-300">
+        <p className="mt-4 max-w-[60ch] text-base leading-relaxed text-neutral-300">
           {t('empty.subtitle', { brand })}
         </p>
 
         {/* Fastest first-listing path: paste an existing Zonaprop/Bayut link
             right here. The blank-form CTA below stays as the alternative. */}
-        <div className="mt-8 rounded-[24px] border border-sand-300/25 bg-sand-300/[0.05] p-5 md:p-6">
+        <div className="mt-8 rounded-2xl border border-sand-300/25 bg-surface p-5 md:p-6">
           <DashboardQuickCreate locale={locale} labels={quickCreateLabels} />
           <div className="mt-4">
             <Link href={`/${locale}/app/listings/new`} className={PRIMARY_BTN}>
@@ -301,13 +300,13 @@ export default async function AppDashboardPage({
           {steps.map((s, i) => (
             <li
               key={s.title}
-              className="rounded-[20px] border border-white/[0.06] bg-white/[0.015] p-5"
+              className="rounded-2xl border border-white/[0.08] bg-surface p-5"
             >
-              <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.06] text-[12px] font-semibold tabular-nums text-neutral-100">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-surface-elevated text-xs font-semibold tabular-nums text-neutral-100">
                 {i + 1}
               </span>
-              <h2 className="mt-3 text-[15px] font-semibold text-neutral-50">{s.title}</h2>
-              <p className="mt-1.5 text-[13.5px] leading-relaxed text-neutral-400">{s.body}</p>
+              <h2 className="mt-3 text-base font-semibold text-neutral-50">{s.title}</h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-neutral-400">{s.body}</p>
             </li>
           ))}
         </ol>
@@ -342,10 +341,10 @@ export default async function AppDashboardPage({
       {adminStrip}
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="font-display text-[32px] font-semibold leading-[1.05] tracking-tighter text-neutral-50 md:text-[40px]">
+          <h1 className="font-display text-3xl font-semibold leading-[1.05] tracking-tighter text-neutral-50 md:text-4xl">
             {greeting}
           </h1>
-          <p className="mt-2 max-w-[58ch] text-[14.5px] text-neutral-400">
+          <p className="mt-2 max-w-[58ch] text-sm text-neutral-400">
             {t('subtitle')}
           </p>
         </div>
@@ -364,17 +363,17 @@ export default async function AppDashboardPage({
       {showCreateTeamPrompt && (
         <div
           data-testid="create-team-prompt"
-          className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-[22px] border border-sand-300/20 bg-sand-300/[0.04] px-5 py-4"
+          className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-sand-300/20 bg-surface px-5 py-4"
         >
           <div className="min-w-0">
             <p className="font-medium text-neutral-100">{t('createTeamPrompt.title')}</p>
-            <p className="mt-1 max-w-[60ch] text-[13.5px] leading-relaxed text-neutral-400">
+            <p className="mt-1 max-w-[60ch] text-sm leading-relaxed text-neutral-400">
               {t('createTeamPrompt.body')}
             </p>
           </div>
           <Link
             href={`/${locale}/app/team`}
-            className="inline-flex shrink-0 items-center rounded-full border border-sand-300/40 bg-sand-300/[0.08] px-4 py-2 text-[13px] font-medium text-sand-100 transition hover:bg-sand-300/[0.14]"
+            className={`${SECONDARY_BTN} border-sand-300/35 text-sand-100 hover:border-sand-300/55`}
           >
             {t('createTeamPrompt.cta')}
           </Link>
@@ -402,19 +401,20 @@ export default async function AppDashboardPage({
           <div
             role="status"
             data-testid="no-active-inventory-alert"
-            className="rounded-2xl border border-amber-400/25 bg-amber-500/[0.05] px-5 py-4"
+            className="rounded-2xl border surface-warning px-5 py-4"
           >
-            <p className="text-[14px] font-medium text-amber-100">
+            <p className="text-sm font-medium text-amber-100">
               {t('noActiveInventory.title')}
             </p>
-            <p className="mt-1.5 max-w-[62ch] text-[13.5px] leading-relaxed text-neutral-300">
+            <p className="mt-1.5 max-w-[62ch] text-sm leading-relaxed text-neutral-300">
               {t('noActiveInventory.body')}
             </p>
             <Link
               href={`/${locale}/app/listings`}
-              className="mt-3 inline-flex text-[13px] font-medium text-amber-200 hover:text-amber-100"
+              className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-amber-200 transition-colors duration-150 ease-out hover:text-amber-100"
             >
-              {t('noActiveInventory.cta')} →
+              {t('noActiveInventory.cta')}
+              <ArrowRight size={12} weight="bold" aria-hidden="true" />
             </Link>
           </div>
         )}

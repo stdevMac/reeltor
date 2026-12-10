@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
-import { Select } from '@/components/select';
+import { Select, selectCls } from '@/components/select';
 import { useToast } from '@/components/toast';
 
 type LeadState = 'soft' | 'qualified';
@@ -61,7 +61,7 @@ export function StateChanger({ initial, action, labels }: Props) {
         aria-busy={isPending}
         aria-label={labels.aria}
         onChange={(e) => handleChange(e.currentTarget.value as LeadState)}
-        className="rounded-full border border-white/15 bg-white/[0.03] py-1 pl-3 pr-8 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-100 outline-none transition hover:border-white/25 focus:border-sand-300/60"
+        className={`${selectCls} min-h-9 py-1.5 pl-3 pr-8 text-xs font-medium`}
       >
         <option value="soft">{labels.soft}</option>
         <option value="qualified">{labels.qualified}</option>

@@ -57,27 +57,28 @@ export default function GlobalError({
 
   return (
     <html lang={locale}>
-      <body style={{ margin: 0, backgroundColor: '#0a0a0a', color: '#e5e5e5', fontFamily: 'system-ui, sans-serif' }}>
+      <body style={{ margin: 0, backgroundColor: '#0C0B0A', color: '#F5F0E8', fontFamily: 'system-ui, sans-serif' }}>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100dvh', padding: '1.5rem', textAlign: 'center' }}>
-          <p style={{ fontSize: '11px', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.1em', color: '#a3a3a3' }}>
+          <p style={{ fontSize: '12px', fontWeight: 500, color: '#E7CC8B' }}>
             {c.label}
           </p>
-          <h1 style={{ marginTop: '12px', fontSize: '28px', fontWeight: 600, letterSpacing: '-0.02em' }}>
+          <h1 style={{ marginTop: '12px', fontSize: '30px', fontWeight: 600, letterSpacing: '-0.02em', color: '#F5F0E8' }}>
             {c.title}
           </h1>
-          <p style={{ marginTop: '16px', maxWidth: '48ch', fontSize: '14.5px', lineHeight: 1.6, color: '#a3a3a3' }}>
+          <p style={{ marginTop: '16px', maxWidth: '48ch', fontSize: '14px', lineHeight: 1.6, color: '#A3A3A3' }}>
             {c.body}
           </p>
-          <div style={{ marginTop: '32px', display: 'flex', gap: '12px' }}>
+          <div style={{ marginTop: '32px', display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '12px' }}>
             <button
+              type="button"
               onClick={reset}
-              style={{ minHeight: '44px', display: 'inline-flex', alignItems: 'center', padding: '10px 20px', borderRadius: '9999px', border: 'none', backgroundColor: '#d4c5a9', color: '#0a0a0a', fontSize: '14px', fontWeight: 500, cursor: 'pointer' }}
+              style={{ minHeight: '44px', display: 'inline-flex', alignItems: 'center', padding: '10px 20px', borderRadius: '8px', border: 'none', backgroundColor: '#E7CC8B', color: '#0C0B0A', fontSize: '14px', fontWeight: 500, cursor: 'pointer' }}
             >
               {c.retry}
             </button>
             <a
               href={`/${locale}`}
-              style={{ minHeight: '44px', display: 'inline-flex', alignItems: 'center', padding: '10px 20px', borderRadius: '9999px', border: '1px solid rgba(255,255,255,0.1)', backgroundColor: 'transparent', color: '#d4d4d4', fontSize: '14px', fontWeight: 500, textDecoration: 'none' }}
+              style={{ minHeight: '44px', display: 'inline-flex', alignItems: 'center', padding: '10px 20px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.08)', backgroundColor: '#1C1A17', color: '#F5F0E8', fontSize: '14px', fontWeight: 500, textDecoration: 'none' }}
             >
               {c.home}
             </a>

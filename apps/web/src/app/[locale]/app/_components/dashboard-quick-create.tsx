@@ -14,6 +14,7 @@
 import { useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight } from '@phosphor-icons/react';
+import { APP_BTN_PRIMARY, APP_INPUT } from '@/components/app-chrome';
 
 export interface QuickCreateLabels {
   eyebrow: string;
@@ -100,14 +101,14 @@ export function DashboardQuickCreate({
   }
 
   return (
-    <div className="rounded-[18px] border border-white/[0.06] bg-white/[0.015] p-4 md:p-5">
+    <div className="rounded-2xl border border-white/[0.08] bg-surface p-4 md:p-5">
       <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-[13px] font-semibold text-neutral-100">
+        <h3 className="text-sm font-semibold text-neutral-100">
           {labels.eyebrow}
         </h3>
         <a
           href={manualHref}
-          className="-my-1.5 inline-flex min-h-8 items-center text-[12.5px] font-medium text-neutral-400 transition hover:text-sand-100"
+          className="-my-1.5 inline-flex min-h-8 items-center rounded-md px-1 text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
         >
           {labels.manualCue}
         </a>
@@ -123,12 +124,12 @@ export function DashboardQuickCreate({
           onChange={(e) => setUrl(e.target.value)}
           disabled={pending}
           aria-label={labels.placeholder}
-          className="flex-1 rounded-full border border-white/10 bg-white/[0.02] px-4 py-2.5 text-[14px] text-neutral-100 placeholder:text-neutral-500 outline-none transition focus:border-sand-300/60 focus:bg-white/[0.04] disabled:opacity-50"
+          className={`${APP_INPUT} flex-1`}
         />
         <button
           type="submit"
           disabled={pending}
-          className="inline-flex items-center justify-center gap-1.5 rounded-full bg-sand-200 px-5 py-2.5 text-[13.5px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition active:scale-[0.98] hover:bg-sand-100 disabled:opacity-50"
+          className={`${APP_BTN_PRIMARY} shrink-0`}
         >
           {pending ? labels.submitting : labels.submit}
           {!pending && <ArrowRight size={14} weight="bold" aria-hidden="true" />}
@@ -137,7 +138,7 @@ export function DashboardQuickCreate({
       {error && (
         <div
           role="alert"
-          className="mt-3 rounded-md border surface-error px-3 py-2 text-[12.5px]"
+          className="mt-3 rounded-lg border surface-error px-3 py-2 text-xs"
         >
           {error}
         </div>

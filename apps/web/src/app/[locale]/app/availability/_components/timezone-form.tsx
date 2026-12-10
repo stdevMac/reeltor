@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Select, selectCls } from '@/components/select';
 import { tzLabel } from '@/lib/tz-label';
 import { saveTimezoneAction } from '../_actions';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { APP_BTN_SECONDARY, APP_EYEBROW } from '@/components/app-chrome';
 
 type Labels = {
   label: string; hint: string; save: string; saving: string; saved: string;
@@ -88,21 +88,21 @@ export function TimezoneForm(props: {
       <label htmlFor="availability-timezone" className={`block ${APP_EYEBROW} text-neutral-400`}>
         {props.labels.label}
       </label>
-      <p className="mt-1 text-[12.5px] leading-relaxed text-neutral-400">{props.labels.hint}</p>
+      <p className="mt-1 text-xs leading-relaxed text-neutral-400">{props.labels.hint}</p>
       <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
         <Select id="availability-timezone" value={timezone} disabled={status === 'pending'} onChange={(e) => { if (pendingRef.current) return; setTimezone(e.target.value); setStatus('idle'); }} wrapperClassName="w-full sm:flex-1" className={selectCls + ' min-h-11'}>
           {props.timezones.map((tz) => <option key={tz} value={tz}>{tzLabel(tz, labelDate)}</option>)}
         </Select>
-        <button type="button" onClick={() => save()} disabled={status === 'pending'} className="min-h-11 rounded-md border border-sand-300/40 bg-sand-300/[0.08] px-4 text-[13px] font-medium text-sand-100 transition hover:bg-sand-300/[0.14] disabled:cursor-wait disabled:opacity-70">
+        <button type="button" onClick={() => save()} disabled={status === 'pending'} className={`${APP_BTN_SECONDARY} min-h-11 border-sand-300/40 bg-sand-300/[0.08] text-sand-100 hover:bg-sand-300/[0.14] disabled:cursor-wait`}>
           {status === 'pending' ? props.labels.saving : props.labels.save}
         </button>
       </div>
-      <div aria-live="polite" className="mt-2 min-h-5 text-[12.5px]">
+      <div aria-live="polite" className="mt-2 min-h-5 text-xs">
         {status === 'saved' && <span className="text-emerald-300">{props.labels.saved}</span>}
         {status === 'error' && <span className="text-rose-300">{errorText}</span>}
       </div>
       {savedTimezone === 'UTC' && (
-        <div className="mt-1 rounded-md border border-amber-400/25 bg-amber-900/15 px-3 py-2 text-[13px] text-amber-200">
+        <div className="mt-1 rounded-lg border border-amber-400/25 bg-amber-900/15 px-3 py-2 text-sm text-amber-200">
           <p>{props.labels.warning}</p>
           {detected && (
             <button
@@ -110,7 +110,7 @@ export function TimezoneForm(props: {
               onClick={() => save(detected)}
               disabled={status === 'pending'}
               data-testid="use-detected-timezone"
-              className="mt-2 inline-flex min-h-9 items-center rounded-full border border-amber-300/40 bg-amber-300/10 px-3.5 text-[12.5px] font-medium text-amber-100 transition hover:bg-amber-300/20 disabled:cursor-wait disabled:opacity-70"
+              className="mt-2 inline-flex min-h-9 items-center rounded-lg border border-amber-300/40 bg-amber-300/10 px-3.5 text-xs font-medium text-amber-100 transition-colors duration-150 ease-out hover:bg-amber-300/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 disabled:cursor-wait disabled:opacity-70"
             >
               {props.labels.useDetected.replace('{tz}', tzLabel(detected, labelDate) ?? detected)}
             </button>

@@ -10,12 +10,12 @@ const config: Config = {
         tall: { raw: '(min-height: 960px)' },
       },
       colors: {
-        // Off-black surface tokens — registered here so Tailwind's opacity
-        // modifier (bg-canvas/90, etc.) generates correct translucent values.
-        // The hex values match the @layer utilities block in globals.css.
-        canvas: '#0a0a0a',
-        surface: '#111111',
-        'surface-elevated': '#161616',
+        // Warm-stone charcoal surface tokens — registered here so Tailwind's
+        // opacity modifier (bg-canvas/90, etc.) generates translucent values.
+        canvas: '#0C0B0A',
+        surface: '#141311',
+        'surface-elevated': '#1C1A17',
+        'surface-hover': '#24211D',
         // Tailwind's neutral-500 (#737373) lands at 4.0–4.2:1 on the canvas and
         // surface tones — just under WCAG AA for the ~300 secondary-text usages
         // across the app. Lifting the token keeps the hierarchy (400 → 500 → 600)

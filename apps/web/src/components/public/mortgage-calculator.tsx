@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 // client component) so amounts read "ARS 1.200" / "USD 1.200" matching the
 // listing price above, never an ambiguous bare '$' (Intl style:'currency').
 import { formatMoney } from '@reeltor/listings/money';
+import { LISTING_CARD, LISTING_EYEBROW } from '@/components/public/listing-chrome';
 export { supportsMortgageEstimate } from '@/lib/mortgage-estimate';
 
 interface MortgageCalculatorProps {
@@ -73,7 +74,7 @@ export function MortgageCalculator({
   }, [priceCents, downPct, rate, years]);
 
   return (
-    <div className="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-5 md:p-6">
+    <div className={LISTING_CARD}>
       <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
         <SliderField
           label={labels.downPayment}
@@ -104,19 +105,27 @@ export function MortgageCalculator({
         />
       </div>
 
-      <div className="mt-5 grid grid-cols-1 gap-3 border-t border-white/[0.05] pt-5 md:grid-cols-2 md:items-baseline md:justify-between">
+      <div className="mt-5 grid grid-cols-1 gap-3 border-t border-white/[0.06] pt-5 md:grid-cols-2 md:items-baseline md:justify-between">
         <div>
-          <div className="text-[11.5px] font-medium uppercase tracking-[0.1em] text-sand-200">
+          <div className="text-xs font-medium text-sand-200">
             {labels.monthlyPayment}
           </div>
-          <div className="mt-1 text-[28px] font-semibold tracking-tight text-neutral-50 md:text-[32px]">
+          <div className="mt-1 font-display text-3xl font-semibold tabular-nums tracking-tight text-neutral-50">
             {formatMoney(Math.round(monthly), currency, locale)}
           </div>
         </div>
-        <div className="text-[13px] text-neutral-400 md:text-right">
-          {labels.totalInterest}: {formatMoney(Math.round(totalInterest), currency, locale)}
-          <div className="mt-0.5 text-[11.5px] text-neutral-400">
-            {labels.loanAmount}: {formatMoney(principalCents, currency, locale)}
+        <div className="space-y-1 text-sm text-neutral-400 md:text-right">
+          <div>
+            {labels.totalInterest}:{' '}
+            <span className="font-mono tabular-nums text-neutral-200">
+              {formatMoney(Math.round(totalInterest), currency, locale)}
+            </span>
+          </div>
+          <div className="text-xs text-neutral-400">
+            {labels.loanAmount}:{' '}
+            <span className="font-mono tabular-nums text-neutral-300">
+              {formatMoney(principalCents, currency, locale)}
+            </span>
           </div>
         </div>
       </div>
@@ -146,11 +155,11 @@ function SliderField({
   const display = `${Number.isInteger(value) ? value : value.toFixed(1)}${suffix ?? ''}`;
   return (
     <label className="block">
-      <div className="flex items-baseline justify-between">
-        <span className="text-[11.5px] font-medium uppercase tracking-[0.1em] text-neutral-400">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className={LISTING_EYEBROW}>
           {label}
         </span>
-        <span className="text-[13px] tabular-nums text-neutral-200">
+        <span className="font-mono text-sm tabular-nums text-neutral-100">
           {display}
         </span>
       </div>
@@ -166,7 +175,7 @@ function SliderField({
         aria-label={label}
         aria-valuetext={display}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="mt-2 w-full rounded accent-sand-200 outline-none focus-visible:ring-2 focus-visible:ring-sand-300/60 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+        className="mt-2.5 w-full cursor-pointer rounded accent-sand-200 outline-none focus-visible:ring-2 focus-visible:ring-sand-300/60 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
       />
     </label>
   );

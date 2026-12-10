@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { CaretLeft, CaretRight } from '@phosphor-icons/react';
+import { LISTING_MEDIA_BADGE } from '@/components/public/listing-chrome';
 
 // Compass/Airbnb-style gallery: hero photo above the fold, a small
 // thumbnail strip beneath it, and a full-screen overlay when the user
@@ -165,10 +167,10 @@ export function ListingGallery({
           <button
             type="button"
             onClick={() => setActiveGroup(null)}
-            className={`rounded-full border px-3.5 py-1.5 text-[12.5px] font-medium transition ${
+            className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 ${
               activeGroup === null
-                ? 'border-sand-300/60 bg-sand-200/10 text-sand-200'
-                : 'border-white/10 text-neutral-400 hover:border-white/20'
+                ? 'border-sand-300/50 bg-sand-200/10 text-sand-100'
+                : 'border-white/[0.08] bg-surface text-neutral-300 hover:border-white/[0.16] hover:text-neutral-100'
             }`}
           >
             {labels.allFilterLabel}
@@ -178,10 +180,10 @@ export function ListingGallery({
               key={tag}
               type="button"
               onClick={() => setActiveGroup(tag)}
-              className={`rounded-full border px-3.5 py-1.5 text-[12.5px] font-medium transition ${
+              className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-medium tabular-nums transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 ${
                 activeGroup === tag
-                  ? 'border-sand-300/60 bg-sand-200/10 text-sand-200'
-                  : 'border-white/10 text-neutral-400 hover:border-white/20'
+                  ? 'border-sand-300/50 bg-sand-200/10 text-sand-100'
+                  : 'border-white/[0.08] bg-surface text-neutral-300 hover:border-white/[0.16] hover:text-neutral-100'
               }`}
             >
               {labels.roomTagLabels[tag] ?? tag} · {groups.get(tag)!.length}
@@ -197,7 +199,7 @@ export function ListingGallery({
         }}
         aria-label={labels.openLabel}
         data-testid="listing-gallery-trigger"
-        className="relative block w-full overflow-hidden rounded-[24px] border border-white/[0.06] bg-white/[0.02] transition hover:border-white/[0.12]"
+        className="relative block w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-surface transition-colors duration-150 ease-out hover:border-white/[0.18] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -210,7 +212,7 @@ export function ListingGallery({
           loading="eager"
         />
         {currentVisible.isAiEnhanced && (
-          <span className="absolute bottom-3 left-4 rounded-full bg-black/55 px-3 py-1 text-[11px] font-medium text-neutral-100 ring-1 ring-white/15 backdrop-blur-md">
+          <span className={`absolute bottom-3 left-4 ${LISTING_MEDIA_BADGE}`}>
             {tPublic('aiEnhancedBadge')}
           </span>
         )}
@@ -235,7 +237,7 @@ export function ListingGallery({
                   total: visiblePhotos.length,
                 })}
                 className={
-                  'block w-full overflow-hidden rounded-md transition ' +
+                  'block w-full overflow-hidden rounded-lg transition-opacity duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 ' +
                   (i === activeVisible
                     ? 'ring-2 ring-sand-200'
                     : 'opacity-70 hover:opacity-100')
@@ -267,14 +269,14 @@ export function ListingGallery({
           }}
         >
           <div className="flex items-center justify-between gap-4 px-5 py-4 text-neutral-200">
-            <span className="text-[12.5px] text-neutral-400">
+            <span className="font-mono text-xs tabular-nums text-neutral-400">
               {position}
             </span>
             <button
               ref={closeRef}
               type="button"
               onClick={() => setOverlayOpen(false)}
-              className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-[13px] font-medium text-neutral-200 transition hover:border-white/25 hover:bg-white/[0.04]"
+              className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-xs font-medium text-neutral-200 transition-colors duration-150 ease-out hover:border-white/30 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
             >
               {labels.closeLabel}
             </button>
@@ -285,19 +287,19 @@ export function ListingGallery({
                 type="button"
                 onClick={prev}
                 aria-label={labels.prevLabel}
-                className="absolute left-4 z-10 grid h-11 w-11 place-items-center rounded-full border border-white/15 bg-black/40 text-neutral-100 transition hover:bg-black/60"
+                className="absolute left-4 z-10 grid h-11 w-11 place-items-center rounded-full border border-white/15 bg-canvas/70 text-neutral-100 transition-colors duration-150 ease-out hover:bg-canvas/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
               >
-                ‹
+                <CaretLeft size={18} aria-hidden="true" />
               </button>
             )}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={currentVisible.url}
               alt={currentVisible.caption ?? titleFallback}
-              className="max-h-full max-w-full rounded-[12px] object-contain"
+              className="max-h-full max-w-full rounded-xl object-contain"
             />
             {currentVisible.isAiEnhanced && (
-              <span className="absolute bottom-3 left-4 rounded-full bg-black/55 px-3 py-1 text-[11px] font-medium text-neutral-100 ring-1 ring-white/15 backdrop-blur-md">
+              <span className={`absolute bottom-3 left-4 ${LISTING_MEDIA_BADGE}`}>
                 {tPublic('aiEnhancedBadge')}
               </span>
             )}
@@ -306,9 +308,9 @@ export function ListingGallery({
                 type="button"
                 onClick={next}
                 aria-label={labels.nextLabel}
-                className="absolute right-4 z-10 grid h-11 w-11 place-items-center rounded-full border border-white/15 bg-black/40 text-neutral-100 transition hover:bg-black/60"
+                className="absolute right-4 z-10 grid h-11 w-11 place-items-center rounded-full border border-white/15 bg-canvas/70 text-neutral-100 transition-colors duration-150 ease-out hover:bg-canvas/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
               >
-                ›
+                <CaretRight size={18} aria-hidden="true" />
               </button>
             )}
           </div>

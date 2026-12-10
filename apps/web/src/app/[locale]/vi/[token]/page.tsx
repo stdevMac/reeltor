@@ -84,7 +84,7 @@ export default async function ManageViewingPage({ params }: Props) {
       : null;
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-neutral-100">
+    <div className="min-h-screen bg-canvas text-neutral-100">
       <div className="mx-auto max-w-md px-5 py-10">
         {['pending', 'confirmed'].includes(row.status) ? (
           <ManageViewing
@@ -104,7 +104,7 @@ export default async function ManageViewingPage({ params }: Props) {
             }}
           />
         ) : (
-          <p className="text-[14px] text-neutral-300">{t('manageNotFound')}</p>
+          <p className="text-sm text-neutral-300">{t('manageNotFound')}</p>
         )}
       </div>
       <div className="mx-auto max-w-md px-5 pb-10">

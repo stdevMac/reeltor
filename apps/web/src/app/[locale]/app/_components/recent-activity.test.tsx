@@ -106,6 +106,8 @@ describe('RecentListings', () => {
         }}
       />,
     );
-    expect(screen.getByText(/Active/).textContent).toContain('●');
+    const badge = screen.getByText(/Active/);
+    expect(badge.textContent).toContain('Active');
+    expect(badge.querySelector('svg')).toBeTruthy();
   });
 });

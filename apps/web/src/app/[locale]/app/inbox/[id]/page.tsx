@@ -26,12 +26,13 @@ import { messageAuthor } from '@/lib/message-author';
 import { outboundDeliveryStatus } from '@/lib/outbound-delivery-status';
 import { AudioMessage } from './_components/audio-message';
 import { extractEscalationAsk, isVoicePlaceholderBody } from '@/lib/inbox-format';
-import { Microphone } from '@phosphor-icons/react/dist/ssr';
+import { ArrowLeft, Microphone, Warning } from '@phosphor-icons/react/dist/ssr';
 import { ViewingCard } from '../ViewingCard';
 import { HelpLink } from '@/components/help-link';
 import { isWhatsappPaired } from '../../listings/[id]/_pairing';
 import { resolveReengageTemplateConfigured } from '@/lib/reengage-template-config';
 import { formatLocalClock } from '@/lib/day-range';
+import { APP_BTN_SECONDARY } from '@/components/app-chrome';
 
 export async function generateMetadata({
   params,
@@ -188,27 +189,28 @@ export default async function ConversationDetailPage({
       <div className="sticky top-0 z-10 -mx-6 px-6 pb-4 pt-3 md:-mx-10 md:px-10 bg-canvas/90 backdrop-blur-sm">
         <Link
           href={`/${locale}/app/inbox`}
-          className="-my-2 inline-flex min-h-9 items-center font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-400 transition hover:text-neutral-100"
+          className="-my-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
         >
-          ← {tInbox('title')}
+          <ArrowLeft size={14} weight="bold" aria-hidden="true" />
+          <span>{tInbox('title')}</span>
         </Link>
 
-      <header className="mt-5 flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.06] pb-7">
+      <header className="mt-5 flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-7">
         <div>
-          <h1 className="font-display text-[24px] font-semibold leading-[1.05] tracking-tighter text-neutral-50 sm:text-[32px]">
+          <h1 className="font-display text-2xl font-semibold leading-tight tracking-tight text-neutral-50 sm:text-3xl">
             {buyerLabel}
           </h1>
           {listing && (
-            <div className="mt-2 font-mono text-[11.5px] uppercase tracking-[0.14em] text-neutral-400">
+            <div className="mt-1.5 text-sm text-neutral-400">
               {listing.addressPublicPart ?? listing.addressFull ?? listing.slug}
             </div>
           )}
           {conversation.adReferral && (
-            <div className="mt-2 inline-flex max-w-full items-center gap-2 rounded-full border border-sand-300/25 bg-sand-300/[0.06] px-3 py-1">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-sand-200">
+            <div className="mt-2 inline-flex max-w-full items-center gap-2 rounded-md border border-sand-300/25 bg-sand-300/[0.06] px-2.5 py-1">
+              <span className="text-xs font-medium text-sand-200">
                 {tInbox('adOriginLabel')}
               </span>
-              <span className="truncate text-[12px] text-neutral-300">
+              <span className="truncate text-xs text-neutral-300">
                 {conversation.adReferral.headline ?? tInbox('adOriginUnnamed')}
               </span>
             </div>
@@ -218,10 +220,10 @@ export default async function ConversationDetailPage({
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <span
             className={
-              'whitespace-nowrap rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] uppercase tracking-[0.16em] ' +
+              'whitespace-nowrap rounded-md border px-2.5 py-0.5 text-xs font-medium ' +
               (conversation.channel === 'web'
-                ? 'border-sand-300/30 bg-sand-300/[0.05] text-sand-200'
-                : 'border-white/10 bg-white/[0.02] text-neutral-400')
+                ? 'border-sand-300/30 bg-sand-300/[0.06] text-sand-200'
+                : 'border-white/[0.08] bg-surface-elevated text-neutral-300')
             }
           >
             {conversation.channel === 'telegram'
@@ -230,14 +232,14 @@ export default async function ConversationDetailPage({
           </span>
           <span
             className={
-              'whitespace-nowrap rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] uppercase tracking-[0.16em] ' +
+              'whitespace-nowrap rounded-md border px-2.5 py-0.5 text-xs font-medium ' +
               modeCls
             }
           >
             {tInbox(`mode.${conversation.mode}` as 'mode.auto')}
           </span>
           {conversation.isDemo && (
-            <span className="whitespace-nowrap rounded-full border border-sand-300/30 bg-sand-300/[0.05] px-2.5 py-0.5 font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-200">
+            <span className="whitespace-nowrap rounded-md border border-sand-300/30 bg-sand-300/[0.06] px-2.5 py-0.5 text-xs font-medium text-sand-200">
               {tInbox('demoBadge')}
             </span>
           )}
@@ -321,7 +323,7 @@ export default async function ConversationDetailPage({
             </div>
           )}
           {messages.length === 0 ? (
-            <p className="mt-6 text-center text-[14px] text-neutral-400 lg:mt-0">
+            <p className="mt-6 text-center text-sm text-neutral-400 lg:mt-0">
               {tInbox('noMessagesYet')}
             </p>
           ) : (
@@ -333,7 +335,7 @@ export default async function ConversationDetailPage({
                       transcriptWindow + TRANSCRIPT_PAGE_SIZE,
                       TRANSCRIPT_MAX_WINDOW,
                     )}`}
-                    className="rounded-full border border-white/[0.08] bg-white/[0.015] px-4 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-300 transition hover:border-white/20 hover:text-neutral-100"
+                    className={`${APP_BTN_SECONDARY} min-h-8 px-3 py-1 text-xs`}
                   >
                     {tInbox('loadEarlier')}
                   </Link>
@@ -463,10 +465,10 @@ function ActionButton({
     <button
       type="submit"
       className={
-        'inline-flex min-h-8 items-center rounded-full border px-3 py-1 font-mono text-[10.5px] uppercase tracking-[0.14em] transition active:scale-[0.98] ' +
+        `${APP_BTN_SECONDARY} min-h-8 px-3 py-1 text-xs ` +
         (primary
-          ? 'border-sand-300/50 bg-sand-300/[0.10] text-sand-100 hover:bg-sand-300/[0.18]'
-          : 'border-white/10 bg-transparent text-neutral-300 hover:bg-white/[0.04] hover:text-neutral-100')
+          ? 'border-sand-300/45 bg-sand-300/[0.10] text-sand-100 hover:bg-sand-300/[0.18]'
+          : '')
       }
     >
       {children}
@@ -532,7 +534,7 @@ function MessageRow({
         {ask && (
           <span className="ml-2 text-neutral-400">
             {askIsVoice ? (
-              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em]">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium">
                 <Microphone size={13} aria-hidden="true" />
                 {labels.mediaVoice}
               </span>
@@ -582,8 +584,8 @@ function MessageRow({
   const outboundLabel = isAgent ? labels.you : labels.reeltorAi;
   // Agent bubbles use a subtle neutral ring to visually distinguish from AI sand.
   const outboundBubbleCls = isAgent
-    ? 'rounded-tr-[6px] bg-white/[0.04] text-neutral-100 ring-1 ring-white/15'
-    : 'rounded-tr-[6px] bg-sand-300/[0.08] text-neutral-50 ring-1 ring-sand-300/25';
+    ? 'rounded-tr-md border border-white/[0.10] bg-surface-elevated text-neutral-100'
+    : 'rounded-tr-md border border-sand-300/25 bg-sand-300/[0.08] text-neutral-50';
   const outboundLabelCls = isAgent ? 'text-neutral-400' : 'text-sand-200';
 
   // F2b — narrow media to the persisted shape for safe rendering.
@@ -606,23 +608,29 @@ function MessageRow({
   const deliveryChip =
     deliveryStatus === 'outside_window' ? (
       <>
-        <span className="mx-2 text-neutral-700">·</span>
-        <span className="text-rose-300">⚠ {labels.outsideWindow}</span>
+        <span className="mx-2 text-neutral-500">·</span>
+        <span className="inline-flex items-center gap-1 text-rose-300">
+          <Warning size={12} weight="bold" aria-hidden="true" />
+          {labels.outsideWindow}
+        </span>
         {labels.showNeedsTemplate && (
           <>
-            <span className="mx-2 text-neutral-700">·</span>
+            <span className="mx-2 text-neutral-500">·</span>
             <span className="text-amber-200/90">{labels.needsTemplate}</span>
           </>
         )}
       </>
     ) : deliveryStatus === 'failed' ? (
       <>
-        <span className="mx-2 text-neutral-700">·</span>
-        <span className="text-rose-300">⚠ {labels.notDelivered}</span>
+        <span className="mx-2 text-neutral-500">·</span>
+        <span className="inline-flex items-center gap-1 text-rose-300">
+          <Warning size={12} weight="bold" aria-hidden="true" />
+          {labels.notDelivered}
+        </span>
       </>
     ) : deliveryStatus === 'pending' ? (
       <>
-        <span className="mx-2 text-neutral-700">·</span>
+        <span className="mx-2 text-neutral-500">·</span>
         <span className="text-neutral-400">{labels.sending}</span>
       </>
     ) : null;
@@ -638,26 +646,26 @@ function MessageRow({
       <div className={isBuyer ? '' : 'justify-self-end'}>
         <div
           className={
-            'font-mono text-[10.5px] uppercase tracking-[0.18em] ' +
+            'text-xs font-medium ' +
             (isBuyer ? 'text-neutral-400' : outboundLabelCls)
           }
         >
           <span>{isBuyer ? buyerLabel : outboundLabel}</span>
-          <span className="mx-2 text-neutral-700">·</span>
-          <span className="text-neutral-400">{time}</span>
+          <span className="mx-2 text-neutral-500">·</span>
+          <span className="font-mono tabular-nums text-neutral-400">{time}</span>
           {deliveryChip}
         </div>
         <div
           className={
-            'mt-1.5 max-w-[58ch] rounded-[18px] px-4 py-3 text-[14.5px] leading-relaxed ' +
+            'mt-1.5 max-w-[58ch] rounded-2xl px-4 py-3 text-sm leading-relaxed ' +
             (isBuyer
-              ? 'rounded-tl-[6px] bg-surface text-neutral-100 glass-edge'
+              ? 'rounded-tl-md border border-white/[0.08] bg-surface text-neutral-100'
               : outboundBubbleCls)
           }
         >
           {media?.kind === 'audio' ? (
             <>
-              <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-400">
+              <p className="mb-2 text-xs font-medium text-neutral-400">
                 {labels.mediaVoice}
               </p>
               <AudioMessage src={mediaUrl} transcript={transcript} />
@@ -673,7 +681,7 @@ function MessageRow({
                   src={mediaUrl}
                   alt={labels.mediaPhoto}
                   loading="lazy"
-                  className="max-h-[240px] w-auto rounded-[10px] object-cover"
+                  className="max-h-60 w-auto rounded-lg object-cover"
                 />
               </a>
               {message.bodyText && (
@@ -684,7 +692,7 @@ function MessageRow({
             // Voice message whose playable media couldn't be resolved (old row
             // or failed media fetch). Show a clean chip, never the raw
             // "Audio attached (...) [Size…|Type…]" debug string.
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-400">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-400">
               <Microphone size={13} aria-hidden="true" />
               {labels.mediaVoice}
             </span>
@@ -707,10 +715,10 @@ function SystemRow({
 }) {
   return (
     <li className="flex items-baseline gap-3 pl-4">
-      <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-400">
+      <span className="font-mono text-xs tabular-nums text-neutral-400">
         {time}
       </span>
-      <span className="text-[12.5px] text-neutral-400">{children}</span>
+      <span className="text-xs text-neutral-400">{children}</span>
     </li>
   );
 }

@@ -17,7 +17,14 @@ import { LeaveTeamButton } from './_components/leave-team-button';
 import { MemberRow } from './_components/member-row';
 import { RevokeInviteButton } from './_components/revoke-invite-button';
 import { TeamActivitySurfaces } from './_components/team-activity-surfaces';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BADGE,
+  APP_BTN_PRIMARY,
+  APP_CARD,
+  APP_EYEBROW,
+  APP_INPUT,
+  APP_PANEL,
+} from '@/components/app-chrome';
 
 export const dynamic = 'force-dynamic';
 
@@ -58,12 +65,12 @@ export default async function TeamPage({
         <section className="mx-auto max-w-md">
           <div className="text-center">
             <p className={`${APP_EYEBROW} text-neutral-400`}>{t('title')}</p>
-            <h1 className="mt-3 font-display text-[34px] font-semibold leading-[1.05] tracking-tighter text-neutral-50">
+            <h1 className="mt-3 font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 sm:text-4xl">
               {membership.org.name}
             </h1>
           </div>
-          <div className="mt-8 rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-7 md:p-8">
-            <p className="text-[13.5px] leading-relaxed text-neutral-300">
+          <div className={`mt-8 ${APP_CARD} p-7 md:p-8`}>
+            <p className="text-sm leading-relaxed text-neutral-300">
               {t('personalModeHint.body', { org: membership.org.name })}
             </p>
           </div>
@@ -75,14 +82,14 @@ export default async function TeamPage({
       <section className="mx-auto max-w-md">
         <div className="text-center">
           <p className={`${APP_EYEBROW} text-neutral-400`}>{t('title')}</p>
-          <h1 className="mt-3 font-display text-[34px] font-semibold leading-[1.05] tracking-tighter text-neutral-50">
+          <h1 className="mt-3 font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 sm:text-4xl">
             {t('create.title')}
           </h1>
-          <p className="mt-2 text-[14px] text-neutral-400">
+          <p className="mt-2 text-sm text-neutral-400">
             {t('create.subtitle')}
           </p>
         </div>
-        <div className="mt-8 rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-7 md:p-8">
+        <div className={`mt-8 ${APP_CARD} p-7 md:p-8`}>
           <CreateTeamForm />
         </div>
       </section>
@@ -120,10 +127,10 @@ export default async function TeamPage({
     return (
       <section className="max-w-4xl">
         <header className="min-w-0">
-          <h1 className="break-words font-display text-[34px] font-semibold leading-[1.05] tracking-tighter text-neutral-50">
+          <h1 className="break-words font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 sm:text-4xl">
             {org.org.name}
           </h1>
-          <p className="mt-2 break-words text-[14px] text-neutral-400">
+          <p className="mt-2 break-words text-sm text-neutral-400">
             {t('memberView.subtitle')}
           </p>
         </header>
@@ -132,18 +139,18 @@ export default async function TeamPage({
           <h2 className={`${APP_EYEBROW} text-neutral-400`}>
             {t('memberView.usageTitle')}
           </h2>
-          <p className="mt-1.5 text-[13px] text-neutral-500">
+          <p className="mt-1.5 text-xs text-neutral-500">
             {t('memberView.usageSubtitle')}
           </p>
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3 md:gap-4">
             {kinds.map((kind) => (
               <div
                 key={kind}
-                className="rounded-[18px] border border-white/[0.06] bg-white/[0.015] p-5"
+                className={`${APP_PANEL} p-5`}
               >
-                <div className="font-display text-[28px] text-neutral-50">
+                <div className="font-display text-3xl tabular-nums text-neutral-50">
                   {usage[kind]}
-                  <span className="text-[16px] text-neutral-500">
+                  <span className="text-base text-neutral-500">
                     {' / '}
                     {fmtCap(caps[kind])}
                   </span>
@@ -160,22 +167,22 @@ export default async function TeamPage({
           <h2 className={`${APP_EYEBROW} text-neutral-400`}>
             {t('teammates.title')}
           </h2>
-          <p className="mt-1.5 text-[13px] text-neutral-500">
+          <p className="mt-1.5 text-xs text-neutral-500">
             {t('teammates.subtitle')}
           </p>
-          <ul className="mt-4 divide-y divide-white/[0.06] rounded-[18px] border border-white/[0.06] bg-white/[0.015]">
+          <ul className="mt-4 divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-surface">
             {teammates.map((tm) => (
               <li
                 key={tm.userId}
                 className="flex items-center gap-3 px-5 py-3.5"
               >
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sand-300/10 font-mono text-[13px] text-sand-200">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sand-300/10 font-mono text-xs text-sand-200">
                   {tm.name.slice(0, 1).toUpperCase()}
                 </span>
-                <span className="min-w-0 flex-1 break-words text-[13.5px] text-neutral-200">
+                <span className="min-w-0 flex-1 break-words text-sm text-neutral-200">
                   {tm.name}
                   {tm.userId === user.id && (
-                    <span className="ml-2 text-[12px] text-neutral-500">
+                    <span className="ml-2 text-xs text-neutral-500">
                       {t('teammates.you')}
                     </span>
                   )}
@@ -194,7 +201,7 @@ export default async function TeamPage({
           <h2 className={`${APP_EYEBROW} text-neutral-400`}>
             {t('availability.title')}
           </h2>
-          <p className="mt-1.5 text-[13px] text-neutral-500">
+          <p className="mt-1.5 text-xs text-neutral-500">
             {t('availability.subtitle')}
           </p>
           <div className="mt-4">
@@ -211,7 +218,7 @@ export default async function TeamPage({
           </div>
         </div>
 
-        <div className="mt-14 border-t border-white/[0.05] pt-6">
+        <div className="mt-14 border-t border-white/[0.06] pt-6">
           <LeaveTeamButton />
         </div>
       </section>
@@ -238,14 +245,14 @@ export default async function TeamPage({
     <section className="max-w-4xl">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="break-words font-display text-[34px] font-semibold leading-[1.05] tracking-tighter text-neutral-50">
+          <h1 className="break-words font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 sm:text-4xl">
             {org.org.name}
           </h1>
-          <p className="mt-2 break-words text-[14px] text-neutral-400">
+          <p className="mt-2 break-words text-sm text-neutral-400">
             {t('subtitle')}
           </p>
         </div>
-        <span className={`${APP_EYEBROW} text-neutral-400`}>
+        <span className={`${APP_EYEBROW} tabular-nums text-neutral-400`}>
           {t('seats.label')}:{' '}
           {t('seats.value', { active: overview.seats, total: seatCap })}
         </span>
@@ -255,15 +262,15 @@ export default async function TeamPage({
         <div
           id="team-invite"
           data-testid="team-invite-first"
-          className="mt-8 rounded-[24px] border border-sand-300/30 bg-sand-300/[0.08] p-7 md:p-8"
+          className="mt-8 rounded-2xl border border-sand-300/30 bg-sand-300/[0.08] p-7 md:p-8"
         >
           <p className={`${APP_EYEBROW} text-sand-200`}>
             {t('inviteFirst.eyebrow')}
           </p>
-          <h2 className="mt-2 font-display text-[22px] font-semibold tracking-tight text-neutral-50">
+          <h2 className="mt-2 font-display text-xl font-semibold tracking-tight text-neutral-50">
             {t('inviteFirst.title')}
           </h2>
-          <p className="mt-1.5 text-[13.5px] leading-relaxed text-neutral-400">
+          <p className="mt-1.5 text-sm leading-relaxed text-neutral-400">
             {t('inviteFirst.body')}
           </p>
           <div className="mt-5">
@@ -279,8 +286,8 @@ export default async function TeamPage({
       )}
 
       {isOwner && (
-        <div className="mt-10 rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-7 md:p-8">
-          <h2 className="font-display text-[20px] font-semibold tracking-tight text-neutral-50">
+        <div className={`mt-10 ${APP_CARD} p-7 md:p-8`}>
+          <h2 className="font-display text-xl font-semibold tracking-tight text-neutral-50">
             {t('companyProfile.title')}
           </h2>
           <div className="mt-5 max-w-md">
@@ -293,11 +300,11 @@ export default async function TeamPage({
       )}
 
       {isOwner && (
-        <div className="mt-10 rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-7 md:p-8">
-          <h2 className="font-display text-[20px] font-semibold tracking-tight text-neutral-50">
+        <div className={`mt-10 ${APP_CARD} p-7 md:p-8`}>
+          <h2 className="font-display text-xl font-semibold tracking-tight text-neutral-50">
             {t('visibility.title')}
           </h2>
-          <p className="mt-1.5 text-[13px] text-neutral-500">
+          <p className="mt-1.5 text-xs text-neutral-500">
             {t('visibility.subtitle')}
           </p>
           <form
@@ -314,12 +321,12 @@ export default async function TeamPage({
               <select
                 name="leadVisibility"
                 defaultValue={org.org.leadVisibility ?? 'org'}
-                className="rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-[13px] text-neutral-100"
+                className={APP_INPUT}
               >
                 <option value="org">{t('visibility.orgWide')}</option>
                 <option value="assigned">{t('visibility.assignedOnly')}</option>
               </select>
-              <span className="text-[12px] text-neutral-500">
+              <span className="text-xs text-neutral-500">
                 {t('visibility.leadsHint')}
               </span>
             </label>
@@ -330,18 +337,18 @@ export default async function TeamPage({
               <select
                 name="clientVisibility"
                 defaultValue={org.org.clientVisibility ?? 'org'}
-                className="rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-[13px] text-neutral-100"
+                className={APP_INPUT}
               >
                 <option value="org">{t('visibility.orgWide')}</option>
                 <option value="assigned">{t('visibility.assignedOnly')}</option>
               </select>
-              <span className="text-[12px] text-neutral-500">
+              <span className="text-xs text-neutral-500">
                 {t('visibility.clientsHint')}
               </span>
             </label>
             <button
               type="submit"
-              className="self-start rounded-full bg-sand-200 px-4 py-1.5 text-[12.5px] font-medium text-neutral-950 transition hover:bg-sand-100"
+              className={`self-start ${APP_BTN_PRIMARY}`}
             >
               {t('visibility.save')}
             </button>
@@ -353,12 +360,12 @@ export default async function TeamPage({
         <div
           role="status"
           data-testid="team-over-cap-notice"
-          className="mt-8 rounded-[20px] border border-amber-300/25 bg-amber-400/[0.06] p-5"
+          className="mt-8 rounded-2xl border border-amber-300/25 bg-amber-400/[0.06] p-5"
         >
           <p className={`${APP_EYEBROW} text-amber-200`}>
             {t('seats.overCapTitle')}
           </p>
-          <p className="mt-1.5 text-[13.5px] leading-relaxed text-neutral-300">
+          <p className="mt-1.5 text-sm leading-relaxed tabular-nums text-neutral-300">
             {t('seats.overCapBody', { active: overview.seats, total: seatCap })}
           </p>
         </div>
@@ -369,11 +376,11 @@ export default async function TeamPage({
           {t('members.title')}
         </h2>
         {overview.members.length === 0 ? (
-          <p className="mt-4 text-[14px] text-neutral-500">
+          <p className="mt-4 text-sm text-neutral-500">
             {t('members.empty')}
           </p>
         ) : (
-          <ul className="mt-4 divide-y divide-white/[0.05] border-y border-white/[0.05]">
+          <ul className="mt-4 divide-y divide-white/[0.06] border-y border-white/[0.06]">
             {overview.members.map((m) =>
               isManager ? (
                 <MemberRow
@@ -410,7 +417,7 @@ export default async function TeamPage({
           <h2 className={`${APP_EYEBROW} text-neutral-400`}>
             {t('activity.title')}
           </h2>
-          <p className="mt-1.5 text-[13px] text-neutral-500">
+          <p className="mt-1.5 text-xs text-neutral-500">
             {t('activity.subtitle')}
           </p>
           <TeamActivitySurfaces
@@ -428,27 +435,27 @@ export default async function TeamPage({
 
       {isManager ? (
         emphasizeInvite ? (
-          <div className="mt-10 rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-7 md:p-8">
-            <h2 className="font-display text-[20px] font-semibold tracking-tight text-neutral-50">
+          <div className={`mt-10 ${APP_CARD} p-7 md:p-8`}>
+            <h2 className="font-display text-xl font-semibold tracking-tight text-neutral-50">
               {t('pending.title')}
             </h2>
             {overview.pendingInvites.length === 0 ? (
-              <p className="mt-4 text-[14px] text-neutral-500">
+              <p className="mt-4 text-sm text-neutral-500">
                 {t('pending.empty')}
               </p>
             ) : (
-              <ul className="mt-4 divide-y divide-white/[0.05] border-y border-white/[0.05]">
+              <ul className="mt-4 divide-y divide-white/[0.06] border-y border-white/[0.06]">
                 {overview.pendingInvites.map((inv) => (
                   <li
                     key={inv.id}
                     className="flex flex-wrap items-center justify-between gap-3 py-3"
                   >
                     <div className="min-w-0">
-                      <p className="break-all text-[14px] text-neutral-100">
+                      <p className="break-all text-sm text-neutral-100">
                         {inv.email}
                       </p>
                       <p className="mt-0.5 flex items-center gap-2">
-                        <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-300">
+                        <span className={APP_BADGE}>
                           {t(`members.${roleLabelKey(inv.role)}`)}
                         </span>
                         <span className={`${APP_EYEBROW} text-neutral-500`}>
@@ -467,11 +474,11 @@ export default async function TeamPage({
           </div>
         ) : (
           <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <div className="rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-7 md:p-8">
-              <h2 className="font-display text-[20px] font-semibold tracking-tight text-neutral-50">
+            <div className={`${APP_CARD} p-7 md:p-8`}>
+              <h2 className="font-display text-xl font-semibold tracking-tight text-neutral-50">
                 {t('invite.title')}
               </h2>
-              <p className="mt-1.5 text-[13px] text-neutral-400">
+              <p className="mt-1.5 text-xs text-neutral-400">
                 {t('invite.subtitle')}
               </p>
               <div className="mt-5">
@@ -485,27 +492,27 @@ export default async function TeamPage({
               </div>
             </div>
 
-            <div className="rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-7 md:p-8">
-              <h2 className="font-display text-[20px] font-semibold tracking-tight text-neutral-50">
+            <div className={`${APP_CARD} p-7 md:p-8`}>
+              <h2 className="font-display text-xl font-semibold tracking-tight text-neutral-50">
                 {t('pending.title')}
               </h2>
               {overview.pendingInvites.length === 0 ? (
-                <p className="mt-4 text-[14px] text-neutral-500">
+                <p className="mt-4 text-sm text-neutral-500">
                   {t('pending.empty')}
                 </p>
               ) : (
-                <ul className="mt-4 divide-y divide-white/[0.05] border-y border-white/[0.05]">
+                <ul className="mt-4 divide-y divide-white/[0.06] border-y border-white/[0.06]">
                   {overview.pendingInvites.map((inv) => (
                     <li
                       key={inv.id}
                       className="flex flex-wrap items-center justify-between gap-3 py-3"
                     >
                       <div className="min-w-0">
-                        <p className="break-all text-[14px] text-neutral-100">
+                        <p className="break-all text-sm text-neutral-100">
                           {inv.email}
                         </p>
                         <p className="mt-0.5 flex items-center gap-2">
-                          <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-300">
+                          <span className={APP_BADGE}>
                             {t(`members.${roleLabelKey(inv.role)}`)}
                           </span>
                           <span className={`${APP_EYEBROW} text-neutral-500`}>
@@ -525,25 +532,25 @@ export default async function TeamPage({
           </div>
         )
       ) : (
-        <div className="mt-10 rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-7 md:p-8">
-          <h2 className="font-display text-[20px] font-semibold tracking-tight text-neutral-50">
+        <div className={`mt-10 ${APP_CARD} p-7 md:p-8`}>
+          <h2 className="font-display text-xl font-semibold tracking-tight text-neutral-50">
             {t('pending.title')}
           </h2>
           {overview.pendingInvites.length === 0 ? (
-            <p className="mt-4 text-[14px] text-neutral-500">
+            <p className="mt-4 text-sm text-neutral-500">
               {t('pending.empty')}
             </p>
           ) : (
-            <ul className="mt-4 divide-y divide-white/[0.05] border-y border-white/[0.05]">
+            <ul className="mt-4 divide-y divide-white/[0.06] border-y border-white/[0.06]">
               {overview.pendingInvites.map((inv) => (
                 <li
                   key={inv.id}
                   className="flex flex-wrap items-center justify-between gap-3 py-3"
                 >
-                  <p className="break-all text-[14px] text-neutral-100">
+                  <p className="break-all text-sm text-neutral-100">
                     {inv.email}
                   </p>
-                  <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-300">
+                  <span className={APP_BADGE}>
                     {t(`members.${roleLabelKey(inv.role)}`)}
                   </span>
                 </li>
@@ -554,7 +561,7 @@ export default async function TeamPage({
       )}
 
       {user.id !== org.org.ownerUserId && (
-        <div className="mt-14 border-t border-white/[0.05] pt-6">
+        <div className="mt-14 border-t border-white/[0.06] pt-6">
           <LeaveTeamButton />
         </div>
       )}
@@ -590,27 +597,27 @@ function ReadOnlyMemberRow({
     <li className="flex flex-col gap-3 py-4 md:flex-row md:items-center md:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="break-words text-[15px] font-medium text-neutral-100">
+          <span className="break-words text-base font-medium text-neutral-100">
             {name}
           </span>
           {isOwner && (
-            <span className="inline-flex items-center rounded-full border border-sand-300/40 bg-sand-300/[0.08] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-sand-100">
+            <span className={`${APP_BADGE} border-sand-300/40 bg-sand-300/[0.08] text-sand-100`}>
               {ownerLabel}
             </span>
           )}
           {isSelf && (
-            <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-300">
+            <span className={APP_BADGE}>
               {youLabel}
             </span>
           )}
         </div>
-        <p className="mt-0.5 break-all text-[13px] text-neutral-500">{email}</p>
+        <p className="mt-0.5 break-all text-xs text-neutral-500">{email}</p>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-        <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-300">
+        <span className={APP_BADGE}>
           {roleLabel}
         </span>
-        <span className="break-words font-mono text-[11px] text-neutral-500">
+        <span className="break-words font-mono text-xs tabular-nums text-neutral-500">
           {capsLabel}: {fmt(caps.video)} / {fmt(caps.message)} / {fmt(caps.touchup)}
         </span>
       </div>

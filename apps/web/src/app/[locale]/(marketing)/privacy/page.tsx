@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
+import { APP_BADGE } from '@/components/app-chrome';
 import { Reveal } from '../_components/scroll-reveal';
 import { MarketingShellNav } from '../_components/marketing-shell-nav';
 import { MarketingFooter } from '../_components/marketing-footer';
@@ -65,46 +66,46 @@ export default async function PrivacyPage({
   const supportEmail = instance.supportEmail ?? 'the instance administrator';
 
   return (
-    <main id="main-content" tabIndex={-1} className="relative outline-none">
+    <main id="main-content" tabIndex={-1} className="relative focus-visible:outline-none">
       {await MarketingShellNav({ locale })}
 
       <article className="mx-auto max-w-[820px] px-6 py-24">
         <Reveal>
-          <span className="inline-block rounded-full border border-white/[0.08] px-3 py-1 text-[11.5px] font-medium uppercase tracking-[0.1em] text-neutral-300">
+          <span className={APP_BADGE}>
             {t('eyebrow')}
           </span>
-          <h1 className="font-display mt-5 text-balance text-[34px] font-semibold leading-[1.04] tracking-tightest text-neutral-50 md:text-[44px]">
+          <h1 className="font-display mt-5 text-balance text-3xl font-semibold leading-tight tracking-tight text-neutral-50 md:text-4xl">
             {t('h1')}
           </h1>
         </Reveal>
 
         <Reveal delay={0.06}>
-          <p className="mt-8 text-[16px] leading-relaxed text-neutral-200">
+          <p className="mt-8 text-base leading-relaxed text-neutral-200">
             {t('intro', { brand })}
           </p>
         </Reveal>
 
         <Reveal delay={0.08}>
           <section className="mt-14">
-            <h2 className="font-display text-[26px] font-semibold tracking-tight text-neutral-50">
+            <h2 className="font-display text-2xl font-semibold tracking-tight text-neutral-50">
               {t('dataH2')}
             </h2>
-            <h3 className="mt-6 text-[18px] font-medium text-neutral-100">
+            <h3 className="mt-6 text-lg font-medium text-neutral-100">
               {t('dataH3Account')}
             </h3>
-            <p className="mt-3 text-[16px] leading-relaxed text-neutral-200">
+            <p className="mt-3 text-base leading-relaxed text-neutral-200">
               {t('dataAccountBody')}
             </p>
-            <h3 className="mt-6 text-[18px] font-medium text-neutral-100">
+            <h3 className="mt-6 text-lg font-medium text-neutral-100">
               {t('dataH3Buyer')}
             </h3>
-            <p className="mt-3 text-[16px] leading-relaxed text-neutral-200">
+            <p className="mt-3 text-base leading-relaxed text-neutral-200">
               {t('dataBuyerBody')}
             </p>
-            <h3 className="mt-6 text-[18px] font-medium text-neutral-100">
+            <h3 className="mt-6 text-lg font-medium text-neutral-100">
               {t('dataH3Payments')}
             </h3>
-            <p className="mt-3 text-[16px] leading-relaxed text-neutral-200">
+            <p className="mt-3 text-base leading-relaxed text-neutral-200">
               {t('dataPaymentsBody', { brand })}
             </p>
           </section>
@@ -112,10 +113,10 @@ export default async function PrivacyPage({
 
         <Reveal delay={0.08}>
           <section className="mt-12">
-            <h2 className="font-display text-[26px] font-semibold tracking-tight text-neutral-50">
+            <h2 className="font-display text-2xl font-semibold tracking-tight text-neutral-50">
               {t('whyH2')}
             </h2>
-            <p className="mt-4 text-[16px] leading-relaxed text-neutral-200">
+            <p className="mt-4 text-base leading-relaxed text-neutral-200">
               {t('whyBody')}
             </p>
           </section>
@@ -123,10 +124,10 @@ export default async function PrivacyPage({
 
         <Reveal delay={0.08}>
           <section className="mt-12">
-            <h2 className="font-display text-[26px] font-semibold tracking-tight text-neutral-50">
+            <h2 className="font-display text-2xl font-semibold tracking-tight text-neutral-50">
               {t('retentionH2')}
             </h2>
-            <p className="mt-4 text-[16px] leading-relaxed text-neutral-200">
+            <p className="mt-4 text-base leading-relaxed text-neutral-200">
               {t('retentionBody')}
             </p>
           </section>
@@ -134,13 +135,13 @@ export default async function PrivacyPage({
 
         <Reveal delay={0.08}>
           <section className="mt-12">
-            <h2 className="font-display text-[26px] font-semibold tracking-tight text-neutral-50">
+            <h2 className="font-display text-2xl font-semibold tracking-tight text-neutral-50">
               {t('thirdPartiesH2')}
             </h2>
-            <p className="mt-4 text-[16px] leading-relaxed text-neutral-200">
+            <p className="mt-4 text-base leading-relaxed text-neutral-200">
               {t('thirdPartiesBody', { brand })}
             </p>
-            <ul className="mt-4 list-disc space-y-2 pl-6 text-[16px] leading-relaxed text-neutral-200 marker:text-neutral-500">
+            <ul className="mt-4 list-disc space-y-2 pl-6 text-base leading-relaxed text-neutral-200 marker:text-neutral-500">
               <li>{t('thirdPartiesItemGoogleAuth')}</li>
               <li>{t('thirdPartiesItemStripe')}</li>
               <li>{t('thirdPartiesItemResend', { brand })}</li>
@@ -151,10 +152,10 @@ export default async function PrivacyPage({
               <li>{t('thirdPartiesItemMeta')}</li>
               <li>{t('thirdPartiesItemAi')}</li>
             </ul>
-            <p className="mt-4 text-[16px] leading-relaxed text-neutral-200">
+            <p className="mt-4 text-base leading-relaxed text-neutral-200">
               {t('thirdPartiesFooter')}
             </p>
-            <p className="mt-4 text-[16px] leading-relaxed text-neutral-200">
+            <p className="mt-4 text-base leading-relaxed text-neutral-200">
               {t('aiProcessingNote')}
             </p>
           </section>
@@ -162,10 +163,10 @@ export default async function PrivacyPage({
 
         <Reveal delay={0.08}>
           <section className="mt-12">
-            <h2 className="font-display text-[26px] font-semibold tracking-tight text-neutral-50">
+            <h2 className="font-display text-2xl font-semibold tracking-tight text-neutral-50">
               {t('complianceH2')}
             </h2>
-            <p className="mt-4 text-[16px] leading-relaxed text-neutral-200">
+            <p className="mt-4 text-base leading-relaxed text-neutral-200">
               {t('complianceBody', { brand })}
             </p>
           </section>
@@ -173,25 +174,25 @@ export default async function PrivacyPage({
 
         <Reveal delay={0.08}>
           <section className="mt-12">
-            <h2 className="font-display text-[26px] font-semibold tracking-tight text-neutral-50">
+            <h2 className="font-display text-2xl font-semibold tracking-tight text-neutral-50">
               {t('rightsH2')}
             </h2>
-            <h3 className="mt-6 text-[18px] font-medium text-neutral-100">
+            <h3 className="mt-6 text-lg font-medium text-neutral-100">
               {t('rightsH3Export')}
             </h3>
-            <p className="mt-3 text-[16px] leading-relaxed text-neutral-200">
+            <p className="mt-3 text-base leading-relaxed text-neutral-200">
               {t('rightsExportBody')}
             </p>
-            <h3 className="mt-6 text-[18px] font-medium text-neutral-100">
+            <h3 className="mt-6 text-lg font-medium text-neutral-100">
               {t('rightsH3Deletion')}
             </h3>
-            <p className="mt-3 text-[16px] leading-relaxed text-neutral-200">
+            <p className="mt-3 text-base leading-relaxed text-neutral-200">
               {linkifyContactEmails(t('rightsDeletionBody', { supportEmail }))}
             </p>
-            <h3 className="mt-6 text-[18px] font-medium text-neutral-100">
+            <h3 className="mt-6 text-lg font-medium text-neutral-100">
               {t('rightsH3Correction')}
             </h3>
-            <p className="mt-3 text-[16px] leading-relaxed text-neutral-200">
+            <p className="mt-3 text-base leading-relaxed text-neutral-200">
               {t('rightsCorrectionBody')}
             </p>
           </section>
@@ -199,17 +200,17 @@ export default async function PrivacyPage({
 
         <Reveal delay={0.08}>
           <section className="mt-12">
-            <h2 className="font-display text-[26px] font-semibold tracking-tight text-neutral-50">
+            <h2 className="font-display text-2xl font-semibold tracking-tight text-neutral-50">
               {t('contactH2')}
             </h2>
-            <p className="mt-4 text-[16px] leading-relaxed text-neutral-200">
+            <p className="mt-4 text-base leading-relaxed text-neutral-200">
               {linkifyContactEmails(t('contactBody', { supportEmail }))}
             </p>
           </section>
         </Reveal>
 
         <Reveal delay={0.1}>
-          <p className="mt-16 text-[12px] font-medium uppercase tracking-[0.1em] text-neutral-400">
+          <p className="mt-16 text-xs font-medium text-neutral-400">
             <time dateTime={tc('lastUpdatedIso')}>{tc('lastUpdated')}</time>
           </p>
         </Reveal>

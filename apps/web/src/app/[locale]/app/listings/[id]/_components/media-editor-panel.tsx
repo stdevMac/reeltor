@@ -1,10 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { Eye, EyeSlash, Sparkle, Star, Trash } from '@phosphor-icons/react';
+import {
+  CircleNotch,
+  Eye,
+  EyeSlash,
+  SlidersHorizontal,
+  Star,
+  Trash,
+} from '@phosphor-icons/react';
 import { Select } from '@/components/select';
 import { ConfirmButton } from '@/components/confirm-button';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { APP_CARD, APP_EYEBROW, APP_INPUT } from '@/components/app-chrome';
 import { useInstanceConfig } from '@/components/instance-provider';
 import type { Photo } from './media-types';
 
@@ -77,7 +84,7 @@ export function MediaEditorPanel({
   const generativeEnabled = instance.capabilities.ai;
   if (!photo) {
     return (
-      <div className="flex h-full items-center justify-center rounded-[20px] border border-dashed border-white/10 p-6 text-center font-mono text-[12px] text-neutral-500">
+      <div className="flex h-full items-center justify-center rounded-2xl border border-dashed border-white/[0.10] bg-surface p-6 text-center text-sm text-neutral-400">
         {labels.emptyEditor}
       </div>
     );
@@ -90,7 +97,7 @@ export function MediaEditorPanel({
     : labels.classificationErrorRetryable;
 
   return (
-    <div className="space-y-6 rounded-[20px] border border-white/[0.06] bg-white/[0.015] p-5">
+    <div className={`${APP_CARD} space-y-6 p-5`}>
       {/* Category */}
       <div>
         <label htmlFor="media-editor-roomtag" className={`${APP_EYEBROW} text-sand-200`}>
@@ -101,7 +108,7 @@ export function MediaEditorPanel({
           wrapperClassName="mt-2 w-full"
           value={photo.roomTag ?? 'general'}
           aria-label={labels.roomTagSelect}
-          className="rounded-lg border border-white/10 bg-white/[0.02] py-2 pl-3 pr-9 text-[13px] text-neutral-100 outline-none transition focus:border-sand-300/60 focus:bg-white/[0.04]"
+          className={`${APP_INPUT} py-2 pl-3 pr-9`}
           onChange={(e) => onRoomTag(photo, e.target.value)}
         >
           {ROOM_TAGS.map((tag) => (
@@ -111,16 +118,16 @@ export function MediaEditorPanel({
           ))}
         </Select>
         {photo.classificationStatus === 'pending' && (
-          <p className="mt-2 font-mono text-[10.5px] uppercase tracking-[0.14em] text-amber-200">
+          <p className="mt-2 text-xs font-medium text-amber-200">
             {labels.classificationPending}
           </p>
         )}
         {photo.classificationStatus === 'failed' && (
           <div className="mt-2 space-y-1">
-            <p className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-rose-300">
+            <p className="text-xs font-medium text-rose-300">
               {labels.classificationFailed} · {classificationErrorMessage}
             </p>
-            <p className="text-[12px] leading-relaxed text-neutral-400">
+            <p className="text-xs leading-relaxed text-neutral-400">
               {classificationNeedsReview
                 ? labels.classificationReviewHint
                 : labels.classificationRetryHint}
@@ -132,7 +139,7 @@ export function MediaEditorPanel({
       {/* Photo enhancements ($0 local Sharp Auto-Enhance + optional AI presets) */}
       <div>
         <span className={`inline-flex items-center gap-1.5 ${APP_EYEBROW} text-sand-200`}>
-          <Sparkle size={12} weight="fill" className="text-sand-100" />
+          <SlidersHorizontal size={13} weight="bold" aria-hidden="true" className="text-sand-200" />
           {labels.aiImprovements}
         </span>
         <button
@@ -140,12 +147,20 @@ export function MediaEditorPanel({
           data-testid="touchup-auto-enhance"
           disabled={busyPreset !== null}
           onClick={() => onTouchup(photo, 'auto_enhance')}
-          className="mt-2 flex w-full items-center justify-between gap-2 rounded-xl border border-emerald-400/35 bg-emerald-400/[0.08] px-3.5 py-2.5 text-[12.5px] font-medium text-emerald-100 transition hover:bg-emerald-400/[0.14] disabled:opacity-50"
+          className="mt-2 flex w-full items-center justify-between gap-2 rounded-xl border border-emerald-400/35 bg-emerald-400/[0.08] px-3.5 py-2.5 text-xs font-medium text-emerald-100 transition-colors duration-150 ease-out hover:bg-emerald-400/[0.14] disabled:opacity-50"
         >
-          <span className={busyPreset === 'auto_enhance' ? 'animate-pulse' : ''}>
-            {labels.autoEnhanceLabel ?? 'Auto-Enhance (Sharp)'}
+          <span className="inline-flex items-center gap-1.5">
+            {busyPreset === 'auto_enhance' && (
+              <CircleNotch
+                size={13}
+                weight="bold"
+                aria-hidden="true"
+                className="animate-spin motion-reduce:animate-none"
+              />
+            )}
+            <span>{labels.autoEnhanceLabel ?? 'Auto-Enhance (Sharp)'}</span>
           </span>
-          <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 font-mono text-[10px] uppercase text-emerald-200">
+          <span className="rounded-md bg-emerald-400/20 px-2 py-0.5 text-xs font-medium text-emerald-200">
             {labels.autoEnhanceBadge ?? '$0 Local'}
           </span>
         </button>
@@ -165,15 +180,23 @@ export function MediaEditorPanel({
                     : undefined
                 }
                 onClick={() => onTouchup(photo, id)}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-sand-300/30 bg-sand-300/[0.06] px-3 py-2.5 text-[12px] text-sand-100 transition hover:bg-sand-300/[0.12] disabled:cursor-not-allowed disabled:opacity-45"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-sand-300/30 bg-sand-300/[0.06] px-3 py-2.5 text-xs font-medium text-sand-100 transition-colors duration-150 ease-out hover:bg-sand-300/[0.12] disabled:cursor-not-allowed disabled:opacity-45"
               >
-                <span className={busy ? 'animate-pulse' : ''}>{labels.presets[id]}</span>
+                {busy && (
+                  <CircleNotch
+                    size={13}
+                    weight="bold"
+                    aria-hidden="true"
+                    className="animate-spin motion-reduce:animate-none"
+                  />
+                )}
+                <span>{labels.presets[id]}</span>
               </button>
             );
           })}
         </div>
         {!generativeEnabled && (
-          <p className="mt-1.5 text-[11.5px] text-neutral-500">
+          <p className="mt-1.5 text-xs text-neutral-400">
             {labels.generativeRequiresModelPrefix ?? 'Generative AI presets require an image model configured in'}{' '}
             <Link
               href={`/${locale}/app/settings?tab=integrations`}
@@ -188,13 +211,13 @@ export function MediaEditorPanel({
           <div className="mt-3 grid grid-cols-2 gap-2">
             <figure>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={photo.url} alt={labels.before} className="aspect-[4/3] w-full rounded-lg border border-white/[0.06] object-cover" />
-              <figcaption className="mt-1 text-center font-mono text-[9.5px] uppercase tracking-[0.16em] text-neutral-500">{labels.before}</figcaption>
+              <img src={photo.url} alt={labels.before} className="aspect-[4/3] w-full rounded-lg border border-white/[0.08] object-cover" />
+              <figcaption className="mt-1 text-center text-xs font-medium text-neutral-400">{labels.before}</figcaption>
             </figure>
             <figure>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={photo.touchedUrl} alt={labels.after} className="aspect-[4/3] w-full rounded-lg border border-sand-300/40 object-cover" />
-              <figcaption className="mt-1 text-center font-mono text-[9.5px] uppercase tracking-[0.16em] text-sand-200">{labels.after}</figcaption>
+              <figcaption className="mt-1 text-center text-xs font-medium text-sand-200">{labels.after}</figcaption>
             </figure>
             <div className="col-span-2">
               <ConfirmButton
@@ -205,9 +228,9 @@ export function MediaEditorPanel({
                   cancel: labels.cancel,
                 }}
                 onConfirm={() => onRevertTouchup(photo)}
-                className="inline-flex items-center gap-2 rounded-full border border-white/10 px-3.5 py-2 text-[12.5px] text-neutral-300 transition hover:border-sand-300/50 hover:bg-sand-300/[0.08] hover:text-sand-100"
+                className="inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-surface-elevated px-3.5 py-2 text-xs font-medium text-neutral-300 transition-colors duration-150 ease-out hover:border-sand-300/50 hover:bg-sand-300/[0.08] hover:text-sand-100"
                 confirmingClassName="flex w-full flex-wrap items-center gap-2"
-                confirmButtonClassName="rounded-full bg-sand-200 px-3 py-1 text-[12px] font-medium text-neutral-950 transition hover:bg-sand-100 disabled:opacity-40"
+                confirmButtonClassName="rounded-lg bg-sand-200 px-3 py-1 text-xs font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 disabled:opacity-40"
               >
                 {labels.revertTouchup}
               </ConfirmButton>
@@ -217,28 +240,28 @@ export function MediaEditorPanel({
       </div>
 
       {/* Actions */}
-      <div className="flex flex-wrap gap-2 border-t border-white/[0.06] pt-4">
+      <div className="flex flex-wrap gap-2 border-t border-white/[0.08] pt-4">
         <button
           type="button"
           aria-label={photo.isPublic ? labels.makePublic : labels.makePrivate}
           onClick={() => onTogglePublic(photo)}
           className={
-            'inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-[12.5px] transition ' +
+            'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors duration-150 ease-out ' +
             (photo.isPublic
-              ? 'bg-sand-200/95 text-neutral-950 hover:bg-sand-100'
-              : 'border border-white/10 text-neutral-300 hover:bg-white/[0.04]')
+              ? 'bg-sand-200 text-neutral-950 hover:bg-sand-100'
+              : 'border border-white/[0.08] bg-surface-elevated text-neutral-300 hover:bg-surface-hover')
           }
         >
-          {photo.isPublic ? <Eye size={15} weight="bold" /> : <EyeSlash size={15} weight="bold" />}
+          {photo.isPublic ? <Eye size={15} weight="bold" aria-hidden="true" /> : <EyeSlash size={15} weight="bold" aria-hidden="true" />}
           {photo.isPublic ? labels.makePublic : labels.makePrivate}
         </button>
         <button
           type="button"
           onClick={() => onSetCover(photo)}
           disabled={isCover}
-          className="inline-flex items-center gap-2 rounded-full border border-sand-300/40 px-3.5 py-2 text-[12.5px] text-sand-100 transition hover:bg-sand-300/[0.1] disabled:opacity-40"
+          className="inline-flex items-center gap-2 rounded-lg border border-sand-300/40 bg-surface-elevated px-3.5 py-2 text-xs font-medium text-sand-100 transition-colors duration-150 ease-out hover:bg-sand-300/[0.1] disabled:opacity-40"
         >
-          <Star size={15} weight={isCover ? 'fill' : 'bold'} />
+          <Star size={15} weight={isCover ? 'fill' : 'bold'} aria-hidden="true" />
           {labels.setCover}
         </button>
         <ConfirmButton
@@ -250,9 +273,9 @@ export function MediaEditorPanel({
           }}
           ariaLabel={labels.deleteAria}
           onConfirm={() => onRemove(photo.id)}
-          className="inline-flex items-center gap-2 rounded-full border border-white/10 px-3.5 py-2 text-[12.5px] text-neutral-300 transition hover:border-rose-500/60 hover:bg-rose-500/15 hover:text-rose-100"
+          className="inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-surface-elevated px-3.5 py-2 text-xs font-medium text-neutral-300 transition-colors duration-150 ease-out hover:border-rose-500/60 hover:bg-rose-500/15 hover:text-rose-100"
           confirmingClassName="flex w-full flex-wrap items-center gap-2"
-          confirmButtonClassName="rounded-full bg-rose-500 px-3 py-1 text-[12px] font-medium text-white transition hover:bg-rose-400 disabled:opacity-40"
+          confirmButtonClassName="rounded-lg bg-rose-500 px-3 py-1 text-xs font-medium text-white transition-colors duration-150 ease-out hover:bg-rose-400 disabled:opacity-40"
         >
           <Trash size={15} weight="bold" aria-hidden="true" />
           {labels.delete}

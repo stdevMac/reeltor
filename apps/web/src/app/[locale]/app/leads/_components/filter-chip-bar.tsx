@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ArrowsDownUp, Check } from '@phosphor-icons/react/dist/ssr';
 import type { LeadStage } from '@reeltor/db';
 import { LEAD_STAGES } from '@reeltor/db';
 import { APP_EYEBROW } from '@/components/app-chrome';
@@ -34,10 +35,10 @@ export interface FilterChipBarProps {
 }
 
 const BASE_CHIP =
-  // RESP (mobile audit #13): min-h-[44px] touch target (was ~24px).
-  'inline-flex min-h-[44px] items-center rounded-full border px-3 py-1 font-mono text-[10.5px] uppercase tracking-[0.14em] transition';
-const ON = 'border-sand-300/60 bg-sand-300/[0.10] text-sand-100';
-const OFF = 'border-white/10 bg-white/[0.02] text-neutral-400 hover:border-white/20';
+  // RESP (mobile audit #13): min-h-11 touch target (was ~24px).
+  'inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40';
+const ON = 'border-sand-300/45 bg-sand-300/[0.12] text-sand-100';
+const OFF = 'border-white/[0.08] bg-surface-elevated text-neutral-300 hover:border-white/[0.16] hover:text-neutral-100';
 
 type BaseParams = {
   q: string;
@@ -145,16 +146,16 @@ export function FilterChipBar(props: FilterChipBarProps) {
           href={buildHref(locale, base, { hasBudget: !props.hasBudget })}
           className={`${BASE_CHIP} ${props.hasBudget ? ON : OFF}`}
         >
-          {props.hasBudget ? '✓ ' : ''}
-          {labels.hasBudget}
+          {props.hasBudget && <Check size={12} weight="bold" aria-hidden="true" />}
+          <span>{labels.hasBudget}</span>
         </Link>
         {labels.dormant && (
           <Link
             href={buildHref(locale, base, { dormant: !props.dormant })}
             className={`${BASE_CHIP} ${props.dormant ? ON : OFF}`}
           >
-            {props.dormant ? '✓ ' : ''}
-            {labels.dormant}
+            {props.dormant && <Check size={12} weight="bold" aria-hidden="true" />}
+            <span>{labels.dormant}</span>
           </Link>
         )}
       </Zone>
@@ -174,10 +175,12 @@ export function FilterChipBar(props: FilterChipBarProps) {
           ?sort=budget (R6). Clicking toggles to the other order. */}
       <Link
         href={buildHref(locale, base, { sort: props.sort === 'budget' ? 'recency' : 'budget' })}
-        className={`${BASE_CHIP} inline-flex items-center gap-1 ${ON}`}
+        className={`${BASE_CHIP} ${ON}`}
       >
-        <span aria-hidden="true">⇅</span>
-        {labels.sort}: {props.sort === 'budget' ? labels.sortBudget : labels.sortRecency}
+        <ArrowsDownUp size={13} aria-hidden="true" />
+        <span>
+          {labels.sort}: {props.sort === 'budget' ? labels.sortBudget : labels.sortRecency}
+        </span>
       </Link>
 
       {isFiltered && (
@@ -193,7 +196,7 @@ export function FilterChipBar(props: FilterChipBarProps) {
 function Zone({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className={`mr-0.5 ${APP_EYEBROW} text-neutral-500`}>
+      <span className={`mr-0.5 ${APP_EYEBROW} text-neutral-400`}>
         {label}
       </span>
       {children}

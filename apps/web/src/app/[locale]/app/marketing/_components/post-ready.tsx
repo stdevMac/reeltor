@@ -12,6 +12,15 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { Check, CircleNotch } from '@phosphor-icons/react';
+import {
+  APP_BADGE,
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+  APP_EYEBROW,
+  APP_INPUT,
+} from '@/components/app-chrome';
 import { useInstanceConfig } from '@/components/instance-provider';
 import {
   QUICK_COMMANDS,
@@ -536,23 +545,23 @@ export function PostReady({
   if (activeListings.length === 0) {
     if (samplePreview && !showBrandStudio) {
       return (
-        <section className="overflow-hidden rounded-xl border border-sand-200/20 bg-sand-200/[0.045] shadow-sm shadow-black/20 sm:grid sm:grid-cols-[minmax(0,0.9fr)_minmax(280px,1.1fr)]">
-          <div className="relative min-h-[240px] overflow-hidden bg-neutral-900 sm:min-h-[360px]">
+        <section className="overflow-hidden rounded-2xl border border-sand-200/20 bg-sand-200/[0.045] sm:grid sm:grid-cols-[minmax(0,0.9fr)_minmax(280px,1.1fr)]">
+          <div className="relative min-h-[240px] overflow-hidden bg-surface-elevated sm:min-h-[360px]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={samplePreview.coverUrl}
               alt=""
               className="absolute inset-0 h-full w-full object-cover"
             />
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-neutral-950 via-neutral-950/75 to-transparent px-5 pb-5 pt-16">
-              <p className="text-xs font-medium uppercase tracking-[0.15em] text-sand-100">
+            <div className="absolute inset-x-0 bottom-0 border-t border-white/[0.08] bg-canvas/85 px-5 py-4 backdrop-blur-sm">
+              <p className={`${APP_EYEBROW} text-sand-100`}>
                 {samplePreview.title}
               </p>
               <p className="mt-1 text-sm text-neutral-200">{samplePreview.address}</p>
             </div>
           </div>
           <div className="flex flex-col items-start justify-center p-6 sm:p-8">
-            <span className="rounded-full border border-sand-200/30 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-sand-100">
+            <span className={`${APP_BADGE} border-sand-200/30 bg-sand-200/[0.08] text-sand-100`}>
               {t('samplePreview.badge')}
             </span>
             <h2 className="mt-5 max-w-md font-display text-2xl font-semibold tracking-tight text-neutral-50">
@@ -564,14 +573,14 @@ export function PostReady({
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <Link
                 href={`/${locale}/app/listings/new`}
-                className="inline-flex rounded-lg bg-sand-200 px-5 py-2.5 text-sm font-semibold text-neutral-950 transition hover:bg-sand-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-200/70 focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950"
+                className={APP_BTN_PRIMARY}
               >
                 {t('samplePreview.cta')}
               </Link>
               <button
                 type="button"
                 onClick={openBrandStudio}
-                className="rounded-lg border border-white/10 px-4 py-2.5 text-sm font-medium text-neutral-300 transition hover:border-white/25 hover:text-neutral-50 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-200/60"
+                className={APP_BTN_SECONDARY}
               >
                 {t('samplePreview.brandCta')}
               </button>
@@ -581,7 +590,7 @@ export function PostReady({
       );
     }
     if (visibleOpportunities.length === 0 && !showBrandStudio) return (
-      <div className="rounded-xl border border-white/10 bg-white/[0.02] px-6 py-10 text-center">
+      <div className={`${APP_CARD} px-6 py-10 text-center`}>
         <h2 className="font-display text-xl font-semibold text-neutral-50">
           {t('emptyNoListings.title')}
         </h2>
@@ -591,14 +600,14 @@ export function PostReady({
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           <Link
             href={`/${locale}/app/listings/new`}
-            className="inline-flex rounded-lg bg-sand-200 px-5 py-2.5 text-sm font-semibold text-neutral-950 transition hover:bg-sand-100 active:scale-[0.98]"
+            className={APP_BTN_PRIMARY}
           >
             {t('emptyNoListings.cta')}
           </Link>
           <button
             type="button"
             onClick={openBrandStudio}
-            className="rounded-lg border border-white/10 px-4 py-2.5 text-sm font-medium text-neutral-300 transition hover:border-white/25 hover:text-neutral-50 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-200/60"
+            className={APP_BTN_SECONDARY}
           >
             {t('emptyNoListings.brandCta')}
           </button>
@@ -612,7 +621,7 @@ export function PostReady({
       {deepLinkMiss && (
         <p
           role="status"
-          className="rounded-lg border border-amber-200/25 bg-amber-200/[0.07] px-3 py-2 text-sm text-amber-100"
+          className="rounded-xl border border-amber-200/25 bg-amber-200/[0.07] px-3 py-2 text-sm text-amber-100"
         >
           {t('notices.postNotFound')}
         </p>
@@ -620,7 +629,7 @@ export function PostReady({
       {primaryOpportunity && (
         <section className="space-y-4">
           <div className="space-y-1">
-            <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+            <p className={`${APP_EYEBROW} text-neutral-400`}>
               {t('opportunitiesHeading')}
             </p>
             <h2 className="font-display text-xl font-semibold text-neutral-50">
@@ -631,14 +640,14 @@ export function PostReady({
             </p>
           </div>
 
-          <article className="rounded-xl border border-sand-200/25 bg-sand-200/[0.06] p-4 shadow-sm shadow-black/20">
+          <article className="rounded-xl border border-sand-200/25 bg-sand-200/[0.06] p-4">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="truncate text-base font-semibold text-neutral-50">
                     {primaryOpportunity.listingLabel ?? t('modeBrand')}
                   </p>
-                  <span className="rounded-full border border-sand-200/30 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-sand-100">
+                  <span className={`${APP_BADGE} border-sand-200/30 bg-sand-200/[0.08] text-sand-100`}>
                     {templateLabelsForOpportunity(
                       t,
                       primaryOpportunity.recommendedTemplate,
@@ -654,7 +663,7 @@ export function PostReady({
                   type="button"
                   disabled={pending}
                   onClick={() => dismissOpportunity(primaryOpportunity)}
-                  className="rounded-lg border border-white/10 px-4 py-2.5 text-sm font-semibold text-neutral-300 transition hover:border-white/25 hover:text-neutral-100 disabled:cursor-not-allowed disabled:opacity-40"
+                  className={APP_BTN_SECONDARY}
                 >
                   {t('dismissOpportunity')}
                 </button>
@@ -666,7 +675,7 @@ export function PostReady({
                     !canPrepareOpportunity(primaryOpportunity)
                   }
                   onClick={() => prepareOpportunity(primaryOpportunity)}
-                  className="rounded-lg bg-sand-200 px-4 py-2.5 text-sm font-semibold text-neutral-950 transition hover:bg-sand-100 disabled:cursor-not-allowed disabled:opacity-40"
+                  className={APP_BTN_PRIMARY}
                 >
                   {t('prepareOpportunity')}
                 </button>
@@ -683,7 +692,7 @@ export function PostReady({
                 {secondaryOpportunities.map((opportunity) => (
                   <article
                     key={opportunity.id}
-                    className="rounded-xl border border-white/10 bg-white/[0.025] p-4"
+                    className={`${APP_CARD} p-4`}
                   >
                     {/* Wraps so a long template label drops under the title
                         on phones instead of squeezing it to "Palermo Ho…". */}
@@ -696,7 +705,7 @@ export function PostReady({
                           {opportunityReasonLabel(t, opportunity.reasonKey)}
                         </p>
                       </div>
-                      <span className="shrink-0 rounded-full border border-white/10 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-neutral-400">
+                      <span className={`${APP_BADGE} shrink-0 text-neutral-400`}>
                         {templateLabelsForOpportunity(
                           t,
                           opportunity.recommendedTemplate,
@@ -708,7 +717,7 @@ export function PostReady({
                         type="button"
                         disabled={pending}
                         onClick={() => dismissOpportunity(opportunity)}
-                        className="rounded-lg border border-white/10 px-4 py-2.5 text-sm font-semibold text-neutral-300 transition hover:border-white/25 hover:text-neutral-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        className={APP_BTN_SECONDARY}
                       >
                         {t('dismissOpportunity')}
                       </button>
@@ -720,7 +729,7 @@ export function PostReady({
                           !canPrepareOpportunity(opportunity)
                         }
                         onClick={() => prepareOpportunity(opportunity)}
-                        className="rounded-lg bg-white/10 px-4 py-2.5 text-sm font-semibold text-neutral-100 transition hover:bg-white/[0.14] disabled:cursor-not-allowed disabled:opacity-40"
+                        className={APP_BTN_SECONDARY}
                       >
                         {t('prepareOpportunity')}
                       </button>
@@ -738,7 +747,7 @@ export function PostReady({
         role="region"
         aria-label={t('studioRegion')}
         tabIndex={-1}
-        className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-200/60"
+        className="overflow-hidden rounded-2xl border border-white/[0.08] bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
       >
         <div className="grid gap-0 xl:grid-cols-[minmax(0,1.1fr)_minmax(340px,0.9fr)]">
           <div className="space-y-4 p-4 sm:p-5">
@@ -746,13 +755,13 @@ export function PostReady({
               <h2 className="font-display text-lg font-semibold text-neutral-50">
                 {visibleOpportunities.length > 0 ? t('manualHeading') : t('newPost')}
               </h2>
-              <span className="rounded-full border border-white/10 px-3 py-1 font-mono text-[11px] uppercase text-neutral-400">
+              <span className={`${APP_BADGE} tabular-nums text-neutral-400`}>
                 {t('listingCount', { count: activeListings.length })}
               </span>
             </div>
 
             {isBrandTemplate ? (
-              <p className="rounded-lg border border-white/[0.07] bg-neutral-950/45 px-4 py-3 text-sm text-neutral-300">
+              <p className="rounded-xl border border-white/[0.08] bg-surface-elevated px-4 py-3 text-sm text-neutral-300">
                 {t('modeBrand')}
               </p>
             ) : (
@@ -786,7 +795,7 @@ export function PostReady({
                     setListingQuery(event.target.value);
                     setIsPickerOpen(true);
                   }}
-                  className="h-11 w-full rounded-lg border border-white/10 bg-neutral-950/80 px-3 text-sm text-neutral-100 outline-none transition placeholder:text-neutral-500 focus:border-sand-200/60"
+                  className={`${APP_INPUT} h-11`}
                 />
                 {pickerVisible && (
                   <div
@@ -866,13 +875,13 @@ export function PostReady({
                   <span className="h-16 w-20 shrink-0 rounded-md bg-neutral-900" />
                 )}
                 <div className="min-w-0">
-                  <p className="text-[11px] uppercase text-neutral-500">
+                  <p className={`${APP_EYEBROW} text-neutral-400`}>
                     {t('selectedListing')}
                   </p>
                   <p className="truncate text-sm font-semibold text-neutral-100">
                     {selectedListing?.label ?? t('pickListing')}
                   </p>
-                  <p className="mt-1 text-xs text-neutral-500">
+                  <p className="mt-1 text-xs text-neutral-400">
                     {selectedPhoto?.isTouchedUp
                       ? t('listingHasAiPhoto')
                       : noPhotos
@@ -885,7 +894,7 @@ export function PostReady({
             )}
           </div>
 
-          <div className="space-y-4 border-t border-white/[0.07] bg-neutral-950/35 p-4 sm:p-5 xl:border-l xl:border-t-0">
+          <div className="space-y-4 border-t border-white/[0.08] bg-surface-elevated/40 p-4 sm:p-5 xl:border-l xl:border-t-0">
             <div className="flex flex-wrap gap-2">
               {MANUAL_TEMPLATES.map((key) => (
                 <button
@@ -893,10 +902,10 @@ export function PostReady({
                   type="button"
                   aria-pressed={command === key}
                   onClick={() => setCommand(key)}
-                  className={`rounded-full px-4 py-2 text-sm font-medium transition ${
+                  className={`rounded-lg px-4 py-2 text-xs font-medium transition-colors duration-150 ease-out ${
                     command === key
                       ? 'bg-sand-200 text-neutral-950'
-                      : 'border border-white/10 text-neutral-300 hover:border-white/25 hover:text-neutral-100'
+                      : 'border border-white/[0.08] bg-surface-elevated text-neutral-300 hover:border-white/[0.16] hover:text-neutral-100'
                   }`}
                 >
                   {templateLabelsForOpportunity(t, key)}
@@ -909,7 +918,7 @@ export function PostReady({
                 {t('fields.openHouseWhen')}
                 <input
                   type="datetime-local"
-                  className="max-w-xs rounded-md border border-white/10 bg-neutral-950 px-3 py-2 text-neutral-100"
+                  className={`${APP_INPUT} max-w-xs`}
                   value={openHouseWhen}
                   onChange={(e) => setOpenHouseWhen(e.target.value)}
                 />
@@ -921,7 +930,7 @@ export function PostReady({
                 {t('fields.oldPrice')}
                 <input
                   type="text"
-                  className="max-w-xs rounded-md border border-white/10 bg-neutral-950 px-3 py-2 text-neutral-100"
+                  className={`${APP_INPUT} max-w-xs`}
                   placeholder={t('fields.oldPricePlaceholder')}
                   value={oldPrice}
                   onChange={(e) => setOldPrice(e.target.value)}
@@ -1133,10 +1142,10 @@ export function PostReady({
 
       {posts.length > 0 && (
         <section className="space-y-3">
-          <h2 className="text-sm font-medium uppercase tracking-wide text-neutral-400">
+          <h2 className={`${APP_EYEBROW} text-neutral-400`}>
             {t('recentHeading')}
           </h2>
-          <ul className="divide-y divide-white/[0.06] rounded-lg border border-white/10">
+          <ul className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-surface">
             {posts.slice(0, 8).map((post) => {
               const thumb = post.assets[0]?.url;
               const label = snapshotLabel(post.listingSnapshot) || post.template;
@@ -1149,7 +1158,7 @@ export function PostReady({
                       date: formatDate(post.createdAt),
                     })}
                     onClick={() => loadPost(post)}
-                    className="flex w-full items-center gap-3 p-3 text-left transition hover:bg-white/[0.03]"
+                    className="flex w-full items-center gap-3 p-3 text-left transition-colors duration-150 ease-out hover:bg-surface-hover"
                   >
                     {thumb ? (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -1157,20 +1166,20 @@ export function PostReady({
                         src={thumb}
                         alt=""
                         aria-hidden="true"
-                        className="h-12 w-12 shrink-0 rounded object-cover"
+                        className="h-12 w-12 shrink-0 rounded-lg object-cover"
                       />
                     ) : (
-                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-neutral-900 text-xs text-neutral-500">
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-surface-elevated text-xs text-neutral-500">
                         —
                       </span>
                     )}
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2">
+                      <span className="flex flex-wrap items-center gap-2">
                         <span className="block truncate text-sm text-neutral-100">
                           {label}
                         </span>
                         {post.status === 'scheduled' && (
-                          <span className="shrink-0 rounded-full border border-sand-200/30 px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-sand-100">
+                          <span className={`${APP_BADGE} shrink-0 border-sand-200/30 bg-sand-200/[0.08] tabular-nums text-sand-100`}>
                             {t('status.scheduled')}
                             {post.scheduledAt
                               ? ` · ${formatDateTime(post.scheduledAt)}`
@@ -1178,17 +1187,17 @@ export function PostReady({
                           </span>
                         )}
                         {post.status === 'published' && (
-                          <span className="shrink-0 rounded-full border border-white/15 px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-neutral-300">
+                          <span className={`${APP_BADGE} shrink-0 text-neutral-300`}>
                             {t('status.published')}
                           </span>
                         )}
                         {post.status === 'archived' && (
-                          <span className="shrink-0 rounded-full border border-white/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-neutral-500">
+                          <span className={`${APP_BADGE} shrink-0 text-neutral-400`}>
                             {t('status.archived')}
                           </span>
                         )}
                       </span>
-                      <span className="text-xs text-neutral-500">
+                      <span className="text-xs tabular-nums text-neutral-400">
                         {formatDate(post.createdAt)}
                       </span>
                     </span>
@@ -1229,7 +1238,7 @@ function GenerationStatus({
     <div
       role="status"
       aria-live="polite"
-      className="rounded-lg border border-sand-200/20 bg-sand-200/[0.05] p-3"
+      className="rounded-xl border border-sand-200/20 bg-sand-200/[0.05] p-3"
     >
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm font-semibold text-neutral-100">
@@ -1255,7 +1264,7 @@ function GenerationStatus({
               }`}
             >
               <span
-                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] ${
+                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border font-mono text-[11px] tabular-nums ${
                   state === 'done'
                     ? 'border-sand-200 bg-sand-200 text-neutral-950'
                     : state === 'active'
@@ -1263,13 +1272,15 @@ function GenerationStatus({
                       : 'border-white/10 text-neutral-500'
                 }`}
               >
-                {state === 'done' ? '✓' : index + 1}
+                {state === 'done' ? <Check size={11} weight="bold" aria-hidden="true" /> : index + 1}
               </span>
               <span>{step}</span>
               {state === 'active' && (
-                <span
-                  className="h-2 w-2 animate-pulse rounded-full bg-sand-200"
+                <CircleNotch
+                  size={13}
+                  weight="bold"
                   aria-hidden="true"
+                  className="animate-spin text-sand-200 motion-reduce:animate-none"
                 />
               )}
             </li>

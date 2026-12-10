@@ -1,4 +1,6 @@
+import { InstagramLogo, TiktokLogo } from '@phosphor-icons/react/dist/ssr';
 import { tzLabel } from '@/lib/tz-label';
+import { LISTING_EYEBROW } from '@/components/public/listing-chrome';
 
 export interface AgentTrustFields {
   licenseNumber: string | null;
@@ -62,22 +64,22 @@ export function AgentTrustSignals({ fields, labels, align = 'start' }: Props) {
   return (
     <div className={`flex flex-col gap-4 ${alignItems}`}>
       {licenseNumber && (
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-[11.5px] font-medium uppercase tracking-[0.08em] text-neutral-300">
+        <div className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-surface-elevated px-3 py-1 text-xs font-medium text-neutral-300">
           <span className="text-neutral-400">{labels.licensePrefix}</span>
-          <span className="text-neutral-200">{licenseNumber}</span>
+          <span className="font-mono tabular-nums text-neutral-100">{licenseNumber}</span>
         </div>
       )}
 
       {areasServed.length > 0 && (
         <div className={align === 'center' ? 'text-center' : ''}>
-          <div className="text-[11.5px] font-medium uppercase tracking-[0.1em] text-neutral-400">
+          <div className={LISTING_EYEBROW}>
             {labels.areasTitle}
           </div>
           <div className={`mt-2 flex flex-wrap gap-1.5 ${justify}`}>
             {areasServed.map((area) => (
               <span
                 key={area}
-                className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[12px] text-neutral-300"
+                className="rounded-md border border-white/[0.08] bg-surface-elevated px-2.5 py-1 text-xs text-neutral-300"
               >
                 {area}
               </span>
@@ -88,10 +90,10 @@ export function AgentTrustSignals({ fields, labels, align = 'start' }: Props) {
 
       {hoursLine && (
         <div className={align === 'center' ? 'text-center' : ''}>
-          <div className="text-[11.5px] font-medium uppercase tracking-[0.1em] text-neutral-400">
+          <div className={LISTING_EYEBROW}>
             {labels.hoursTitle}
           </div>
-          <div className="mt-1 text-[13px] text-neutral-300">{hoursLine}</div>
+          <div className="mt-1 text-sm tabular-nums text-neutral-300">{hoursLine}</div>
         </div>
       )}
 
@@ -102,7 +104,7 @@ export function AgentTrustSignals({ fields, labels, align = 'start' }: Props) {
               href={`https://instagram.com/${instagram}`}
               label={`${labels.followLabel} Instagram (@${instagram})`}
             >
-              <InstagramIcon />
+              <InstagramLogo size={18} aria-hidden="true" />
             </SocialLink>
           )}
           {tiktok && (
@@ -110,7 +112,7 @@ export function AgentTrustSignals({ fields, labels, align = 'start' }: Props) {
               href={`https://tiktok.com/@${tiktok}`}
               label={`${labels.followLabel} TikTok (@${tiktok})`}
             >
-              <TikTokIcon />
+              <TiktokLogo size={18} aria-hidden="true" />
             </SocialLink>
           )}
         </div>
@@ -134,27 +136,9 @@ function SocialLink({
       target="_blank"
       rel="noopener noreferrer"
       aria-label={label}
-      className="grid h-9 w-9 place-items-center rounded-full border border-white/10 bg-white/[0.03] text-neutral-300 outline-none transition hover:border-sand-300/50 hover:text-sand-100 focus-visible:ring-2 focus-visible:ring-sand-300/50"
+      className="grid h-11 w-11 place-items-center rounded-full border border-white/[0.08] bg-surface-elevated text-neutral-300 transition-colors duration-150 ease-out hover:border-sand-300/40 hover:bg-surface-hover hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
     >
       {children}
     </a>
-  );
-}
-
-function InstagramIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect x="3" y="3" width="18" height="18" rx="5" stroke="currentColor" strokeWidth="1.6" />
-      <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.6" />
-      <circle cx="17.5" cy="6.5" r="1.1" fill="currentColor" />
-    </svg>
-  );
-}
-
-function TikTokIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M16.5 3c.3 2.1 1.6 3.7 3.5 4v2.4c-1.3 0-2.5-.4-3.5-1v5.6a5.5 5.5 0 1 1-5.5-5.5c.3 0 .6 0 .9.1v2.5a3 3 0 1 0 2.1 2.9V3h2Z" />
-    </svg>
   );
 }

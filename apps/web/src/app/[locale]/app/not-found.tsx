@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { getLocale, getTranslations, setRequestLocale } from 'next-intl/server';
+import { APP_BTN_PRIMARY, APP_EYEBROW } from '@/components/app-chrome';
 
 /**
  * In-shell 404 for every authed route that calls `notFound()` (inbox threads,
@@ -14,18 +15,18 @@ export default async function AppNotFound() {
 
   return (
     <section className="flex flex-col items-center justify-center py-24 text-center">
-      <div className="text-[11.5px] font-medium uppercase tracking-[0.1em] text-neutral-400">
+      <div className={`${APP_EYEBROW} text-neutral-400`}>
         {t('label')}
       </div>
-      <h1 className="mt-4 font-display text-[28px] font-semibold leading-[1.08] tracking-tighter text-neutral-50">
+      <h1 className="mt-4 font-display text-2xl font-semibold leading-[1.08] tracking-tighter text-neutral-50 md:text-3xl">
         {t('inAppTitle')}
       </h1>
-      <p className="mt-3 max-w-[44ch] text-[14px] leading-relaxed text-neutral-400">
+      <p className="mt-3 max-w-[44ch] text-sm leading-relaxed text-neutral-400">
         {t('inAppBody')}
       </p>
       <Link
         href={`/${locale}/app`}
-        className="mt-8 inline-flex min-h-11 items-center gap-2 rounded-full bg-sand-200 px-5 text-[14px] font-medium text-neutral-950 transition hover:bg-sand-100 active:scale-[0.98]"
+        className={`mt-8 ${APP_BTN_PRIMARY}`}
       >
         {t('inAppCta')}
       </Link>

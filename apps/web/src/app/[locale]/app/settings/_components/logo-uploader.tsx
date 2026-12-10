@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { APP_BTN_SECONDARY, APP_EYEBROW } from '@/components/app-chrome';
 
 export function LogoUploader({
   initialUrl,
@@ -111,13 +111,15 @@ export function LogoUploader({
               className="h-full w-full object-contain"
             />
           ) : (
-            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-400">
+            <span className="text-xs font-medium text-neutral-400">
               —
             </span>
           )}
         </div>
-        <div className="flex flex-col gap-2">
-          <label className="cursor-pointer rounded-full border border-sand-300/40 bg-sand-300/[0.06] px-3 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-100 transition hover:bg-sand-300/[0.12]">
+        <div className="flex flex-col items-start gap-2">
+          <label
+            className={`${APP_BTN_SECONDARY} min-h-9 cursor-pointer px-3 py-1.5 text-xs focus-within:ring-2 focus-within:ring-sand-300/40 focus-within:ring-offset-2 focus-within:ring-offset-canvas`}
+          >
             {uploading ? labels.uploading : labels.pick}
             <input
               type="file"
@@ -135,18 +137,18 @@ export function LogoUploader({
               type="button"
               onClick={() => void handleRemove()}
               disabled={uploading}
-              className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-400 transition hover:text-rose-200"
+              className="rounded-md px-1 py-0.5 text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-rose-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
             >
               {labels.remove}
             </button>
           )}
         </div>
       </div>
-      <p className="mt-2 max-w-[44ch] text-[12px] leading-relaxed text-neutral-400">
+      <p className="mt-2 max-w-[44ch] text-xs leading-relaxed text-neutral-400">
         {labels.hint}
       </p>
       {err && (
-        <p className="mt-2 font-mono text-[11px] text-rose-300">{err}</p>
+        <p className="mt-2 text-xs text-rose-300">{err}</p>
       )}
     </div>
   );

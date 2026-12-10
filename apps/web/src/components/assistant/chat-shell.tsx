@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ChatCircleDots, X } from '@phosphor-icons/react';
+import { ChatCircleDots, ThumbsDown, ThumbsUp, X } from '@phosphor-icons/react';
 
 export interface AssistantAction {
   label: string;
@@ -160,31 +160,31 @@ export function ChatShell({
       aria-modal="true"
       aria-labelledby={titleId}
       className={
-        'fixed z-50 flex flex-col border border-white/[0.08] bg-[#141414] shadow-2xl ' +
-        'inset-x-0 bottom-0 top-12 rounded-t-[1.75rem] sm:inset-auto sm:bottom-24 sm:right-6 sm:top-auto ' +
-        'sm:h-[min(32rem,70vh)] sm:w-[min(24rem,calc(100vw-3rem))] sm:rounded-[1.75rem]'
+        'fixed z-50 flex flex-col border border-white/[0.08] bg-surface shadow-2xl shadow-black/50 ' +
+        'inset-x-0 bottom-0 top-12 rounded-t-2xl sm:inset-auto sm:bottom-24 sm:right-6 sm:top-auto ' +
+        'sm:h-[min(32rem,70vh)] sm:w-[min(24rem,calc(100vw-3rem))] sm:rounded-2xl'
       }
     >
-      <header className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3">
+      <header className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
         <div>
           <p id={titleId} className="text-sm font-medium text-neutral-100">
             {labels.open}
           </p>
-          <p className="text-[11px] text-neutral-500">{labels.aiDisclosure}</p>
+          <p className="text-xs text-neutral-500">{labels.aiDisclosure}</p>
         </div>
         <button
           type="button"
           aria-label={labels.close}
-          className="rounded-full p-2 text-neutral-400 hover:bg-white/[0.06] hover:text-neutral-100"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-100"
           onClick={() => setOpen(false)}
         >
-          <X size={18} weight="bold" />
+          <X size={16} weight="bold" aria-hidden="true" />
         </button>
       </header>
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-3">
         {proactiveNudge && turns.length === 0 && (
-          <p className="mb-3 rounded-xl border border-sand-300/20 bg-sand-300/[0.06] px-3 py-2 text-[12px] text-sand-100">
+          <p className="mb-3 rounded-xl border border-sand-300/20 bg-sand-300/[0.06] px-3 py-2 text-xs text-sand-100">
             {proactiveNudge}
           </p>
         )}
@@ -192,15 +192,15 @@ export function ChatShell({
           <div key={turn.key} className={`mb-3 flex ${turn.who === 'user' ? 'justify-end' : 'justify-start'}`}>
             <div
               className={
-                'max-w-[90%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed ' +
+                'max-w-[90%] rounded-xl px-4 py-3 text-sm leading-relaxed ' +
                 (turn.who === 'user'
-                  ? 'rounded-br-sm bg-sand-200 text-neutral-950'
-                  : 'rounded-bl-sm border border-white/[0.06] bg-white/[0.04] text-neutral-100')
+                  ? 'rounded-br-md bg-sand-200 text-neutral-950'
+                  : 'rounded-bl-md border border-white/[0.08] bg-surface-elevated text-neutral-100')
               }
             >
               <p>{turn.text}</p>
               {turn.response?.steps && turn.response.steps.length > 0 && (
-                <ol className="mt-2 list-decimal space-y-1 pl-4 text-[12px] text-neutral-300">
+                <ol className="mt-2 list-decimal space-y-1 pl-4 text-xs text-neutral-300">
                   {turn.response.steps.map((s) => (
                     <li key={s}>{s}</li>
                   ))}
@@ -221,26 +221,26 @@ export function ChatShell({
                 <div className="mt-2 flex gap-2">
                   <button
                     type="button"
-                    className="text-[11px] text-neutral-500 hover:text-neutral-300"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-200"
                     aria-label={labels.thumbsUp}
                     onClick={() => onFeedback(1, turn.response?.messageId ?? turn.key)}
                   >
-                    👍
+                    <ThumbsUp size={14} weight="regular" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
-                    className="text-[11px] text-neutral-500 hover:text-neutral-300"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-200"
                     aria-label={labels.thumbsDown}
                     onClick={() => onFeedback(-1, turn.response?.messageId ?? turn.key)}
                   >
-                    👎
+                    <ThumbsDown size={14} weight="regular" aria-hidden="true" />
                   </button>
                 </div>
               )}
               {turn.error && lastFailedMessage && (
                 <button
                   type="button"
-                  className="mt-2 text-[12px] text-sand-200 underline"
+                  className="mt-2 text-xs font-medium text-sand-200 underline underline-offset-4 transition-colors duration-150 ease-out hover:text-sand-100"
                   onClick={handleRetry}
                 >
                   {labels.retry}
@@ -251,7 +251,7 @@ export function ChatShell({
         ))}
         {loading && (
           <div className="flex justify-start" role="status" aria-label={labels.typing}>
-            <div className="rounded-2xl rounded-bl-sm border border-white/[0.06] bg-white/[0.04] px-3.5 py-3 text-[12px] text-neutral-400">
+            <div className="rounded-xl rounded-bl-md border border-white/[0.08] bg-surface-elevated px-4 py-3 text-xs text-neutral-400">
               {labels.typing}
             </div>
           </div>
@@ -264,7 +264,7 @@ export function ChatShell({
             <button
               key={s}
               type="button"
-              className="rounded-full border border-white/[0.08] px-3 py-1 text-[11px] text-neutral-300 hover:border-sand-300/30"
+              className="rounded-lg border border-white/[0.08] bg-surface-elevated px-3 py-1.5 text-xs text-neutral-300 transition-colors duration-150 ease-out hover:border-sand-300/40 hover:bg-surface-hover hover:text-neutral-100"
               onClick={() => void submit(s)}
             >
               {s}
@@ -274,7 +274,7 @@ export function ChatShell({
       )}
 
       <form
-        className="border-t border-white/[0.06] p-3"
+        className="border-t border-white/[0.08] p-3"
         onSubmit={(e) => {
           e.preventDefault();
           void submit(input);
@@ -287,13 +287,13 @@ export function ChatShell({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={labels.placeholder}
-            className="max-h-24 flex-1 resize-none rounded-xl border border-white/[0.08] bg-black/20 px-3 py-2 text-[13px] text-neutral-100 outline-none focus:ring-2 focus:ring-sand-300/30"
+            className="max-h-24 flex-1 resize-none rounded-lg border border-white/[0.08] bg-surface-elevated px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 outline-none transition-colors duration-150 ease-out focus:border-sand-300/60 focus:bg-surface-hover focus-visible:ring-2 focus-visible:ring-sand-300/40"
             disabled={loading}
           />
           <button
             type="submit"
             disabled={loading || !input.trim()}
-            className="shrink-0 rounded-xl bg-sand-200 px-4 py-2 text-[12px] font-medium text-neutral-950 disabled:opacity-40"
+            className="shrink-0 rounded-lg bg-sand-200 px-4 py-2 text-xs font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 disabled:opacity-40"
           >
             {labels.send}
           </button>
@@ -310,11 +310,11 @@ export function ChatShell({
           aria-expanded={open}
           aria-haspopup="dialog"
           className={
-            'fixed right-4 z-[55] items-center gap-2 rounded-full border border-white/[0.1] bg-sand-200 ' +
+            'fixed right-4 z-[55] items-center gap-2 rounded-full border border-white/10 bg-sand-200 ' +
             'bottom-[calc(76px+env(safe-area-inset-bottom))] lg:bottom-6 ' +
             (hideLauncherOnMobile && !open ? 'hidden lg:inline-flex ' : 'inline-flex ') +
-            'text-[13px] font-medium text-neutral-950 shadow-lg transition hover:bg-sand-100 ' +
-            'focus:outline-none focus:ring-2 focus:ring-sand-300/40 focus:ring-offset-2 focus:ring-offset-canvas ' +
+            'text-sm font-medium text-neutral-950 shadow-lg transition-colors duration-150 ease-out hover:bg-sand-100 ' +
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ' +
             'lg:right-6 lg:z-40 ' +
             (compactLauncherOnMobile && !open
               ? 'h-12 w-12 justify-center lg:h-auto lg:w-auto lg:px-4 lg:py-3'
@@ -348,9 +348,9 @@ function ActionButton({
       title={title}
       disabled={disabled}
       className={
-        'rounded-lg border px-2.5 py-1 text-[11px] ' +
+        'rounded-lg border px-3 py-1 text-xs font-medium transition-colors duration-150 ease-out ' +
         (disabled
-          ? 'cursor-not-allowed border-white/[0.04] text-neutral-600'
+          ? 'cursor-not-allowed border-white/[0.08] text-neutral-500'
           : 'border-sand-300/30 text-sand-100 hover:bg-sand-300/10')
       }
       onClick={() => {

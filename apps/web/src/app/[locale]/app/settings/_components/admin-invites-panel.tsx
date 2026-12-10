@@ -3,6 +3,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Copy, Check, Plus, Trash } from '@phosphor-icons/react';
+import {
+  APP_BADGE,
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+  APP_INPUT,
+} from '@/components/app-chrome';
 
 interface InviteRow {
   id: string;
@@ -92,12 +99,12 @@ export function AdminInvitesPanel({ locale }: { locale: string }) {
   }
 
   return (
-    <div className="space-y-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
+    <div className={`space-y-4 ${APP_CARD}`}>
       <div>
-        <h3 className="font-display text-[17px] font-medium text-neutral-100">
+        <h3 className="font-display text-lg font-medium text-neutral-100">
           {t('adminInvites.title')}
         </h3>
-        <p className="mt-1 text-[13px] text-neutral-400">
+        <p className="mt-1 text-sm text-neutral-400">
           {t('adminInvites.subtitle')}
         </p>
       </div>
@@ -108,13 +115,13 @@ export function AdminInvitesPanel({ locale }: { locale: string }) {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder={t('adminInvites.emailPlaceholder')}
-          className="min-w-[200px] flex-1 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[13.5px] text-neutral-100 placeholder:text-neutral-500 outline-none focus:border-sand-300/50"
+          className={`${APP_INPUT} min-w-[200px] flex-1`}
         />
         <select
           value={role}
           onChange={(e) => setRole(e.target.value as 'member' | 'admin')}
           aria-label={t('adminInvites.roleAria')}
-          className="rounded-lg border border-white/10 bg-canvas px-3 py-2 text-[13.5px] text-neutral-100"
+          className={`${APP_INPUT} w-auto`}
         >
           <option value="member">{t('adminInvites.roleMember')}</option>
           <option value="admin">{t('adminInvites.roleAdmin')}</option>
@@ -122,39 +129,39 @@ export function AdminInvitesPanel({ locale }: { locale: string }) {
         <button
           type="submit"
           disabled={creating}
-          className="inline-flex items-center gap-1.5 rounded-full bg-sand-200 px-4 py-2 text-[13px] font-medium text-neutral-950 transition hover:bg-sand-100 disabled:opacity-50"
+          className={APP_BTN_PRIMARY}
         >
-          <Plus size={14} weight="bold" />
+          <Plus size={14} weight="bold" aria-hidden="true" />
           {creating ? t('adminInvites.creating') : t('adminInvites.createCta')}
         </button>
       </form>
 
       {error && (
-        <p role="alert" className="text-[12.5px] text-rose-300">
+        <p role="alert" className="text-xs text-rose-300">
           {error}
         </p>
       )}
 
       {loading ? (
-        <p className="text-[13px] text-neutral-500">{t('adminInvites.loading')}</p>
+        <p className="text-sm text-neutral-500">{t('adminInvites.loading')}</p>
       ) : invites.length === 0 ? (
-        <p className="text-[13px] text-neutral-500">{t('adminInvites.empty')}</p>
+        <p className="text-sm text-neutral-500">{t('adminInvites.empty')}</p>
       ) : (
-        <ul className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.06]">
+        <ul className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-surface-elevated">
           {invites.map((inv) => (
             <li
               key={inv.id}
-              className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-[13px]"
+              className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
             >
-              <div className="min-w-0">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <span className="font-mono font-medium text-sand-100">{inv.code}</span>
-                <span className="ml-2 rounded-full border border-white/10 px-2 py-0.5 font-mono text-[10px] uppercase text-neutral-400">
+                <span className={APP_BADGE}>
                   {inv.role === 'admin'
                     ? t('adminInvites.roleAdmin')
                     : t('adminInvites.roleMember')}
                 </span>
                 <span
-                  className={`ml-2 font-mono text-[10.5px] uppercase ${
+                  className={`text-xs font-medium ${
                     inv.status === 'pending'
                       ? 'text-emerald-300'
                       : 'text-neutral-500'
@@ -163,7 +170,7 @@ export function AdminInvitesPanel({ locale }: { locale: string }) {
                   {statusLabel(inv.status)}
                 </span>
                 {inv.email && (
-                  <span className="ml-2 text-[12px] text-neutral-400">{inv.email}</span>
+                  <span className="text-xs text-neutral-400">{inv.email}</span>
                 )}
               </div>
               <div className="flex items-center gap-2">
@@ -172,9 +179,9 @@ export function AdminInvitesPanel({ locale }: { locale: string }) {
                     <button
                       type="button"
                       onClick={() => copyInviteLink(inv)}
-                      className="inline-flex items-center gap-1 rounded-full border border-white/10 px-2.5 py-1 text-[12px] text-neutral-300 hover:border-sand-300/40 hover:text-sand-100"
+                      className={`${APP_BTN_SECONDARY} min-h-8 px-2.5 py-1 text-xs`}
                     >
-                      {copiedId === inv.id ? <Check size={13} /> : <Copy size={13} />}
+                      {copiedId === inv.id ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
                       {copiedId === inv.id
                         ? t('adminInvites.copied')
                         : t('adminInvites.copyLink')}
@@ -183,9 +190,9 @@ export function AdminInvitesPanel({ locale }: { locale: string }) {
                       type="button"
                       onClick={() => handleRevoke(inv.id)}
                       aria-label={t('adminInvites.revokeAria')}
-                      className="inline-flex items-center rounded-full border border-rose-400/20 p-1.5 text-rose-300 hover:bg-rose-500/10"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-400/25 text-rose-300 transition-colors duration-150 ease-out hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/40"
                     >
-                      <Trash size={14} />
+                      <Trash size={14} aria-hidden="true" />
                     </button>
                   </>
                 )}

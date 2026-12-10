@@ -27,7 +27,7 @@ export function ClearDemoButton({
         cancel: cancelLabel,
       }}
       onConfirm={action}
-      className="inline-flex min-h-8 items-center font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-500 transition hover:text-neutral-300 disabled:opacity-40"
+      className="inline-flex min-h-8 items-center text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 rounded disabled:opacity-40"
       confirmingClassName="flex flex-wrap items-center gap-2"
     />
   );

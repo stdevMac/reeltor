@@ -149,21 +149,19 @@ export function LocaleSwitcher({
   const currentLabel = t(`label.${currentLocale}`);
 
   const triggerBase =
-    'inline-flex items-center gap-2 rounded-full border transition-all duration-200 disabled:cursor-not-allowed text-left';
+    'inline-flex items-center gap-2 rounded-lg border transition-colors duration-150 ease-out disabled:cursor-not-allowed text-left';
 
   const triggerFloating =
     'px-3 py-2 text-neutral-200 ' +
-    'border-white/[0.06] bg-canvas/85 backdrop-blur-2xl ' +
-    'shadow-[0_8px_32px_-8px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.06)] ' +
-    'hover:border-white/[0.14] hover:bg-canvas/90 hover:text-neutral-50 ' +
-    'hover:shadow-[0_12px_40px_-10px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.08)]';
+    'border-white/[0.08] bg-surface/95 backdrop-blur-md shadow-lg shadow-black/40 ' +
+    'hover:border-white/[0.16] hover:bg-surface-hover hover:text-neutral-50';
 
   const triggerInline =
     // RESP (mobile audit #12): the inline pill (mobile more-sheet) was ~31px;
     // min-h-[44px] makes it a proper touch target.
-    'min-h-[44px] px-2.5 py-1.5 text-neutral-300 ' +
-    'border-white/[0.08] bg-canvas/95 backdrop-blur-md ' +
-    'hover:border-white/20 hover:text-neutral-100';
+    'min-h-[44px] px-3 py-1.5 text-neutral-300 ' +
+    'border-white/[0.08] bg-surface-elevated ' +
+    'hover:border-white/[0.16] hover:bg-surface-hover hover:text-neutral-100';
 
   const triggerOpen = 'border-white/20 text-neutral-100';
 
@@ -192,14 +190,14 @@ export function LocaleSwitcher({
         }
       >
         <LocaleFlag locale={currentLocale} size={17} />
-        <span className="font-sans text-[11px] font-medium uppercase tracking-[0.12em]">
+        <span className="font-sans text-xs font-medium">
           {currentLabel}
         </span>
         <CaretDown
-          size={9}
+          size={10}
           weight="bold"
           aria-hidden="true"
-          className={`text-neutral-500 transition-transform duration-200 ${
+          className={`text-neutral-400 transition-transform duration-150 ease-out ${
             open ? 'rotate-180' : ''
           }`}
         />
@@ -217,7 +215,7 @@ export function LocaleSwitcher({
         animate={open ? 'open' : 'closed'}
         variants={menuVariants}
         className={
-          'absolute right-0 z-[70] min-w-[13rem] overflow-hidden rounded-2xl border border-white/[0.08] bg-canvas/90 p-1.5 shadow-[0_16px_48px_-12px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-2xl ' +
+          'absolute right-0 z-[70] min-w-[13rem] overflow-hidden rounded-2xl border border-white/[0.08] bg-surface/95 p-2 shadow-2xl shadow-black/50 backdrop-blur-md ' +
           (isFloating ? 'bottom-full mb-2 origin-bottom' : 'top-full mt-2 origin-top') +
           (!open ? ' pointer-events-none' : '')
         }
@@ -246,10 +244,10 @@ export function LocaleSwitcher({
               variants={itemVariants}
               transition={{ type: 'spring', stiffness: 300, damping: 24 }}
               className={
-                'flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors duration-150 ' +
+                'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors duration-150 ease-out ' +
                 (isActive
-                  ? 'bg-white/[0.08] text-neutral-50'
-                  : 'text-neutral-300 hover:bg-white/[0.04] hover:text-neutral-100')
+                  ? 'bg-surface-elevated text-neutral-50'
+                  : 'text-neutral-300 hover:bg-surface-hover hover:text-neutral-100')
               }
             >
               <span className="flex items-center gap-2.5">

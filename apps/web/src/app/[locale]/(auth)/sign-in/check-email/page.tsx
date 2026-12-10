@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
+import { ArrowLeft } from '@phosphor-icons/react/dist/ssr';
 
 /**
  * Branded, localized "check your email" page.
@@ -36,24 +37,24 @@ export default async function CheckEmailPage({
   return (
     <div className="fade-up flex w-full max-w-[400px] flex-col gap-7">
       <header className="flex flex-col gap-2">
-        <h1 className="font-display text-[28px] font-medium leading-tight tracking-tight text-neutral-50 md:text-[32px]">
+        <h1 className="font-display text-2xl font-medium leading-tight tracking-tight text-neutral-50 md:text-3xl">
           {t('title')}
         </h1>
-        <p className="text-[15px] leading-relaxed text-neutral-400">
+        <p className="text-base leading-relaxed text-neutral-400">
           {t('body')}
         </p>
       </header>
 
-      <p className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-[13.5px] leading-relaxed text-neutral-300">
+      <p className="rounded-xl border border-white/[0.08] bg-surface-elevated px-4 py-3 text-sm leading-relaxed text-neutral-300">
         {t('resendHint')}
       </p>
 
-      <p className="border-t border-white/[0.06] pt-6 text-[14px] text-neutral-400">
+      <p className="border-t border-white/[0.06] pt-6 text-sm text-neutral-400">
         <Link
           href={signInHref}
-          className="-my-2 inline-flex min-h-10 items-center gap-1.5 font-medium text-sand-200 transition hover:text-sand-100"
+          className="-my-2 inline-flex min-h-10 items-center gap-1.5 font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100"
         >
-          <span aria-hidden="true">←</span>
+          <ArrowLeft size={14} weight="bold" aria-hidden="true" />
           {tCommon('signIn')}
         </Link>
       </p>

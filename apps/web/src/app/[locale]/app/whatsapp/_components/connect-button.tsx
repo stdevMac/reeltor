@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { APP_BTN_PRIMARY, APP_BTN_SECONDARY } from '@/components/app-chrome';
 
 export function ConnectButton({
   locale,
@@ -90,15 +91,13 @@ export function ConnectButton({
         onClick={onClick}
         disabled={pending}
         className={
-          variant === 'secondary'
-            ? 'inline-flex items-center gap-2 rounded-full border border-white/[0.14] bg-white/[0.04] px-5 py-2.5 text-[14px] font-medium text-neutral-300 transition active:scale-[0.98] hover:border-white/[0.22] hover:text-neutral-100 disabled:cursor-not-allowed disabled:opacity-60'
-            : 'inline-flex items-center gap-2 rounded-full bg-sand-200 px-5 py-2.5 text-[14px] font-medium text-neutral-950 transition active:scale-[0.98] hover:bg-sand-100 disabled:cursor-not-allowed disabled:opacity-60'
+          variant === 'secondary' ? APP_BTN_SECONDARY : APP_BTN_PRIMARY
         }
       >
         {pending && (
           <span
             aria-hidden="true"
-            className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-neutral-900/30 border-t-neutral-900"
+            className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-neutral-900/30 border-t-neutral-900 motion-reduce:animate-none"
           />
         )}
         {pending ? redirectingLabel : label}
@@ -107,27 +106,27 @@ export function ConnectButton({
         <p
           role="status"
           data-testid="whatsapp-connect-success"
-          className="rounded-xl border border-emerald-400/30 bg-emerald-500/[0.08] px-3.5 py-2.5 text-[13px] text-emerald-200"
+          className="rounded-xl border border-emerald-400/30 bg-emerald-500/[0.08] px-3.5 py-2.5 text-sm text-emerald-200"
         >
           {connectedMessage}
         </p>
       )}
       {errorKind === 'rate_limited' && (
-        <p role="alert" className="text-[13px] text-amber-300">{rateLimitedLabel}</p>
+        <p role="alert" className="text-sm text-amber-300">{rateLimitedLabel}</p>
       )}
       {errorKind === 'config' && (
         <div className="space-y-2">
-          <p role="alert" className="text-[13px] text-rose-300">{configLabel}</p>
+          <p role="alert" className="text-sm text-rose-300">{configLabel}</p>
           <a
             href={contactHref}
-            className="block font-mono text-[11px] uppercase tracking-[0.16em] text-sand-200 hover:text-sand-100"
+            className="inline-block text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100"
           >
             {contactSupportLabel}
           </a>
         </div>
       )}
       {errorKind === 'generic' && (
-        <p role="alert" className="text-[13px] text-rose-300">{errorLabel}</p>
+        <p role="alert" className="text-sm text-rose-300">{errorLabel}</p>
       )}
     </div>
   );

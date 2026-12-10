@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ArrowRight } from '@phosphor-icons/react/dist/ssr';
 
 /**
  * Soft gate for AI answer quality: thin listings produce weak replies.
@@ -36,20 +37,21 @@ export function ListingQualityGate({
       data-testid="listing-quality-gate"
       className="rounded-2xl border border-amber-400/20 bg-amber-500/[0.04] px-5 py-4"
     >
-      <p className="font-medium text-[14px] text-amber-100">{labels.title}</p>
-      <p className="mt-1.5 max-w-[62ch] text-[13.5px] leading-relaxed text-neutral-300">
+      <p className="text-sm font-medium text-amber-100">{labels.title}</p>
+      <p className="mt-1.5 max-w-[62ch] text-sm leading-relaxed text-neutral-300">
         {labels.body}
       </p>
-      <ul className="mt-2 list-inside list-disc text-[13px] text-neutral-400">
+      <ul className="mt-2 list-inside list-disc text-xs text-neutral-400">
         {missing.map((m) => (
           <li key={m}>{m}</li>
         ))}
       </ul>
       <Link
         href={detailsHref}
-        className="mt-3 inline-flex font-mono text-[11px] uppercase tracking-[0.16em] text-amber-200 hover:text-amber-100"
+        className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-amber-200 transition-colors duration-150 ease-out hover:text-amber-100"
       >
-        {labels.cta} →
+        {labels.cta}
+        <ArrowRight size={13} aria-hidden="true" />
       </Link>
     </div>
   );

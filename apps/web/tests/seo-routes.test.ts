@@ -60,7 +60,7 @@ describe('robots', () => {
 describe('llms.txt', () => {
   it('returns text/plain with product links', async () => {
     const { GET } = await import('../src/app/llms.txt/route');
-    const res = GET(new Request('https://example.com/llms.txt') as any);
+    const res = await GET(new Request('https://example.com/llms.txt') as any);
     expect(res.headers.get('content-type')).toMatch(/text\/plain/);
     const body = await res.text();
     expect(body).toContain('# Realtor');

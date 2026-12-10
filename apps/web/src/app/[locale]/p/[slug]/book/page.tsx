@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
+import { ArrowLeft } from '@phosphor-icons/react/dist/ssr';
 import { eq } from 'drizzle-orm';
 import { db, listings, agentProfile } from '@reeltor/db';
 import { computeOpenSlots } from '@reeltor/scheduling';
@@ -65,13 +66,14 @@ export default async function BookPage(props: Props) {
   });
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-neutral-100">
+    <div className="min-h-screen bg-canvas text-neutral-100">
       <div className="mx-auto max-w-md px-5 pt-8">
         <Link
           href={`/${locale}/p/${slug}`}
-          className="inline-flex min-h-11 items-center gap-1.5 text-[13px] font-medium text-sand-100 transition hover:text-sand-50"
+          className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
         >
-          <span aria-hidden="true">←</span> {t('backToListing')}
+          <ArrowLeft size={15} aria-hidden="true" />
+          <span>{t('backToListing')}</span>
         </Link>
       </div>
       <BookingForm

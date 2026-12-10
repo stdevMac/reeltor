@@ -195,7 +195,7 @@ export function MoreSheet({
         aria-describedby={descriptionId}
         aria-label={ariaLabel}
         data-testid="more-sheet-dialog"
-        className="fixed inset-x-0 bottom-0 z-50 max-h-[calc(100dvh-env(safe-area-inset-top))] overflow-x-hidden overflow-y-auto rounded-t-[20px] border-t border-white/[0.06] bg-canvas pb-[env(safe-area-inset-bottom)] animate-in slide-in-from-bottom"
+        className="fixed inset-x-0 bottom-0 z-50 max-h-[calc(100dvh-env(safe-area-inset-top))] overflow-x-hidden overflow-y-auto rounded-t-2xl border-t border-white/[0.08] bg-surface pb-[env(safe-area-inset-bottom)]"
       >
         <h2 id={titleId} className="sr-only">
           {ariaLabel ?? 'More'}
@@ -211,24 +211,24 @@ export function MoreSheet({
           <button
             type="button"
             onClick={onClose}
-            className="absolute right-5 top-0 flex min-h-11 min-w-11 items-center justify-center rounded-xl px-3 text-sm text-neutral-300 transition hover:bg-white/[0.05] hover:text-neutral-50"
+            className="absolute right-5 top-0 flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 text-sm text-neutral-300 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-50"
           >
             {labels.close}
           </button>
         </div>
-        <div className="mx-5 mt-4 flex min-w-0 items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3">
+        <div className="mx-5 mt-4 flex min-w-0 items-center gap-3 rounded-xl border border-white/[0.08] bg-surface-elevated p-3">
           <AccountAvatar
             account={account}
-            className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/[0.09] bg-sand-300/[0.12] font-display text-sm font-semibold text-sand-100"
+            className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/[0.10] bg-sand-300/[0.12] font-display text-sm font-semibold text-sand-100"
           />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium text-neutral-100">
               {account.name}
             </span>
-            <span className="block truncate text-xs text-neutral-500">
+            <span className="block truncate text-xs text-neutral-400">
               {account.email}
             </span>
-            <span className="mt-0.5 block truncate text-[11px] font-medium text-sand-200/80">
+            <span className="mt-0.5 block truncate text-xs font-medium text-sand-200/90">
               {account.planLabel}
             </span>
           </span>
@@ -241,7 +241,7 @@ export function MoreSheet({
         {workspaceSwitcher ? (
           <div
             data-testid="more-sheet-workspace"
-            className="mx-5 mt-3 space-y-2 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3"
+            className="mx-5 mt-3 space-y-2 rounded-xl border border-white/[0.08] bg-surface-elevated p-3"
           >
             {workspaceSwitcher}
           </div>
@@ -274,14 +274,14 @@ export function MoreSheet({
               key={item.href}
               href={item.href}
               onClick={onClose}
-              className="flex min-h-11 items-center gap-3 rounded-xl px-4 py-3 text-[14px] text-neutral-200 transition hover:bg-white/[0.04] active:bg-white/[0.06]"
+              className="flex min-h-11 items-center gap-3 rounded-lg px-4 py-3 text-sm text-neutral-200 transition-colors duration-150 ease-out hover:bg-surface-hover active:bg-surface-hover"
             >
               {item.label}
             </Link>
           ))}
         </nav>
-        <div className="border-t border-white/[0.06] px-5 py-4">
-          <p className={`mb-2 ${APP_EYEBROW} text-neutral-500`}>
+        <div className="border-t border-white/[0.08] px-5 py-4">
+          <p className={`mb-2 ${APP_EYEBROW} text-neutral-400`}>
             {labels.language}
           </p>
           <LocaleSwitcher currentLocale={locale as Locale} variant="inline" />

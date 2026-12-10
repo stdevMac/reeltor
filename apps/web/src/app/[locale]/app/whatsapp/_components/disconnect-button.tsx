@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ConfirmButton } from '@/components/confirm-button';
+import { APP_BTN_SECONDARY } from '@/components/app-chrome';
 
 export function DisconnectButton({
   label,
@@ -40,11 +41,11 @@ export function DisconnectButton({
           cancel: cancelLabel,
         }}
         onConfirm={disconnect}
-        className="rounded-full border border-white/10 px-5 py-2.5 text-[14px] font-medium text-neutral-400 transition hover:border-white/20 hover:text-neutral-200 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+        className={`${APP_BTN_SECONDARY} text-neutral-400 hover:text-neutral-200`}
         confirmingClassName="flex flex-wrap items-center gap-2"
       />
       {error && (
-        <p role="alert" className="text-[12px] text-red-400">
+        <p role="alert" className="text-xs text-rose-300">
           {error}
         </p>
       )}

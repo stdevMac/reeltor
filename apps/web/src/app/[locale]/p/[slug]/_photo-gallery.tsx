@@ -67,10 +67,10 @@ export function PhotoGallery({
             type="button"
             onClick={() => setActiveGroup(null)}
             aria-pressed={activeGroup === null}
-            className={`rounded-full border px-3 py-1 text-[11.5px] font-medium uppercase tracking-[0.1em] transition ${
+            className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 ${
               activeGroup === null
-                ? 'border-sand-300/60 bg-sand-200/10 text-sand-200'
-                : 'border-white/10 text-neutral-400 hover:border-white/20'
+                ? 'border-sand-300/50 bg-sand-200/10 text-sand-100'
+                : 'border-white/[0.08] bg-surface text-neutral-300 hover:border-white/[0.16] hover:text-neutral-100'
             }`}
           >
             {allFilterLabel ?? 'All'}
@@ -81,10 +81,10 @@ export function PhotoGallery({
               type="button"
               onClick={() => setActiveGroup(tag)}
               aria-pressed={activeGroup === tag}
-              className={`rounded-full border px-3 py-1 text-[11.5px] font-medium uppercase tracking-[0.1em] transition ${
+              className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-medium tabular-nums transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 ${
                 activeGroup === tag
-                  ? 'border-sand-300/60 bg-sand-200/10 text-sand-200'
-                  : 'border-white/10 text-neutral-400 hover:border-white/20'
+                  ? 'border-sand-300/50 bg-sand-200/10 text-sand-100'
+                  : 'border-white/[0.08] bg-surface text-neutral-300 hover:border-white/[0.16] hover:text-neutral-100'
               }`}
             >
               {roomTagLabels![tag] ?? tag} · {groups.get(tag)!.length}
@@ -106,7 +106,7 @@ export function PhotoGallery({
               n: i + 1,
               total: visiblePhotos.length,
             })}
-            className="group relative block overflow-hidden rounded-[12px] border border-white/[0.06] bg-white/[0.02] transition hover:border-white/[0.12]"
+            className="group relative block overflow-hidden rounded-xl border border-white/[0.08] bg-surface transition-colors duration-150 ease-out hover:border-white/[0.18] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -114,7 +114,7 @@ export function PhotoGallery({
               srcSet={p.srcSet}
               sizes="(min-width: 1180px) 350px, (min-width: 640px) 33vw, 50vw"
               alt={p.caption ?? titleFallback}
-              className="aspect-[4/3] w-full object-cover transition group-hover:scale-[1.02]"
+              className="aspect-[4/3] w-full object-cover"
               loading="lazy"
               onError={() =>
                 setFailedIds((prev) => {

@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { X } from '@phosphor-icons/react';
+import { APP_INPUT } from '@/components/app-chrome';
 
 const PRESET_AMENITIES = [
   'pool', 'gym', 'balcony', 'elevator', 'laundry', 'security',
@@ -63,10 +65,10 @@ export function AmenitiesInput({
             key={amenity}
             type="button"
             onClick={() => toggle(amenity)}
-            className={`rounded-full border px-3 py-1 text-[12.5px] transition ${
+            className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ${
               selected.has(amenity)
                 ? 'border-sand-300/60 bg-sand-200/10 text-sand-200'
-                : 'border-white/10 text-neutral-400 hover:border-white/20 hover:text-neutral-200'
+                : 'border-white/[0.08] bg-surface-elevated text-neutral-400 hover:border-white/[0.16] hover:text-neutral-200'
             }`}
           >
             {presetLabels[amenity]}
@@ -79,15 +81,16 @@ export function AmenitiesInput({
           {customAmenities.map((amenity) => (
             <span
               key={amenity}
-              className="inline-flex items-center gap-1.5 rounded-full border border-sand-300/60 bg-sand-200/10 px-3 py-1 text-[12.5px] text-sand-200"
+              className="inline-flex items-center gap-1.5 rounded-md border border-sand-300/60 bg-sand-200/10 px-2.5 py-1 text-xs font-medium text-sand-200"
             >
               {amenity}
               <button
                 type="button"
+                aria-label={amenity}
                 onClick={() => removeCustom(amenity)}
-                className="text-[10px] text-neutral-400 hover:text-neutral-200"
+                className="inline-flex items-center text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
               >
-                ✕
+                <X size={12} weight="bold" aria-hidden="true" />
               </button>
             </span>
           ))}
@@ -106,7 +109,7 @@ export function AmenitiesInput({
             }
           }}
           placeholder={addCustomLabel}
-          className="w-full max-w-[240px] rounded-md border border-white/10 bg-white/[0.02] px-3 py-1.5 text-[13px] text-neutral-100 placeholder:text-neutral-500 outline-none transition focus:border-sand-300/60"
+          className={`${APP_INPUT} max-w-60`}
         />
       </div>
     </div>

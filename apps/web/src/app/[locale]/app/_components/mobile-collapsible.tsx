@@ -2,6 +2,7 @@
 
 import { useId, useState, type ReactNode } from 'react';
 import { CaretDown } from '@phosphor-icons/react';
+import { APP_BTN_SECONDARY } from '@/components/app-chrome';
 
 /**
  * Hides dense toolbars (filter chips, secondary controls) behind a toggle on
@@ -30,14 +31,14 @@ export function MobileCollapsible({
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-controls={regionId}
-        className="mt-5 inline-flex min-h-10 items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.02] px-4 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-200 outline-none transition hover:border-white/20 focus-visible:border-sand-300/60 sm:hidden"
+        className={`mt-5 ${APP_BTN_SECONDARY} min-h-11 !text-xs sm:hidden`}
       >
         {label}
         <CaretDown
           size={12}
           weight="bold"
           aria-hidden="true"
-          className={'transition-transform ' + (open ? 'rotate-180' : '')}
+          className={'transition-transform duration-150 ease-out ' + (open ? 'rotate-180' : '')}
         />
       </button>
       <div id={regionId} className={(open ? '' : 'hidden sm:block ') + (className ?? '')}>

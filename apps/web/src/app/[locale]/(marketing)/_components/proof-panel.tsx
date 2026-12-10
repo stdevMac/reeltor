@@ -3,6 +3,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
+import { ArrowRight } from '@phosphor-icons/react';
+import {
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+  APP_INPUT,
+  APP_PANEL,
+} from '@/components/app-chrome';
 
 type ErrorKey =
   | 'invalid_url'
@@ -158,29 +166,29 @@ export function ProofPanel({ locale }: { locale: string }) {
   const exhausted = turnsLeft === 0 && session?.status === 'ready';
 
   return (
-    <div className="rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-7 md:p-10">
-      <h1 className="font-display text-[26px] font-semibold tracking-tight text-neutral-50 md:text-[30px]">
+    <div className={`${APP_CARD} md:p-8`}>
+      <h1 className="font-display text-2xl font-semibold tracking-tight text-neutral-50 md:text-3xl">
         {t('title')}
       </h1>
-      <p className="mt-2 max-w-[60ch] text-[14px] text-neutral-400">{t('subtitle')}</p>
+      <p className="mt-2 max-w-[60ch] text-sm text-neutral-400">{t('subtitle')}</p>
 
       {!session ? (
         <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-          <label className="flex-1 text-[13px] text-neutral-300">
+          <label className="flex-1 text-sm text-neutral-300">
             {t('urlLabel')}
             <input
               type="url"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder={t('urlPlaceholder')}
-              className="mt-1 w-full rounded-lg border border-white/10 bg-canvas px-3 py-2 text-neutral-100"
+              className={`${APP_INPUT} mt-1`}
             />
           </label>
           <button
             type="button"
             disabled={busy || !url.trim()}
             onClick={() => void start()}
-            className="mt-auto inline-flex items-center justify-center rounded-full bg-sand-200 px-5 py-2.5 text-[13.5px] font-medium text-neutral-950 disabled:opacity-50"
+            className={`${APP_BTN_PRIMARY} mt-auto`}
           >
             {t('startCta')}
           </button>
@@ -188,35 +196,35 @@ export function ProofPanel({ locale }: { locale: string }) {
       ) : null}
 
       {session?.status === 'pending' ? (
-        <p className="mt-6 text-[14px] text-sand-200">{t('importing')}</p>
+        <p className="mt-6 text-sm text-sand-200">{t('importing')}</p>
       ) : null}
       {session?.status === 'unsupported' ? (
-        <p className="mt-6 text-[14px] text-rose-200">{t('errors.unsupported')}</p>
+        <p className="mt-6 text-sm text-rose-200">{t('errors.unsupported')}</p>
       ) : null}
       {session?.status === 'failed' ? (
-        <p className="mt-6 text-[14px] text-rose-200">{t('errors.failed')}</p>
+        <p className="mt-6 text-sm text-rose-200">{t('errors.failed')}</p>
       ) : null}
 
       {session?.status === 'ready' ? (
         <div className="mt-6">
           {session.title ? (
-            <p className="text-[14px] font-medium text-neutral-100">{session.title}</p>
+            <p className="text-sm font-medium text-neutral-100">{session.title}</p>
           ) : null}
-          <p className="mt-1 text-[13px] text-neutral-400">{t('ready')}</p>
+          <p className="mt-1 text-sm text-neutral-400">{t('ready')}</p>
           {turnsLeft != null ? (
-            <p className="mt-1 text-[12px] text-neutral-400">
+            <p className="mt-1 text-xs tabular-nums text-neutral-400">
               {t('turnsLeft', { left: turnsLeft })}
             </p>
           ) : null}
 
-          <div className="mt-4 max-h-64 space-y-2 overflow-y-auto rounded-xl border border-white/[0.06] bg-canvas p-4">
+          <div className={`${APP_PANEL} mt-4 max-h-64 space-y-2 overflow-y-auto`}>
             {log.map((m, i) => (
               <p
                 key={i}
                 className={
                   m.role === 'user'
-                    ? 'text-[13.5px] text-neutral-200'
-                    : 'text-[13.5px] text-sand-100'
+                    ? 'text-sm text-neutral-200'
+                    : 'text-sm text-sand-100'
                 }
               >
                 {m.text}
@@ -230,27 +238,28 @@ export function ProofPanel({ locale }: { locale: string }) {
                 type="text"
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                className="flex-1 rounded-lg border border-white/10 bg-canvas px-3 py-2 text-[13.5px] text-neutral-100"
+                className={`${APP_INPUT} flex-1`}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') void send();
                 }}
               />
               <button
                 type="button"
+                aria-label="Send"
                 disabled={busy || !message.trim()}
                 onClick={() => void send()}
-                className="rounded-full border border-white/15 px-4 py-2 text-[13px] text-neutral-100 disabled:opacity-50"
+                className={APP_BTN_SECONDARY}
               >
-                →
+                <ArrowRight size={16} weight="bold" aria-hidden="true" />
               </button>
             </div>
           ) : (
-            <div className="mt-6 rounded-2xl border border-sand-300/30 bg-sand-300/[0.08] p-5">
+            <div className="mt-6 rounded-xl border border-sand-300/30 bg-sand-300/[0.08] p-5">
               <p className="font-medium text-sand-50">{t('conversionTitle')}</p>
-              <p className="mt-1 text-[13.5px] text-sand-100/80">{t('conversionBody')}</p>
+              <p className="mt-1 text-sm text-sand-100/80">{t('conversionBody')}</p>
               <Link
                 href={`/${locale}/sign-up`}
-                className="mt-4 inline-flex rounded-full bg-sand-200 px-5 py-2.5 text-[13.5px] font-medium text-neutral-950"
+                className={`${APP_BTN_PRIMARY} mt-4`}
               >
                 {t('conversionCta')}
               </Link>
@@ -259,7 +268,7 @@ export function ProofPanel({ locale }: { locale: string }) {
         </div>
       ) : null}
 
-      {error ? <p className="mt-4 text-[13px] text-rose-200">{error}</p> : null}
+      {error ? <p className="mt-4 text-sm text-rose-200">{error}</p> : null}
     </div>
   );
 }

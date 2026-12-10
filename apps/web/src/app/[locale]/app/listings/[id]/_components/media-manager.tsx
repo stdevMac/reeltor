@@ -9,6 +9,7 @@ import {
   useTransition,
 } from "react";
 import type { DragEndEvent } from "@dnd-kit/core";
+import { CircleNotch } from "@phosphor-icons/react";
 import { applyReorder, persistPhotoOrder } from "./photo-reorder";
 import { filterByCategory } from "./media-categories";
 import type { Photo } from "./media-types";
@@ -21,7 +22,7 @@ import {
   PortalLinkPaste,
   type PortalLinkPasteLabels,
 } from "@/components/listings/portal-link-paste";
-import { APP_EYEBROW } from "@/components/app-chrome";
+import { APP_CARD, APP_EYEBROW } from "@/components/app-chrome";
 
 const MAX_FILE_MB = 20;
 const MAX_FILES_PER_BATCH = 20;
@@ -505,20 +506,26 @@ export function MediaManager({
         <h2 className={`${APP_EYEBROW} text-sand-200`}>
           {labels.title}
           {photos.length > 0 && (
-            <span className="ml-2 text-neutral-500">{photos.length}</span>
+            <span className="ml-2 tabular-nums text-neutral-400">{photos.length}</span>
           )}
         </h2>
-        <div className="flex items-baseline gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {!readOnly && photos.length > 0 && (
             <button
               type="button"
               disabled={classifying}
               onClick={() => void classifyAll()}
-              className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-200 transition hover:text-sand-100 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100 disabled:opacity-50"
             >
-              <span className={classifying ? "animate-pulse" : ""}>
-                {classifying ? labels.classifying : labels.classify}
-              </span>
+              {classifying && (
+                <CircleNotch
+                  size={12}
+                  weight="bold"
+                  aria-hidden="true"
+                  className="animate-spin motion-reduce:animate-none"
+                />
+              )}
+              <span>{classifying ? labels.classifying : labels.classify}</span>
             </button>
           )}
           {!readOnly && (
@@ -526,25 +533,39 @@ export function MediaManager({
               type="button"
               disabled={flyerBusy}
               onClick={() => void downloadFlyer()}
-              className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-200 transition hover:text-sand-100 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100 disabled:opacity-50"
             >
-              <span className={flyerBusy ? "animate-pulse" : ""}>
-                {flyerBusy ? labels.downloadFlyerBusy : labels.downloadFlyer}
-              </span>
+              {flyerBusy && (
+                <CircleNotch
+                  size={12}
+                  weight="bold"
+                  aria-hidden="true"
+                  className="animate-spin motion-reduce:animate-none"
+                />
+              )}
+              <span>{flyerBusy ? labels.downloadFlyerBusy : labels.downloadFlyer}</span>
             </button>
           )}
           {!readOnly && locale && listingHref && (
             <button
               type="button"
               onClick={() => setPortalPasteOpen((v) => !v)}
-              className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-200 transition hover:text-sand-100"
+              className="text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100"
             >
               {labels.importFromUrl}
             </button>
           )}
           {!readOnly && (
-            <label className="cursor-pointer font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-200 transition hover:text-sand-100">
-              {uploading ? labels.uploading : labels.upload}
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100">
+              {uploading && (
+                <CircleNotch
+                  size={12}
+                  weight="bold"
+                  aria-hidden="true"
+                  className="animate-spin motion-reduce:animate-none"
+                />
+              )}
+              <span>{uploading ? labels.uploading : labels.upload}</span>
               <input
                 ref={uploadInputRef}
                 type="file"
@@ -569,14 +590,14 @@ export function MediaManager({
             labels={labels.portalPaste}
             destinationHref={`${listingHref}?photoImportId={id}`}
           />
-          <p className="mt-2 text-[12px] text-neutral-500">
+          <p className="mt-2 text-xs text-neutral-400">
             {labels.importFromUrlHint}
           </p>
         </div>
       )}
 
       {err && (
-        <p className="mt-3 font-mono text-[11px] text-rose-300">
+        <p className="mt-3 text-xs text-rose-300">
           {err}
           {errBilling && billingHref && (
             <a
@@ -590,30 +611,30 @@ export function MediaManager({
       )}
 
       {loading ? (
-        <div className="mt-6 h-72 animate-pulse rounded-[20px] bg-white/[0.025]" />
+        <div className="mt-6 h-72 animate-pulse rounded-2xl bg-surface-elevated motion-reduce:animate-none" />
       ) : loadFailed && photos.length === 0 ? (
-        <div className="mt-6 rounded-[20px] border border-dashed border-rose-300/20 px-5 py-10 text-center">
-          <p className="font-mono text-[12px] text-rose-300">
+        <div className="mt-6 rounded-2xl border border-dashed border-rose-300/20 px-5 py-10 text-center">
+          <p className="text-sm text-rose-300">
             {labels.loadError}
           </p>
           <button
             type="button"
             onClick={() => void fetchPhotos(true)}
-            className="mt-3 font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-200 underline decoration-white/20 underline-offset-4 transition hover:text-sand-100"
+            className="mt-3 text-xs font-medium text-sand-200 underline decoration-white/20 underline-offset-4 transition-colors duration-150 ease-out hover:text-sand-100"
           >
             {labels.retry}
           </button>
         </div>
       ) : photos.length === 0 ? (
         readOnly ? (
-          <div className="mt-6 rounded-[20px] border border-dashed border-white/10 px-5 py-10 text-center font-mono text-[12px] text-neutral-400">
+          <div className={`${APP_CARD} mt-6 border-dashed px-5 py-10 text-center text-sm text-neutral-400`}>
             {labels.empty}
           </div>
         ) : (
           <button
             type="button"
             onClick={() => uploadInputRef.current?.click()}
-            className="mt-6 block w-full rounded-[20px] border border-dashed border-white/10 px-5 py-10 text-center font-mono text-[12px] text-neutral-400 transition hover:border-sand-300/40 hover:text-sand-200"
+            className="mt-6 block w-full rounded-2xl border border-dashed border-white/[0.12] bg-surface px-5 py-10 text-center text-sm text-neutral-400 transition-colors duration-150 ease-out hover:border-sand-300/40 hover:text-sand-200"
           >
             {labels.empty}
           </button>

@@ -101,28 +101,22 @@ export function SidebarNavItems({ items }: { items: SidebarItem[] }) {
               data-testid={`sidebar-item-${item.id}`}
               data-active={active ? 'true' : 'false'}
               className={
-                // Expanded: label row with left padding for the active rail.
-                // Collapsed (lg+): center the icon in a square hit-target so the
-                // rail doesn't look left-padded for labels that are hidden.
-                'group relative flex min-h-8 items-center gap-3 rounded-xl px-3 py-1.5 text-[13.5px] font-medium tracking-[-0.005em] transition active:scale-[0.985] lg:gap-3 lg:group-data-[collapsed=true]/sidebar:justify-center lg:group-data-[collapsed=true]/sidebar:gap-0 lg:group-data-[collapsed=true]/sidebar:px-0 lg:group-data-[collapsed=true]/sidebar:py-2.5 ' +
+                'group relative flex h-9 items-center gap-3 rounded-lg border px-3 text-sm font-medium transition-colors duration-150 ease-out lg:group-data-[collapsed=true]/sidebar:justify-center lg:group-data-[collapsed=true]/sidebar:gap-0 lg:group-data-[collapsed=true]/sidebar:px-0 ' +
                 (active
-                  ? 'bg-sand-300/[0.10] text-sand-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] lg:group-data-[collapsed=true]/sidebar:bg-sand-300/[0.14]'
-                  : 'text-neutral-400 hover:bg-white/[0.04] hover:text-neutral-100')
+                  ? 'border-white/[0.08] bg-surface-elevated text-neutral-50'
+                  : 'border-transparent text-neutral-400 hover:bg-surface-hover hover:text-neutral-100')
               }
             >
-              {active && (
-                <span
-                  data-active-indicator
-                  aria-hidden="true"
-                  className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-sand-200 lg:group-data-[collapsed=true]/sidebar:hidden"
-                />
-              )}
-              <span className="relative flex h-[22px] w-[22px] shrink-0 items-center justify-center">
+              <span className="relative flex h-5 w-5 shrink-0 items-center justify-center">
                 <Icon
                   aria-hidden="true"
                   weight={active ? 'fill' : 'regular'}
-                  size={19}
-                  className={active ? 'text-sand-200' : 'text-neutral-400 transition group-hover:text-neutral-200'}
+                  size={18}
+                  className={
+                    active
+                      ? 'text-sand-200'
+                      : 'text-neutral-400 transition-colors duration-150 ease-out group-hover:text-neutral-200'
+                  }
                 />
                 {item.badge && (
                   // When labels are hidden (viewport <lg OR manually collapsed),
@@ -133,7 +127,7 @@ export function SidebarNavItems({ items }: { items: SidebarItem[] }) {
                   />
                 )}
               </span>
-              <span className="hidden flex-1 lg:inline lg:group-data-[collapsed=true]/sidebar:hidden">
+              <span className="hidden flex-1 truncate lg:inline lg:group-data-[collapsed=true]/sidebar:hidden">
                 {item.label}
               </span>
               {item.badgeAria && (
@@ -144,7 +138,7 @@ export function SidebarNavItems({ items }: { items: SidebarItem[] }) {
               {item.badge && (
                 <span
                   aria-hidden={item.badgeAria ? 'true' : undefined}
-                  className="hidden rounded-full bg-sand-200 px-1.5 py-px text-[10.5px] font-semibold tabular-nums text-neutral-950 lg:inline lg:group-data-[collapsed=true]/sidebar:hidden"
+                  className="hidden rounded-md bg-sand-200 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums leading-none text-neutral-950 lg:inline lg:group-data-[collapsed=true]/sidebar:hidden"
                 >
                   {item.badge}
                 </span>
@@ -154,7 +148,7 @@ export function SidebarNavItems({ items }: { items: SidebarItem[] }) {
                   tooltip so it's still reachable. */}
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-md border border-white/[0.08] bg-canvas px-2.5 py-1 text-[12px] font-medium text-neutral-100 opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 max-lg:block lg:hidden lg:group-data-[collapsed=true]/sidebar:!block"
+                className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-md border border-white/[0.08] bg-surface-elevated px-2.5 py-1 text-xs font-medium text-neutral-100 opacity-0 shadow-lg transition-opacity duration-150 ease-out group-hover:opacity-100 max-lg:block lg:hidden lg:group-data-[collapsed=true]/sidebar:!block"
               >
                 {item.label}
               </span>

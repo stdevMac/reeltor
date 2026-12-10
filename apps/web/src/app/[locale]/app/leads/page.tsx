@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
-import { House, Phone } from '@phosphor-icons/react/dist/ssr';
+import { Circle, Flame, House, Phone } from '@phosphor-icons/react/dist/ssr';
 import { LEAD_STAGES, type LeadStage } from '@reeltor/db';
 import { getMarketProfile } from '@reeltor/listings';
 import { ensureUserCached as ensureUser } from '@/lib/ensure-user';
@@ -32,7 +32,12 @@ import { localizePrefValue } from '@/lib/lead-pref-labels';
 import { FilterChipBar } from './_components/filter-chip-bar';
 import { MobileCollapsible } from '../_components/mobile-collapsible';
 import { StatusBadge } from '@/app/[locale]/_components/status-badge';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BTN_SECONDARY,
+  APP_CARD,
+  APP_EYEBROW,
+  APP_INPUT,
+} from '@/components/app-chrome';
 import { getInstanceConfig } from '@/lib/instance-config';
 
 export async function generateMetadata({
@@ -51,7 +56,11 @@ export async function generateMetadata({
 // warm=progress(amber), cold=neutral. Explicit glyphs keep the pills
 // legible for color-blind users.
 const TEMPERATURE_TONE = { hot: 'danger', warm: 'progress', cold: 'neutral' } as const;
-const TEMPERATURE_ICON = { hot: '▲', warm: '●', cold: '○' } as const;
+const TEMPERATURE_ICON = {
+  hot: <Flame size={11} weight="fill" aria-hidden="true" />,
+  warm: <Circle size={8} weight="fill" aria-hidden="true" />,
+  cold: <Circle size={8} weight="regular" aria-hidden="true" />,
+} as const;
 
 export default async function LeadsPage({
   params,
@@ -187,7 +196,7 @@ export default async function LeadsPage({
     <section>
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-[34px] font-semibold leading-[1.05] tracking-tighter text-neutral-50">
+          <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50">
             {t('title')}
           </h1>
           {totalLeads > 0 && (
@@ -212,10 +221,10 @@ export default async function LeadsPage({
               defaultValue={q ?? ''}
               aria-label={t('searchLabel')}
               placeholder={t('searchPlaceholder')}
-              className="w-full rounded-full border border-white/10 bg-white/[0.02] px-4 py-2 text-[13.5px] text-neutral-100 outline-none transition focus:border-sand-300/60 focus:bg-white/[0.04]"
+              className={APP_INPUT}
             />
           </form>
-          <p className={`mt-2 flex flex-wrap items-center gap-1.5 ${APP_EYEBROW} text-neutral-500`}>
+          <p className={`mt-2 flex flex-wrap items-center gap-1.5 ${APP_EYEBROW} text-neutral-400`}>
             <span>{t('searchExamplesTitle')}</span>
             {(
               [
@@ -227,7 +236,7 @@ export default async function LeadsPage({
               <Link
                 key={example}
                 href={`/${locale}/app/leads?q=${encodeURIComponent(example)}`}
-                className="inline-flex min-h-8 items-center rounded-full border border-white/[0.08] px-2.5 text-neutral-400 transition hover:border-sand-300/40 hover:text-sand-100"
+                className="inline-flex min-h-8 items-center rounded-md border border-white/[0.08] bg-surface-elevated px-2.5 text-neutral-300 transition-colors duration-150 ease-out hover:border-sand-300/40 hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
               >
                 {example}
               </Link>
@@ -278,16 +287,16 @@ export default async function LeadsPage({
 
       {rows.length === 0 && isFiltered && totalLeads > 0 ? (
         <div className="mx-auto mt-16 max-w-md" data-testid="no-match-empty">
-          <div className="rounded-[24px] border border-white/[0.06] bg-white/[0.02] p-8 text-center">
-            <h2 className="font-display text-[22px] font-semibold leading-[1.15] tracking-tight text-neutral-50">
+          <div className={`${APP_CARD} p-8 text-center`}>
+            <h2 className="font-display text-xl font-semibold leading-snug tracking-tight text-neutral-50">
               {t('noMatch.title')}
             </h2>
-            <p className="mt-4 text-[14.5px] leading-relaxed text-neutral-400">
+            <p className="mt-4 text-sm leading-relaxed text-neutral-400">
               {t('searchEmpty')}
             </p>
             <Link
               href={`/${locale}/app/leads`}
-              className="mt-6 inline-flex min-h-11 items-center rounded-full border border-white/10 bg-white/[0.02] px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-sand-200 transition hover:border-sand-300/40 hover:text-sand-100"
+              className={`mt-6 ${APP_BTN_SECONDARY} text-sand-200 hover:text-sand-100`}
             >
               {t('noMatch.clear')}
             </Link>
@@ -295,17 +304,17 @@ export default async function LeadsPage({
         </div>
       ) : rows.length === 0 ? (
         <div className="mx-auto mt-16 max-w-md" data-testid="onboarding-empty">
-          <div className="rounded-[24px] border border-white/[0.06] bg-white/[0.02] p-8 text-center">
-            <h2 className="font-display text-[22px] font-semibold leading-[1.15] tracking-tight text-neutral-50">
+          <div className={`${APP_CARD} p-8 text-center`}>
+            <h2 className="font-display text-xl font-semibold leading-snug tracking-tight text-neutral-50">
               {t('emptyTitle')}
             </h2>
             <ol className="mt-8 space-y-5 text-left">
               {(['emptyStep1', 'emptyStep2', 'emptyStep3'] as const).map((key, i) => (
                 <li key={key} className="flex gap-3">
-                  <span className="flex-none pt-0.5 font-mono text-[11px] uppercase tracking-[0.18em] text-sand-200">
+                  <span className="flex-none pt-0.5 font-mono text-xs tabular-nums text-sand-200">
                     {String(i + 1).padStart(2, '0')}
                   </span>
-                  <span className="text-[14.5px] leading-relaxed text-neutral-400">
+                  <span className="text-sm leading-relaxed text-neutral-400">
                     {t(key)}
                   </span>
                 </li>
@@ -325,26 +334,26 @@ export default async function LeadsPage({
               {!profile?.slug && (
                 <Link
                   href={`/${locale}/app/settings`}
-                  className="inline-flex min-h-11 items-center rounded-full border border-sand-300/40 bg-sand-300/[0.08] px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-sand-100 transition hover:bg-sand-300/[0.15]"
+                  className={`${APP_BTN_SECONDARY} border-sand-300/40 bg-sand-300/[0.08] text-sand-100 hover:bg-sand-300/[0.15]`}
                 >
                   {t('emptyCtaProfile')}
                 </Link>
               )}
               <Link
                 href={`/${locale}/app/whatsapp`}
-                className="inline-flex min-h-11 items-center rounded-full border border-white/10 bg-white/[0.02] px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-sand-200 transition hover:border-sand-300/40 hover:text-sand-100"
+                className={`${APP_BTN_SECONDARY} text-sand-200 hover:text-sand-100`}
               >
                 {t('emptyCtaWhatsapp')}
               </Link>
               <Link
                 href={`/${locale}/app/listings/new`}
-                className="inline-flex min-h-11 items-center rounded-full border border-white/10 bg-white/[0.02] px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-sand-200 transition hover:border-sand-300/40 hover:text-sand-100"
+                className={`${APP_BTN_SECONDARY} text-sand-200 hover:text-sand-100`}
               >
                 {t('emptyCtaListing')}
               </Link>
               <Link
                 href={`/${locale}/app/leads/import`}
-                className="inline-flex min-h-11 items-center rounded-full border border-white/10 bg-white/[0.02] px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-sand-200 transition hover:border-sand-300/40 hover:text-sand-100"
+                className={`${APP_BTN_SECONDARY} text-sand-200 hover:text-sand-100`}
               >
                 {t('import.entry')}
               </Link>
@@ -353,7 +362,7 @@ export default async function LeadsPage({
         </div>
       ) : (
         <ul
-          className="mt-10 divide-y divide-white/[0.05] border-y border-white/[0.05]"
+          className="mt-10 divide-y divide-white/[0.06] border-y border-white/[0.06]"
           data-testid="leads-list"
         >
           {rows.map((lead) => {
@@ -391,7 +400,7 @@ export default async function LeadsPage({
               >
                 <span
                     aria-hidden="true"
-                    className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.02] font-display text-[14px] font-medium text-neutral-100"
+                    className="flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.08] bg-surface-elevated font-display text-sm font-medium text-neutral-100"
                   >
                     {nameInitial || <Phone size={16} aria-hidden="true" className="text-neutral-400" />}
                   </span>
@@ -399,16 +408,16 @@ export default async function LeadsPage({
                     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <Link
                         href={detailHref}
-                        className="font-display text-[15.5px] font-medium tracking-tight text-neutral-50 outline-none before:absolute before:inset-0 before:rounded-2xl before:content-[''] focus-visible:before:ring-2 focus-visible:before:ring-sand-300/40"
+                        className="font-display text-base font-medium tracking-tight text-neutral-50 outline-none before:absolute before:inset-0 before:rounded-2xl before:content-[''] focus-visible:before:ring-2 focus-visible:before:ring-sand-300/40"
                       >
                         {buyerLabel}
                       </Link>
-                      <span className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-400">
+                      <span className="font-mono text-xs tabular-nums text-neutral-400">
                         {ago ?? t('row.noActivity')}
                       </span>
                     </div>
                     {bits.length > 0 && (
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-neutral-300">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums text-neutral-300">
                         {bits.map((b, i) => (
                           <span key={i}>{b}</span>
                         ))}
@@ -419,7 +428,7 @@ export default async function LeadsPage({
                       const lastMsg = enr?.lastMessagePreview?.trim();
                       if (!lastMsg) {
                         return prefs.notes ? (
-                          <div className="mt-2 line-clamp-2 max-w-[60ch] text-[12.5px] italic text-neutral-400">
+                          <div className="mt-2 line-clamp-2 max-w-[60ch] text-xs italic text-neutral-400">
                             {'\u201C'}{prefs.notes}{'\u201D'}
                           </div>
                         ) : null;
@@ -438,8 +447,8 @@ export default async function LeadsPage({
                             ? t('row.youPrefix')
                             : null;
                       return (
-                        <div className="mt-2 line-clamp-2 max-w-[60ch] text-[12.5px] text-neutral-300">
-                          {prefix !== null && <span className="text-neutral-500">{prefix}</span>}{' '}
+                        <div className="mt-2 line-clamp-2 max-w-[60ch] text-xs text-neutral-300">
+                          {prefix !== null && <span className="text-neutral-400">{prefix}</span>}{' '}
                           {lastMsg}
                         </div>
                       );
@@ -448,8 +457,8 @@ export default async function LeadsPage({
                       const enr = enrichments.get(lead.id);
                       if (!enr?.sourceListingLabel) return null;
                       return (
-                        <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-sand-300/20 bg-sand-300/[0.04] px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-sand-200/80">
-                          <House size={10} weight="fill" aria-hidden="true" className="text-sand-200/70" />
+                        <div className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-sand-300/20 bg-sand-300/[0.04] px-2 py-0.5 text-xs font-medium text-sand-200/90">
+                          <House size={11} weight="fill" aria-hidden="true" className="text-sand-200/80" />
                           <span className="line-clamp-1 max-w-[28ch]">
                             {enr.sourceListingLabel}
                           </span>
@@ -457,7 +466,7 @@ export default async function LeadsPage({
                       );
                     })()}
                     {prefs.agentNotes && (
-                      <div className="mt-2 max-w-[60ch] rounded-md border-l-2 border-sand-300/40 bg-sand-300/[0.04] px-2.5 py-1 text-[12.5px] text-sand-100">
+                      <div className="mt-2 max-w-[60ch] rounded-lg border border-sand-300/25 bg-sand-300/[0.04] px-2.5 py-1.5 text-xs text-sand-100">
                         {prefs.agentNotes}
                       </div>
                     )}
@@ -467,7 +476,7 @@ export default async function LeadsPage({
                     <Link
                       href={inboxHref}
                       data-testid="lead-reply-cta"
-                      className="relative inline-flex min-h-8 items-center rounded-full border border-sand-300/40 bg-sand-300/[0.06] px-3 font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-100 transition hover:bg-sand-300/[0.12] before:absolute before:-inset-x-1 before:-inset-y-1.5 before:content-['']"
+                      className="relative inline-flex min-h-8 items-center rounded-lg border border-sand-300/40 bg-sand-300/[0.08] px-3 text-xs font-medium text-sand-100 transition-colors duration-150 ease-out hover:bg-sand-300/[0.14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 before:absolute before:-inset-x-1 before:-inset-y-1.5 before:content-['']"
                     >
                       {t('row.reply')}
                     </Link>
@@ -489,7 +498,7 @@ export default async function LeadsPage({
           {backHref && (
             <Link
               href={backHref}
-              className="inline-flex min-h-11 items-center rounded-full border border-white/10 bg-white/[0.02] px-5 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-sand-200 transition hover:border-sand-300/40 hover:text-sand-100"
+              className={`${APP_BTN_SECONDARY} text-sand-200 hover:text-sand-100`}
             >
               {t('pagination.back')}
             </Link>
@@ -497,7 +506,7 @@ export default async function LeadsPage({
           {nextHref && (
             <Link
               href={nextHref}
-              className="inline-flex min-h-11 items-center rounded-full border border-white/10 bg-white/[0.02] px-5 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-sand-200 transition hover:border-sand-300/40 hover:text-sand-100"
+              className={`${APP_BTN_SECONDARY} text-sand-200 hover:text-sand-100`}
             >
               {t('pagination.loadMore')}
             </Link>

@@ -3,6 +3,12 @@
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { useTranslations } from 'next-intl';
 import { ConfirmButton } from '@/components/confirm-button';
+import {
+  APP_BADGE,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+  APP_INPUT,
+} from '@/components/app-chrome';
 import { useInstanceConfig } from '@/components/instance-provider';
 import {
   archiveMarketingPostAction,
@@ -162,11 +168,10 @@ export function PostActions({
     });
   }
 
-  const secondaryButton =
-    'rounded-lg border border-white/10 px-4 py-2 text-sm font-medium text-neutral-300 transition hover:border-white/25 hover:text-neutral-100 disabled:cursor-not-allowed disabled:opacity-40';
+  const secondaryButton = APP_BTN_SECONDARY;
 
   return (
-    <section className="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-4">
+    <section className={`${APP_CARD} space-y-3 p-4`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-neutral-100">
           {t('postActions.heading')}
@@ -180,7 +185,7 @@ export function PostActions({
 
       {status === 'scheduled' && scheduledAt ? (
         <div className="flex flex-wrap items-center gap-3">
-          <span className="rounded-full border border-sand-200/30 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-sand-100">
+          <span className={`${APP_BADGE} border-sand-200/30 bg-sand-200/[0.08] tabular-nums text-sand-100`}>
             {t('status.scheduled')} · {formatDateTime(scheduledAt)}
           </span>
           <button
@@ -201,7 +206,7 @@ export function PostActions({
           </button>
         </div>
       ) : status === 'published' ? (
-        <span className="inline-flex rounded-full border border-white/15 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-neutral-300">
+        <span className={`${APP_BADGE} text-neutral-300`}>
           {t('status.published')}
         </span>
       ) : (
@@ -215,7 +220,7 @@ export function PostActions({
                 min={datetimeLocalMin(new Date())}
                 disabled={busy}
                 onChange={(event) => setScheduleValue(event.target.value)}
-                className="rounded-md border border-white/10 bg-neutral-950 px-3 py-2 text-neutral-100"
+                className={`${APP_INPUT} w-auto`}
               />
             </label>
             <button

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import { CaretDown } from '@phosphor-icons/react';
 
 /**
  * Collapses the rarely-used inbox filter chips (taken-over / paused /
@@ -25,21 +26,15 @@ export function FilterOverflow({
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        className="inline-flex min-h-8 items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.015] px-3 py-1 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-400 outline-none transition hover:border-white/20 hover:text-neutral-200 focus-visible:border-sand-300/60"
+        className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-surface-elevated px-3 py-1 text-xs font-medium text-neutral-300 outline-none transition-colors duration-150 ease-out hover:border-white/[0.16] hover:text-neutral-100 focus-visible:ring-2 focus-visible:ring-sand-300/40"
       >
         {label}
-        <svg
-          viewBox="0 0 24 24"
+        <CaretDown
+          size={12}
+          weight="bold"
           aria-hidden="true"
-          className={'h-3 w-3 transition-transform ' + (open ? 'rotate-180' : '')}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M6 9l6 6 6-6" />
-        </svg>
+          className={'transition-transform duration-150 ease-out ' + (open ? 'rotate-180' : '')}
+        />
       </button>
       {open && children}
     </>

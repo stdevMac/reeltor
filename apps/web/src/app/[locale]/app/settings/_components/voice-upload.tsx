@@ -2,7 +2,11 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BTN_SECONDARY,
+  APP_EYEBROW,
+  APP_PANEL,
+} from '@/components/app-chrome';
 
 // Track 6 — voice sample upload (Settings).
 //
@@ -63,7 +67,7 @@ export function VoiceUpload({
           {labels.label}
         </div>
         <p
-          className="mt-3 rounded-md border border-white/[0.06] bg-white/[0.015] px-3 py-3 font-mono text-[11.5px] text-neutral-400"
+          className={`mt-3 ${APP_PANEL} text-xs text-neutral-400`}
           role="status"
         >
           {labels.disabled}
@@ -156,7 +160,9 @@ export function VoiceUpload({
         {labels.label}
       </div>
       <div className="mt-3 flex flex-col gap-3">
-        <label className="inline-flex cursor-pointer items-center gap-2 self-start rounded-full border border-sand-300/40 bg-sand-300/[0.06] px-3 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-100 transition hover:bg-sand-300/[0.12]">
+        <label
+          className={`${APP_BTN_SECONDARY} min-h-9 cursor-pointer self-start px-3 py-1.5 text-xs focus-within:ring-2 focus-within:ring-sand-300/40 focus-within:ring-offset-2 focus-within:ring-offset-canvas`}
+        >
           <span>{buttonLabel}</span>
           <input
             type="file"
@@ -170,11 +176,11 @@ export function VoiceUpload({
           />
         </label>
 
-        <div className="rounded-md border border-white/[0.06] bg-white/[0.015] px-3 py-3">
+        <div className={APP_PANEL}>
           <div className={`${APP_EYEBROW} text-neutral-400`}>
             {labels.summaryLabel}
           </div>
-          <div className="mt-1.5 whitespace-pre-wrap text-[13.5px] leading-relaxed text-neutral-200">
+          <div className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-neutral-200">
             {summary ?? (
               <span className="text-neutral-400">{labels.summaryEmpty}</span>
             )}
@@ -182,17 +188,17 @@ export function VoiceUpload({
         </div>
 
         {phase === 'processing' && (
-          <p className="font-mono text-[11px] text-sand-200/80" role="status">
+          <p className="text-xs text-sand-200/80" role="status">
             {labels.processing}
           </p>
         )}
         {err && (
-          <p className="font-mono text-[11px] text-rose-300" role="alert">
+          <p className="text-xs text-rose-300" role="alert">
             {err}
           </p>
         )}
       </div>
-      <p className="mt-2 max-w-[60ch] text-[12px] leading-relaxed text-neutral-400">
+      <p className="mt-2 max-w-[60ch] text-xs leading-relaxed text-neutral-400">
         {labels.hint}
       </p>
     </div>

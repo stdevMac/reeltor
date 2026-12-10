@@ -2,6 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Check, CircleNotch, X } from '@phosphor-icons/react';
+import {
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+} from '@/components/app-chrome';
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -104,37 +110,18 @@ function StepRow({
       {/* Status indicator */}
       <span className="flex h-5 w-5 shrink-0 items-center justify-center">
         {isDone && (
-          <svg
-            className="h-4 w-4 text-emerald-400"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2.5}
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M5 13l4 4L19 7"
-            />
-          </svg>
+          <Check size={15} weight="bold" aria-hidden="true" className="text-emerald-400" />
         )}
         {isRunning && (
-          <span className="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-sand-200" />
+          <CircleNotch
+            size={14}
+            weight="bold"
+            aria-hidden="true"
+            className="animate-spin text-sand-200 motion-reduce:animate-none"
+          />
         )}
         {isFailed && (
-          <svg
-            className="h-4 w-4 text-rose-400"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2.5}
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M6 18L18 6M6 6l12 12"
-            />
-          </svg>
+          <X size={15} weight="bold" aria-hidden="true" className="text-rose-400" />
         )}
         {isPending && (
           <span className="inline-block h-2 w-2 rounded-full bg-white/[0.12]" />
@@ -143,14 +130,14 @@ function StepRow({
 
       {/* Label */}
       <span
-        className={`text-[13.5px] ${
+        className={`text-sm ${
           isDone
             ? 'text-neutral-300'
             : isRunning
               ? 'text-sand-100'
               : isFailed
                 ? 'text-rose-300'
-                : 'text-neutral-500'
+                : 'text-neutral-400'
         }`}
       >
         {label ?? step}
@@ -253,18 +240,18 @@ export function ProgressTracker({
     <div className="mx-auto max-w-lg py-12">
       {/* Header */}
       <div className="text-center">
-        <h1 className="font-display text-[28px] font-semibold leading-[1.1] tracking-tighter text-neutral-50">
+        <h1 className="font-display text-2xl font-semibold leading-tight tracking-tight text-neutral-50 sm:text-3xl">
           {labels.title}
         </h1>
         {address && (
-          <p className="mt-2 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-400">
+          <p className="mt-2 text-xs font-medium text-neutral-400">
             {address}
           </p>
         )}
       </div>
 
       {/* Progress card */}
-      <div className="mt-8 rounded-xl border border-white/[0.06] bg-white/[0.02] p-6">
+      <div className={`mt-8 ${APP_CARD}`}>
         <ul aria-live="polite" className="space-y-0.5">
           {STEP_ORDER.map((stepName) => {
             const found = steps.find((s) => s.step === stepName);
@@ -281,7 +268,7 @@ export function ProgressTracker({
 
         {/* Estimated remaining */}
         {!isFailed && (
-          <p className="mt-5 text-center text-[12.5px] text-neutral-500">
+          <p className="mt-5 text-center text-xs tabular-nums text-neutral-400">
             {labels.estimatedRemaining?.replace(
               '{minutes}',
               String(remaining),
@@ -296,13 +283,13 @@ export function ProgressTracker({
           role="status"
           className="mt-5 rounded-xl border border-amber-300/20 bg-amber-300/[0.05] p-4 text-center"
         >
-          <p className="text-[13px] leading-relaxed text-amber-200/90">
+          <p className="text-sm leading-relaxed text-amber-200/90">
             {labels.statusUnavailable}
           </p>
           <button
             type="button"
             onClick={() => router.refresh()}
-            className="mt-3 inline-flex items-center rounded-full border border-amber-300/30 px-4 py-1.5 text-[12.5px] font-medium text-amber-100 transition hover:bg-amber-300/10"
+            className={`${APP_BTN_SECONDARY} mt-3 border-amber-300/30 text-amber-100 hover:bg-amber-300/10`}
           >
             {labels.refresh}
           </button>
@@ -311,7 +298,7 @@ export function ProgressTracker({
 
       {/* Can-close reassurance */}
       {!isFailed && (
-        <p className="mt-5 text-center text-[13px] leading-relaxed text-neutral-400">
+        <p className="mt-5 text-center text-sm leading-relaxed text-neutral-400">
           {labels.canClose}
         </p>
       )}
@@ -319,22 +306,22 @@ export function ProgressTracker({
       {/* Failed state */}
       {isFailed && (
         <div className="mt-6 rounded-xl border border-rose-400/20 bg-rose-400/[0.04] p-5 text-center">
-          <p className="text-[14px] font-medium text-rose-300">
+          <p className="text-sm font-medium text-rose-300">
             {labels.failed}
           </p>
-          <p className="mt-2 text-[13px] text-rose-300/80">
+          <p className="mt-2 text-sm text-rose-300/80">
             {errorMessages?.[errorDisplay ?? 'unknown'] ?? errorMessages?.unknown ?? error ?? ''}
           </p>
           {failedStepLabel && labels.failedAtStep && (
-            <p className="mt-2 font-mono text-[11px] uppercase tracking-[0.14em] text-rose-300/60">
+            <p className="mt-2 text-xs font-medium text-rose-300/70">
               {labels.failedAtStep.replace('{step}', failedStepLabel)}
             </p>
           )}
-          <p className="mt-3 text-[13px] text-neutral-400">{labels.refunded}</p>
+          <p className="mt-3 text-sm text-neutral-400">{labels.refunded}</p>
           <button
             type="button"
             onClick={() => router.back()}
-            className="mt-4 inline-flex items-center gap-2 rounded-full bg-sand-200 px-5 py-2.5 text-[13.5px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition hover:bg-sand-100 active:scale-[0.98]"
+            className={`${APP_BTN_PRIMARY} mt-4`}
           >
             {labels.tryAgain}
           </button>

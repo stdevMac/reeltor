@@ -20,8 +20,8 @@ export async function MarketingFooter({
   ]);
   const brand = instance.productName || 'Realtor';
   const linkClass =
-    'inline-flex min-h-10 items-center text-[13.5px] text-neutral-400 transition hover:text-neutral-50';
-  const headingClass = 'text-[12px] font-semibold text-neutral-200';
+    'inline-flex min-h-10 items-center text-sm text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-50';
+  const headingClass = 'text-xs font-semibold text-neutral-200';
 
   const columns: Array<{
     heading: string;
@@ -77,7 +77,7 @@ export async function MarketingFooter({
             logoUrl={instance.logoUrl}
             variant="footer"
           />
-          <p className="mt-3 text-[14px] leading-relaxed text-neutral-300">
+          <p className="mt-3 text-sm leading-relaxed text-neutral-300">
             {tMeta('description', { brand })}
           </p>
         </div>
@@ -106,7 +106,7 @@ export async function MarketingFooter({
         ))}
       </div>
 
-      <div className="mt-10 flex flex-col gap-2 border-t border-white/[0.06] pt-6 text-[13px] text-neutral-400 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-10 flex flex-col gap-2 border-t border-white/[0.06] pt-6 text-xs text-neutral-400 sm:flex-row sm:items-center sm:justify-between">
         <span>© {new Date().getFullYear()} {instance.companyName || brand}</span>
       </div>
     </footer>

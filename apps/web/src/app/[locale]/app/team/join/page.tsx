@@ -13,7 +13,13 @@ import { Link } from '@/i18n/navigation';
 import { ensureUserCached as ensureUser } from '@/lib/ensure-user';
 import { maxTeamMembers } from '@/lib/team-policy';
 import { JoinButton } from './_join-button';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+  APP_EYEBROW,
+  APP_PANEL,
+} from '@/components/app-chrome';
 import { formatLocalDate } from '@/lib/day-range';
 
 export const dynamic = 'force-dynamic';
@@ -176,7 +182,7 @@ export default async function JoinPage({
 
   return (
     <section className="mx-auto max-w-md">
-      <div className="rounded-[24px] border border-white/[0.06] bg-white/[0.02] p-6 text-center sm:p-8">
+      <div className={`${APP_CARD} text-center sm:p-8`}>
         <p className={`${APP_EYEBROW} text-sand-200/70`}>
           {t('title')}
         </p>
@@ -184,11 +190,11 @@ export default async function JoinPage({
           <>
             <h1
               data-testid="join-already-member"
-              className="mt-3 font-display text-[28px] font-semibold leading-[1.1] tracking-tighter text-neutral-50"
+              className="mt-3 font-display text-3xl font-semibold leading-tight tracking-tight tabular-nums text-neutral-50"
             >
               {t('join.alreadyMemberTitle')}
             </h1>
-            <p className="mt-2 text-[14px] text-neutral-400">
+            <p className="mt-2 text-sm text-neutral-400">
               {t('join.alreadyMemberBody', { org: invite!.orgName })}
             </p>
             <div className="mt-6 flex justify-center">
@@ -197,14 +203,14 @@ export default async function JoinPage({
               {membership.role === 'agent' ? (
                 <Link
                   href="/app"
-                  className="inline-flex items-center gap-2 rounded-full bg-sand-200 px-5 py-2.5 text-[14px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition active:scale-[0.98] hover:bg-sand-100"
+                  className={APP_BTN_PRIMARY}
                 >
                   {t('join.backToApp')}
                 </Link>
               ) : (
                 <Link
                   href="/app/team"
-                  className="inline-flex items-center gap-2 rounded-full bg-sand-200 px-5 py-2.5 text-[14px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition active:scale-[0.98] hover:bg-sand-100"
+                  className={APP_BTN_PRIMARY}
                 >
                   {t('join.goToTeam')}
                 </Link>
@@ -215,11 +221,11 @@ export default async function JoinPage({
           <>
             <h1
               id="join-heading"
-              className="mt-3 font-display text-[28px] font-semibold leading-[1.1] tracking-tighter text-neutral-50"
+              className="mt-3 font-display text-3xl font-semibold leading-tight tracking-tight tabular-nums text-neutral-50"
             >
               {t('join.title', { org: invite!.orgName })}
             </h1>
-            <p className="mt-2 text-[14px] text-neutral-400">
+            <p className="mt-2 text-sm text-neutral-400">
               {t('join.subtitle')}
             </p>
 
@@ -228,7 +234,7 @@ export default async function JoinPage({
               data-testid="join-disclosure"
               role="region"
               aria-labelledby="join-disclosure-heading"
-              className="mt-5 rounded-[18px] border border-white/[0.06] bg-white/[0.015] p-4 text-left sm:p-5"
+              className={`mt-5 ${APP_PANEL} text-left sm:p-5`}
             >
               <p
                 id="join-disclosure-heading"
@@ -249,13 +255,13 @@ export default async function JoinPage({
                   </dt>
                   <dd
                     data-testid="join-role-label"
-                    className="mt-1 text-[14px] font-medium text-neutral-100"
+                    className="mt-1 text-sm font-medium text-neutral-100"
                   >
                     {roleLabel}
                   </dd>
                   <dd
                     data-testid="join-role-capability"
-                    className="mt-1 text-[13px] leading-relaxed text-neutral-400"
+                    className="mt-1 text-xs leading-relaxed text-neutral-400"
                   >
                     {capabilityText}
                   </dd>
@@ -267,7 +273,7 @@ export default async function JoinPage({
                     </dt>
                     <dd
                       data-testid="join-inviter"
-                      className="mt-1 text-[13px] text-neutral-300"
+                      className="mt-1 text-xs text-neutral-300"
                     >
                       {inviterName}
                     </dd>
@@ -278,7 +284,7 @@ export default async function JoinPage({
                     <dt className={`${APP_EYEBROW} text-neutral-500`}>
                       {t('join.expiresHeading')}
                     </dt>
-                    <dd className="mt-1 text-[13px] text-neutral-300">
+                    <dd className="mt-1 text-xs tabular-nums text-neutral-300">
                       <time
                         data-testid="join-expires"
                         dateTime={invite!.expiresAt!.toISOString()}
@@ -295,7 +301,7 @@ export default async function JoinPage({
                     </dt>
                     <dd
                       data-testid="join-seat-impact"
-                      className="mt-1 text-[13px] leading-relaxed text-neutral-300"
+                      className="mt-1 text-xs leading-relaxed tabular-nums text-neutral-300"
                     >
                       {seatImpactText}
                     </dd>
@@ -309,7 +315,7 @@ export default async function JoinPage({
                     <dd
                       data-testid="join-unavailable"
                       data-reason={unavailableReason ?? undefined}
-                      className="mt-1 text-[13px] leading-relaxed text-amber-100/90"
+                      className="mt-1 text-xs leading-relaxed text-amber-100/90"
                     >
                       {unavailableText}
                     </dd>
@@ -334,7 +340,7 @@ export default async function JoinPage({
               ) : (
                 <Link
                   href="/app"
-                  className="inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-2 text-[13.5px] font-medium text-neutral-100 transition hover:border-white/25 hover:bg-white/[0.04]"
+                  className={APP_BTN_SECONDARY}
                 >
                   {t('join.backToApp')}
                 </Link>
@@ -343,11 +349,11 @@ export default async function JoinPage({
           </>
         ) : (
           <>
-            <h1 className="mt-3 font-display text-[24px] font-semibold leading-[1.1] tracking-tighter text-neutral-100">
+            <h1 className="mt-3 font-display text-2xl font-semibold leading-tight tracking-tight text-neutral-100">
               {t('join.invalidTitle')}
             </h1>
             <p
-              className="mt-2 text-[14px] text-neutral-400"
+              className="mt-2 text-sm text-neutral-400"
               data-testid={expired ? 'join-expired-body' : 'join-invalid-body'}
             >
               {expired ? t('errors.invitation_expired') : t('join.invalidBody')}
@@ -355,7 +361,7 @@ export default async function JoinPage({
             <div className="mt-6 flex justify-center">
               <Link
                 href="/app"
-                className="inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-2 text-[13.5px] font-medium text-neutral-100 transition hover:border-white/25 hover:bg-white/[0.04]"
+                className={APP_BTN_SECONDARY}
               >
                 {t('join.backToApp')}
               </Link>

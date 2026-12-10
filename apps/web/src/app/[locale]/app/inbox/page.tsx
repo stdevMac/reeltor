@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
+import { MagnifyingGlass } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
 import { ensureUserCached as ensureUser } from '@/lib/ensure-user';
 import { messageAuthor } from '@/lib/message-author';
 import { escalationPreviewText } from '@/lib/inbox-format';
@@ -44,7 +45,14 @@ import { getAgentProfileCached as getAgentProfileByUserId } from '@/lib/cached-p
 import { publicProfileUrlAbsolute } from '@/lib/public-url';
 import { CopyLink } from '../settings/_components/copy-link';
 import { formatBuyerLabel } from '@/lib/lead-temperature';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BADGE,
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+  APP_EYEBROW,
+  APP_INPUT,
+} from '@/components/app-chrome';
 import { getPairedWorkPhone } from '@/lib/paired-work-phone';
 
 export async function generateMetadata({
@@ -246,13 +254,13 @@ export default async function InboxPage({
     const isMuted = m === 'opted_out';
     const chipCls = active
       ? isMuted
-        ? 'border-white/15 bg-white/[0.04] text-neutral-400'
-        : 'border-sand-300/55 bg-sand-300/[0.12] text-sand-50'
+        ? 'border-white/[0.14] bg-surface-elevated text-neutral-300'
+        : 'border-sand-300/45 bg-sand-300/[0.12] text-sand-100'
       : isAttention
-        ? 'border-sand-300/30 bg-sand-300/[0.04] text-sand-200/70 hover:border-sand-300/50 hover:text-sand-100'
+        ? 'border-sand-300/25 bg-sand-300/[0.04] text-sand-200/90 hover:border-sand-300/45 hover:text-sand-100'
         : isMuted
-          ? 'border-white/[0.06] bg-white/[0.01] text-neutral-500 hover:border-white/15 hover:text-neutral-400'
-          : 'border-white/[0.08] bg-white/[0.015] text-neutral-300 hover:border-white/20 hover:text-neutral-100';
+          ? 'border-white/[0.06] bg-surface text-neutral-400 hover:border-white/[0.14] hover:text-neutral-200'
+          : 'border-white/[0.08] bg-surface-elevated text-neutral-300 hover:border-white/[0.16] hover:text-neutral-100';
     // Hide zero counts so the row reads cleanly; always show "all" and the
     // active chip's count.
     const showCount = countFor > 0 || m === 'all' || active;
@@ -262,7 +270,7 @@ export default async function InboxPage({
         href={buildHref(m)}
         scroll={false}
         className={
-          'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[10.5px] uppercase tracking-[0.16em] transition ' +
+          'inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ' +
           chipCls
         }
       >
@@ -270,12 +278,12 @@ export default async function InboxPage({
         {showCount && (
           <span
             className={
-              'tabular-nums ' +
+              'font-mono tabular-nums ' +
               (active
                 ? isMuted
-                  ? 'text-neutral-400/70'
-                  : 'text-sand-100/80'
-                : 'text-neutral-500')
+                  ? 'text-neutral-300'
+                  : 'text-sand-100/90'
+                : 'text-neutral-400')
             }
           >
             {countFor}
@@ -289,14 +297,16 @@ export default async function InboxPage({
     <section>
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-[34px] font-semibold leading-[1.05] tracking-tighter text-neutral-50">
+          <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50">
             {t('title')}
           </h1>
           {rows.length > 0 && (
             <p className={`mt-2 ${APP_EYEBROW} text-neutral-400`}>
-              {pageNum === 1 && !page.hasMore
-                ? t('count', { count: rows.length })
-                : t('pageRange', { from: firstIndex, to: lastIndex })}
+              <span className="tabular-nums">
+                {pageNum === 1 && !page.hasMore
+                  ? t('count', { count: rows.length })
+                  : t('pageRange', { from: firstIndex, to: lastIndex })}
+              </span>
             </p>
           )}
           {hasDemo && (
@@ -327,10 +337,10 @@ export default async function InboxPage({
               cancel: t('cancel'),
             }}
             className={
-              'inline-flex min-h-9 items-center gap-2 rounded-full border px-3.5 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.16em] transition ' +
+              `${APP_BTN_SECONDARY} min-h-9 px-3.5 py-1.5 text-xs ` +
               (allPaused
-                ? 'border-sand-300/40 bg-sand-300/[0.08] text-sand-100 hover:bg-sand-300/[0.14]'
-                : 'border-white/15 bg-white/[0.02] text-neutral-200 hover:border-white/25 hover:bg-white/[0.04]')
+                ? 'border-sand-300/40 bg-sand-300/[0.10] text-sand-100 hover:bg-sand-300/[0.16]'
+                : '')
             }
           />
         )}
@@ -347,26 +357,18 @@ export default async function InboxPage({
             {mode !== 'all' && (
               <input type="hidden" name="mode" value={mode} />
             )}
-            <svg
-              viewBox="0 0 24 24"
+            <MagnifyingGlass
+              size={16}
               aria-hidden="true"
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <circle cx="11" cy="11" r="7" />
-              <path d="M21 21l-4.3-4.3" />
-            </svg>
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400"
+            />
             <input
               type="search"
               name="q"
               defaultValue={q}
               aria-label={t('searchLabel')}
               placeholder={t('searchPlaceholder')}
-              className="w-full rounded-full border border-white/10 bg-white/[0.02] py-2.5 pl-10 pr-4 text-[14px] text-neutral-100 outline-none transition focus:border-sand-300/60 focus:bg-white/[0.04]"
+              className={`${APP_INPUT} pl-10 pr-4`}
             />
           </form>
           <nav
@@ -388,36 +390,36 @@ export default async function InboxPage({
         /* EMPTY-1: replace the bare paragraph + skeleton placeholders with
            a meaningful empty state — guides new agents through the path
            that produces their first conversation. */
-        <div className="mt-12 rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-8 md:p-10">
-          <p className="font-display text-[22px] leading-[1.25] text-neutral-50 md:text-[26px]">
+        <div className={`mt-12 ${APP_CARD} md:p-10`}>
+          <p className="font-display text-2xl leading-snug text-neutral-50">
             {t('emptyHeadline')}
           </p>
-          <p className="mt-4 max-w-[56ch] text-[14.5px] leading-relaxed text-neutral-400">
+          <p className="mt-4 max-w-[56ch] text-sm leading-relaxed text-neutral-400">
             {t('emptyBody')}
           </p>
-          <ol className="mt-7 space-y-3 text-[13.5px] text-neutral-300">
+          <ol className="mt-7 space-y-3 text-sm text-neutral-300">
             <li className="flex gap-3">
-              <span className="mt-0.5 font-mono text-[11px] text-sand-200/80">
+              <span className="mt-0.5 font-mono text-xs tabular-nums text-sand-200/80">
                 01
               </span>
               <span>{t('emptyStep1')}</span>
             </li>
             <li className="flex gap-3">
-              <span className="mt-0.5 font-mono text-[11px] text-sand-200/80">
+              <span className="mt-0.5 font-mono text-xs tabular-nums text-sand-200/80">
                 02
               </span>
               <span>{t('emptyStep2')}</span>
             </li>
             <li className="flex gap-3">
-              <span className="mt-0.5 font-mono text-[11px] text-sand-200/80">
+              <span className="mt-0.5 font-mono text-xs tabular-nums text-sand-200/80">
                 03
               </span>
               <span>{t('emptyStep3')}</span>
             </li>
           </ol>
           {profile?.slug && (
-            <div className="mt-7 inline-flex items-center gap-2 rounded-full border border-sand-300/30 bg-sand-300/[0.06] px-4 py-2 font-mono text-[12px] text-sand-100">
-              <span className="text-sand-200/70">/u/{profile.slug}</span>
+            <div className="mt-7 inline-flex items-center gap-2 rounded-lg border border-sand-300/30 bg-sand-300/[0.06] px-4 py-2 font-mono text-xs text-sand-100">
+              <span className="text-sand-200/80">/u/{profile.slug}</span>
               <CopyLink
                 value={publicProfileUrlAbsolute(profile.slug)}
                 copyLabel={t('copyShareLink')}
@@ -428,9 +430,9 @@ export default async function InboxPage({
           {workPhone && (
             <div
               data-testid="inbox-work-number"
-              className="mt-3 inline-flex items-center gap-2 rounded-full border border-sand-300/30 bg-sand-300/[0.06] px-4 py-2 font-mono text-[12px] text-sand-100"
+              className="mt-3 inline-flex items-center gap-2 rounded-lg border border-sand-300/30 bg-sand-300/[0.06] px-4 py-2 font-mono text-xs tabular-nums text-sand-100"
             >
-              <span className="text-sand-200/70">{t('emptyWorkNumberLabel')}</span>
+              <span className="text-sand-200/80">{t('emptyWorkNumberLabel')}</span>
               <span>{workPhone}</span>
               <CopyLink
                 value={workPhone}
@@ -442,27 +444,27 @@ export default async function InboxPage({
           <div className="mt-7 flex flex-wrap gap-2">
             <Link
               href={`/${locale}/app/whatsapp`}
-              className="inline-flex min-h-11 items-center rounded-full bg-sand-200 px-4 py-2 text-[13px] font-medium text-neutral-950 transition hover:bg-sand-100"
+              className={APP_BTN_PRIMARY}
             >
               {workPhone ? t('emptyCtaWhatsappConnected') : t('emptyCtaWhatsapp')}
             </Link>
             <Link
               href={`/${locale}/app/listings/new`}
-              className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 py-2 text-[13px] font-medium text-neutral-100 transition hover:border-white/25"
+              className={APP_BTN_SECONDARY}
             >
               {t('emptyCtaListing')}
             </Link>
           </div>
         </div>
       ) : rows.length === 0 ? (
-        <div className="mt-12 rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-8 text-[14px] text-neutral-300">
+        <div className={`mt-12 ${APP_CARD} p-8 text-sm text-neutral-300`}>
           {q
             ? t('filterNoSearchResults', { q })
             : t(`filterNoModeResults.${mode}` as 'filterNoModeResults.awaiting_agent')}
           {(q || mode !== 'all') && (
             <Link
               href={`/${locale}/app/inbox`}
-              className="ml-2 font-mono text-[11px] uppercase tracking-[0.16em] text-sand-200 hover:text-sand-100"
+              className="ml-2 text-xs font-medium text-sand-200 underline-offset-4 transition-colors duration-150 ease-out hover:text-sand-100 hover:underline"
             >
               {t('filterClear')}
             </Link>
@@ -470,7 +472,7 @@ export default async function InboxPage({
         </div>
       ) : (
         <>
-        <ul className="mt-10 divide-y divide-white/[0.05] border-y border-white/[0.05]">
+        <ul className="mt-10 divide-y divide-white/[0.06] border-y border-white/[0.06]">
           {rows.map((c) => {
             // UX-REVIEW-2026-05-23 M4 — prefer the captured buyer name,
             // then a formatted phone, then "Web visitor" for `web:`
@@ -492,12 +494,12 @@ export default async function InboxPage({
                 <Link
                   href={`/${locale}/app/inbox/${c.id}`}
                   data-unread={c.unread ? 'true' : 'false'}
-                  className="grid grid-cols-[44px_minmax(0,1fr)] items-start gap-x-3 gap-y-2 py-4 transition hover:bg-white/[0.015] sm:grid-cols-[44px_1fr_auto] sm:items-center sm:gap-4"
+                  className="grid grid-cols-[44px_minmax(0,1fr)] items-start gap-x-3 gap-y-2 rounded-lg px-2 py-4 transition-colors duration-150 ease-out hover:bg-surface-hover/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 sm:grid-cols-[44px_1fr_auto] sm:items-center sm:gap-4"
                 >
                   <span className="relative">
                     <span
                       aria-hidden="true"
-                      className="grid h-10 w-10 place-items-center rounded-full border border-sand-300/30 bg-sand-300/[0.06] font-display text-[14px] font-semibold tracking-tight text-sand-100"
+                      className="grid h-10 w-10 place-items-center rounded-full border border-sand-300/30 bg-sand-300/[0.06] font-display text-sm font-semibold tracking-tight text-sand-100"
                     >
                       {initialsFor(buyerLabel)}
                     </span>
@@ -516,27 +518,27 @@ export default async function InboxPage({
                       <span className="flex min-w-0 items-center gap-2">
                         <span
                           className={
-                            'shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.14em] ' +
+                            'shrink-0 rounded-md border px-2 py-0.5 text-xs font-medium ' +
                             (c.channel === 'web'
-                              ? 'border-sand-300/30 bg-sand-300/[0.05] text-sand-200'
-                              : 'border-white/10 bg-white/[0.02] text-neutral-400')
+                              ? 'border-sand-300/30 bg-sand-300/[0.06] text-sand-200'
+                              : 'border-white/[0.08] bg-surface-elevated text-neutral-300')
                           }
                         >
                           {t(`channel.${c.channel === 'web' ? 'web' : 'whatsapp'}` as 'channel.web')}
                         </span>
                         <span className={rowStyle.name}>{buyerLabel}</span>
                         {c.aiCreditCount > 0 && (
-                          <span className="shrink-0 rounded-full border border-sand-300/30 bg-sand-300/[0.06] px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.14em] text-sand-100">
+                          <span className="shrink-0 rounded-md border border-sand-300/30 bg-sand-300/[0.06] px-2 py-0.5 text-xs font-medium tabular-nums text-sand-100">
                             {t('aiReplies', { count: c.aiCreditCount })}
                           </span>
                         )}
                         {c.isDemo && (
-                          <span className="shrink-0 rounded-full border border-sand-300/30 bg-sand-300/[0.05] px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.14em] text-sand-200">
+                          <span className="shrink-0 rounded-md border border-sand-300/30 bg-sand-300/[0.06] px-2 py-0.5 text-xs font-medium text-sand-200">
                             {t('demoBadge')}
                           </span>
                         )}
                       </span>
-                      <span className="shrink-0 font-mono text-[10.5px] uppercase tracking-[0.14em] text-neutral-400">
+                      <span className="shrink-0 font-mono text-xs tabular-nums text-neutral-400">
                         {fmtRelativeTime(locale, lastMessageDelta)}
                       </span>
                     </div>
@@ -545,7 +547,7 @@ export default async function InboxPage({
                         {previewLine(c, t)}
                       </span>
                       {c.listingTitle && (
-                        <span className="block truncate font-mono text-[10.5px] uppercase tracking-[0.14em] text-neutral-400 sm:shrink-0">
+                        <span className="block truncate text-xs text-neutral-400 sm:shrink-0">
                           {c.listingTitle}
                         </span>
                       )}
@@ -553,7 +555,7 @@ export default async function InboxPage({
                   </div>
                   <span
                     className={
-                      'col-start-2 row-start-2 mt-0.5 justify-self-start rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] uppercase tracking-[0.16em] sm:col-start-3 sm:row-start-1 sm:mt-0 sm:self-center ' +
+                      'col-start-2 row-start-2 mt-0.5 justify-self-start rounded-md border px-2.5 py-0.5 text-xs font-medium sm:col-start-3 sm:row-start-1 sm:mt-0 sm:self-center ' +
                       modeCls
                     }
                   >
@@ -572,7 +574,7 @@ export default async function InboxPage({
               {pageNum > 1 ? (
                 <Link
                   href={pageHref(pageNum - 1)}
-                  className="rounded-full border border-white/[0.08] bg-white/[0.015] px-4 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-300 transition hover:border-white/20 hover:text-neutral-100"
+                  className={APP_BTN_SECONDARY}
                 >
                   {t('previousPage')}
                 </Link>
@@ -582,7 +584,7 @@ export default async function InboxPage({
               {page.hasMore && (
                 <Link
                   href={pageHref(pageNum + 1)}
-                  className="rounded-full border border-sand-300/40 bg-sand-300/[0.08] px-4 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-100 transition hover:bg-sand-300/[0.14]"
+                  className={`${APP_BTN_SECONDARY} border-sand-300/40 bg-sand-300/[0.08] text-sand-100 hover:bg-sand-300/[0.14]`}
                 >
                   {t('loadMore')}
                 </Link>

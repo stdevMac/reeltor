@@ -58,7 +58,7 @@ export function OrgSwitcher({
             }
           });
         }}
-        className="w-full max-w-full cursor-pointer truncate rounded-lg border border-white/[0.08] bg-white/[0.02] px-2 py-2 text-[12px] font-medium text-neutral-200 outline-none transition hover:border-white/20 focus:border-sand-300/40 focus:ring-2 focus:ring-sand-300/30 disabled:opacity-50 lg:px-3 lg:text-[12.5px] lg:group-data-[collapsed=true]/sidebar:px-1 lg:group-data-[collapsed=true]/sidebar:text-[9px]"
+        className="w-full max-w-full cursor-pointer truncate rounded-lg border border-white/[0.08] bg-surface-elevated px-2 py-2 text-xs font-medium text-neutral-200 outline-none transition-colors duration-150 ease-out hover:border-white/[0.16] hover:bg-surface-hover focus:border-sand-300/60 focus-visible:ring-2 focus-visible:ring-sand-300/40 disabled:opacity-50 lg:px-3 lg:group-data-[collapsed=true]/sidebar:px-1 lg:group-data-[collapsed=true]/sidebar:text-[10px]"
       >
         {showPersonal && (
           <option value="__personal__">{personalLabel}</option>

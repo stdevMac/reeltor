@@ -58,7 +58,7 @@ export function ShareListingButton({
       onClick={() => void handleShare()}
       data-testid="share-listing"
       aria-live="polite"
-      className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.03] px-4 text-[13.5px] font-medium text-neutral-100 transition hover:border-white/20 hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
+      className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/[0.08] bg-surface-elevated px-4 text-sm font-medium text-neutral-100 transition-colors duration-150 ease-out hover:border-white/[0.16] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
     >
       {copied ? (
         <Check size={15} weight="bold" aria-hidden="true" />

@@ -229,9 +229,9 @@ export default async function LocaleAppLayout({
                 {children}
               </main>
             </div>
-            <footer className="border-t border-white/[0.05]">
+            <footer className="border-t border-white/[0.08]">
               <div className="mx-auto flex w-full max-w-[1280px] items-center justify-end px-6 py-4 md:px-10">
-                <span className="font-mono text-[10.5px] text-neutral-400">
+                <span className="font-mono text-xs tabular-nums text-neutral-400">
                   {copyrightText}
                 </span>
               </div>
@@ -290,9 +290,9 @@ export default async function LocaleAppLayout({
               {children}
             </main>
 
-            <footer className="border-t border-white/[0.05]">
+            <footer className="border-t border-white/[0.08]">
               <div className="mx-auto flex w-full max-w-[1280px] items-center justify-end px-6 py-4 md:px-10">
-                <span className="font-mono text-[10.5px] text-neutral-400">
+                <span className="font-mono text-xs tabular-nums text-neutral-400">
                   {copyrightText}
                 </span>
               </div>
@@ -362,19 +362,19 @@ function OnboardingBanner({
 }) {
   const { eyebrow, body } = splitBannerMessage(message);
   return (
-    <div className="border-b border-sand-300/15 bg-sand-300/[0.04]">
-      <div className="mx-auto flex w-full max-w-[1280px] items-center justify-between gap-4 px-6 py-2.5 md:px-10">
-        <p className="text-[12.5px] text-sand-100">
+    <div className="border-b border-sand-300/20 bg-surface">
+      <div className="mx-auto flex w-full max-w-[1280px] items-center justify-between gap-4 px-6 py-2 md:px-10">
+        <p className="text-xs text-neutral-200">
           {eyebrow && (
-            <span className="mr-2 font-mono text-[10px] uppercase tracking-[0.18em] text-sand-200">
+            <span className="mr-2 font-sans text-xs font-medium text-sand-200">
               {eyebrow}
             </span>
           )}
-          <span className="text-sand-50/80">{body}</span>
+          <span className="text-neutral-200">{body}</span>
         </p>
         <Link
           href={`/${locale}/app/onboarding/interview`}
-          className="shrink-0 rounded-full bg-sand-200 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-950 transition active:scale-[0.98] hover:bg-sand-100"
+          className="shrink-0 rounded-lg bg-sand-200 px-3 py-1.5 text-xs font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100"
         >
           {cta}
         </Link>

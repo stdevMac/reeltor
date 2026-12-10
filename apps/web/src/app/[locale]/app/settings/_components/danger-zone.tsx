@@ -1,7 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BTN_SECONDARY,
+  APP_EYEBROW,
+  APP_INPUT,
+} from '@/components/app-chrome';
 
 // Track 04 — Danger Zone (account deletion).
 //
@@ -94,17 +98,17 @@ export function DangerZone({
           </div>
         </div>
         <div className="space-y-4">
-          <div className="rounded-md border surface-error px-4 py-4">
-            <div className="text-[14.5px] font-medium text-rose-100">
+          <div className="rounded-xl border surface-error px-4 py-4">
+            <div className="text-sm font-medium text-rose-100">
               {labels.title}
             </div>
-            <p className="mt-1.5 text-[13px] leading-relaxed text-rose-200/80">
+            <p className="mt-1.5 text-xs leading-relaxed text-rose-200/80">
               {labels.description}
             </p>
             <button
               type="button"
               onClick={() => setOpen(true)}
-              className="mt-4 rounded-full border border-rose-400/40 bg-rose-500/[0.08] px-4 py-2 text-[13.5px] font-medium text-rose-100 transition hover:border-rose-400/60 hover:bg-rose-500/[0.14]"
+              className="mt-4 inline-flex min-h-10 items-center justify-center rounded-lg border border-rose-400/40 bg-rose-500/[0.08] px-4 py-2 text-sm font-medium text-rose-100 transition-colors duration-150 ease-out hover:border-rose-400/60 hover:bg-rose-500/[0.14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             >
               {labels.openButton}
             </button>
@@ -114,22 +118,22 @@ export function DangerZone({
 
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           aria-labelledby="danger-zone-title"
         >
-          <div className="w-full max-w-md rounded-lg border border-rose-500/30 bg-neutral-950 p-6 shadow-2xl">
+          <div className="w-full max-w-md rounded-2xl border border-rose-500/30 bg-surface p-6 shadow-2xl">
             <h2
               id="danger-zone-title"
-              className="font-display text-[22px] font-semibold leading-tight text-rose-100"
+              className="font-display text-xl font-semibold leading-tight tabular-nums text-rose-100"
             >
               {labels.modalTitle}
             </h2>
-            <p className="mt-3 text-[13.5px] leading-relaxed text-neutral-300">
+            <p className="mt-3 text-sm leading-relaxed text-neutral-300">
               {labels.modalBody}
             </p>
-            <p className="mt-4 text-[12.5px] leading-relaxed text-neutral-400">
+            <p className="mt-4 text-xs leading-relaxed text-neutral-400">
               {/* H3: server already interpolated {phrase} via next-intl t().
                   No client-side replace, no FORMATTING_ERROR. */}
               {labels.confirmHint}
@@ -140,12 +144,12 @@ export function DangerZone({
               value={confirmText}
               onChange={(e) => setConfirmText(e.target.value)}
               placeholder={labels.confirmPlaceholder}
-              className="mt-2 w-full rounded-md border border-white/10 bg-white/[0.02] px-3 py-2 font-mono text-[13.5px] text-neutral-100 outline-none transition focus:border-rose-400/60 focus:bg-white/[0.04]"
+              className={`mt-2 ${APP_INPUT} font-mono focus:border-rose-400/60 focus-visible:ring-rose-400/40`}
               aria-label={labels.confirmHint}
             />
 
             {err && (
-              <div className="mt-4 rounded-md border surface-error px-3 py-2 text-[13px]">
+              <div className="mt-4 rounded-lg border surface-error px-3 py-2 text-xs">
                 {err}
               </div>
             )}
@@ -155,7 +159,7 @@ export function DangerZone({
                 type="button"
                 onClick={() => setOpen(false)}
                 disabled={submitting}
-                className="rounded-full border border-white/10 bg-white/[0.02] px-4 py-2 text-[13.5px] text-neutral-200 transition hover:border-white/25 hover:bg-white/[0.05] disabled:opacity-60"
+                className={APP_BTN_SECONDARY}
               >
                 {labels.cancel}
               </button>
@@ -163,7 +167,7 @@ export function DangerZone({
                 type="button"
                 onClick={handleDelete}
                 disabled={!matches || submitting}
-                className="rounded-full bg-rose-500 px-4 py-2 text-[13.5px] font-medium text-neutral-950 transition active:scale-[0.98] hover:bg-rose-400 disabled:cursor-not-allowed disabled:bg-rose-500/30 disabled:text-rose-100/40"
+                className="inline-flex min-h-10 items-center justify-center rounded-lg bg-rose-500 px-4 py-2 text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:bg-rose-500/30 disabled:text-rose-100/40"
               >
                 {submitting ? labels.deleting : labels.confirmButton}
               </button>

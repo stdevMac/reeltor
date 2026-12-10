@@ -364,7 +364,7 @@
       },
       "copy": {
         "copy": "Copiar link",
-        "copied": "Copiado!",
+        "copied": "Copiado",
         "preview": "Ver",
         "copyAria": "Copiar o link da sua página pública"
       },
@@ -1842,7 +1842,7 @@
     "retryFree": "Tentar de novo (grátis)",
     "refunded": "Nenhuma cota foi consumida. Você pode tentar novamente quando quiser.",
     "tryAgain": "Tentar novamente",
-    "firstVideoTitle": "Seu primeiro vídeo de {brand} está pronto!",
+    "firstVideoTitle": "Seu primeiro vídeo de {brand} está pronto",
     "firstVideoSubtitle": "Compartilha em todo lugar: LinkedIn, Instagram, WhatsApp.",
     "statusUnavailable": "Não conseguimos consultar o progresso agora, mas provavelmente seu vídeo continua sendo gerado em segundo plano. Vamos continuar verificando automaticamente, ou atualize para ver agora.",
     "refresh": "Atualizar",

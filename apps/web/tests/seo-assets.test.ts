@@ -128,7 +128,7 @@ describe('SEO metadata and install assets', () => {
     expect(metadata.description).toBe(expectedDescription);
     expect(metadata.manifest).toBe('/manifest.webmanifest');
     expect(metadata.applicationName).toBe('Realtor');
-    expect(generateViewport()).toEqual({ themeColor: '#0a0a0a' });
+    expect(generateViewport()).toEqual({ themeColor: '#0C0B0A' });
     expect(metadata.openGraph).toMatchObject({
       siteName: 'Realtor',
       type: 'website',
@@ -163,15 +163,15 @@ describe('SEO metadata and install assets', () => {
   it('declares a complete PWA manifest with maskable and app icons', async () => {
     const { default: manifest } = await import('../src/app/manifest');
 
-    expect(manifest()).toMatchObject({
+    expect(await manifest()).toMatchObject({
       name: 'Realtor',
       short_name: 'Realtor',
       // Locale-less: middleware adds NEXT_LOCALE so the installed app opens the
       // dashboard in the agent's language rather than a fixed marketing locale.
       start_url: '/app',
       display: 'standalone',
-      background_color: '#0a0a0a',
-      theme_color: '#0a0a0a',
+      background_color: '#0C0B0A',
+      theme_color: '#0C0B0A',
       icons: expect.arrayContaining([
         expect.objectContaining({
           src: '/icon-192.png',

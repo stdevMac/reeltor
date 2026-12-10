@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { ArrowRight, List, X } from '@phosphor-icons/react';
+import { APP_BTN_PRIMARY } from '@/components/app-chrome';
 import { BrandLockup } from './brand-lockup';
 import { LocaleSwitcher } from '../../app/_components/locale-switcher';
 import { SignedInDashboardLink } from './signed-in-dashboard-link';
@@ -85,7 +86,7 @@ export function MarketingNav({
             <Link
               key={l.href}
               href={l.href}
-              className="text-[13.5px] text-neutral-400 transition hover:text-neutral-100"
+              className="text-sm text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-100"
             >
               {l.label}
             </Link>
@@ -110,25 +111,25 @@ export function MarketingNav({
           ) : signedIn ? (
             <Link
               href={dashboardHref}
-              className="group inline-flex min-h-11 items-center gap-1.5 rounded-full bg-sand-200 px-4 text-[13.5px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] transition active:scale-[0.98] hover:bg-sand-100"
+              className={`group ${APP_BTN_PRIMARY} min-h-11`}
             >
               {labels.dashboard}
-              <ArrowRight weight="bold" className="h-4 w-4 transition group-hover:translate-x-0.5" />
+              <ArrowRight weight="bold" className="h-4 w-4 transition-transform duration-150 ease-out group-hover:translate-x-0.5" />
             </Link>
           ) : (
             <>
               <Link
                 href={signInHref}
-                className="hidden min-h-11 items-center px-2 text-[13px] text-neutral-300 transition hover:text-neutral-50 sm:inline-flex sm:text-[14px]"
+                className="hidden min-h-11 items-center px-2 text-sm text-neutral-300 transition-colors duration-150 ease-out hover:text-neutral-50 sm:inline-flex"
               >
                 {labels.signIn}
               </Link>
               <Link
                 href={signUpHref}
-                className="group inline-flex min-h-11 items-center gap-1.5 rounded-full bg-sand-200 px-4 text-[13.5px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] transition active:scale-[0.98] hover:bg-sand-100"
+                className={`group ${APP_BTN_PRIMARY} min-h-11`}
               >
                 {labels.ctaShort}
-                <ArrowRight weight="bold" className="h-4 w-4 transition group-hover:translate-x-0.5" />
+                <ArrowRight weight="bold" className="h-4 w-4 transition-transform duration-150 ease-out group-hover:translate-x-0.5" />
               </Link>
             </>
           )}
@@ -137,7 +138,7 @@ export function MarketingNav({
             onClick={() => setOpen(!open)}
             aria-expanded={open}
             aria-controls="marketing-nav-drawer"
-            className="ml-1 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/10 text-neutral-300 transition hover:border-white/20 hover:text-neutral-100 lg:hidden"
+            className="ml-1 inline-flex h-11 w-11 items-center justify-center rounded-lg border border-white/[0.08] bg-surface-elevated text-neutral-300 transition-colors duration-150 ease-out hover:border-white/[0.16] hover:bg-surface-hover hover:text-neutral-100 lg:hidden"
             aria-label={labels.toggleMenu}
           >
             {open ? <X size={18} /> : <List size={18} />}
@@ -157,7 +158,7 @@ export function MarketingNav({
                 key={l.href}
                 href={l.href}
                 onClick={() => setOpen(false)}
-                className="rounded-lg px-3 py-2.5 text-[14.5px] text-neutral-300 transition hover:bg-white/[0.04] hover:text-neutral-100"
+                className="rounded-lg px-3 py-2.5 text-sm text-neutral-300 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-100"
               >
                 {l.label}
               </a>
@@ -167,7 +168,7 @@ export function MarketingNav({
             <Link
               href={signedIn ? dashboardHref : signInHref}
               onClick={() => setOpen(false)}
-              className="inline-flex min-h-11 items-center text-[13.5px] text-neutral-400 transition hover:text-neutral-200"
+              className="inline-flex min-h-11 items-center text-sm text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-200"
             >
               {signedIn ? labels.dashboard : labels.signIn}
             </Link>

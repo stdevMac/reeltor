@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight } from '@phosphor-icons/react';
+import { APP_BTN_PRIMARY } from '@/components/app-chrome';
 import { fetchSignedInStatus } from '@/lib/client-session-status';
 
 /**
@@ -45,10 +46,10 @@ export function SignedInDashboardLink({
     return (
       <Link
         href={dashboardHref}
-        className="group inline-flex min-h-11 items-center gap-1.5 rounded-full bg-sand-200 px-4 text-[13.5px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] transition active:scale-[0.98] hover:bg-sand-100"
+        className={`group ${APP_BTN_PRIMARY} min-h-11`}
       >
         {dashboardLabel}
-        <ArrowRight weight="bold" className="h-4 w-4 transition group-hover:translate-x-0.5" />
+        <ArrowRight weight="bold" className="h-4 w-4 transition-transform duration-150 ease-out group-hover:translate-x-0.5" />
       </Link>
     );
   }
@@ -59,16 +60,16 @@ export function SignedInDashboardLink({
     <>
       <Link
         href={signInHref}
-        className="hidden min-h-11 items-center px-2 text-[13px] text-neutral-300 transition hover:text-neutral-50 sm:inline-flex sm:text-[14px]"
+        className="hidden min-h-11 items-center px-2 text-sm text-neutral-300 transition-colors duration-150 ease-out hover:text-neutral-50 sm:inline-flex"
       >
         {signInLabel}
       </Link>
       <Link
         href={signUpHref}
-        className="group inline-flex min-h-11 items-center gap-1.5 rounded-full bg-sand-200 px-4 text-[13.5px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] transition active:scale-[0.98] hover:bg-sand-100"
+        className={`group ${APP_BTN_PRIMARY} min-h-11`}
       >
         {signUpLabel}
-        <ArrowRight weight="bold" className="h-4 w-4 transition group-hover:translate-x-0.5" />
+        <ArrowRight weight="bold" className="h-4 w-4 transition-transform duration-150 ease-out group-hover:translate-x-0.5" />
       </Link>
     </>
   );

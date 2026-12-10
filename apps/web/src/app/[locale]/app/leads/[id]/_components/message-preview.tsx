@@ -55,10 +55,10 @@ export function MessagePreview({
   ) {
     return (
       <div className="flex items-baseline gap-2 pl-1">
-        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-neutral-500">
+        <span className="font-mono text-xs tabular-nums text-neutral-400">
           {time}
         </span>
-        <span className="line-clamp-1 text-[12.5px] italic text-neutral-400">
+        <span className="line-clamp-1 text-xs italic text-neutral-400">
           {direction === 'escalation_out'
             ? extractEscalationAsk(bodyText)
             : bodyText}
@@ -78,24 +78,24 @@ export function MessagePreview({
     <div>
       <div
         className={
-          'font-mono text-[10px] uppercase tracking-[0.16em] ' +
+          'text-xs font-medium ' +
           (isBuyer ? 'text-neutral-400' : 'text-sand-200')
         }
       >
         <span>{isBuyer ? buyerLabel : outLabel}</span>
-        <span className="mx-2 text-neutral-700">·</span>
-        <span className="text-neutral-500">{time}</span>
+        <span className="mx-2 text-neutral-500">·</span>
+        <span className="font-mono tabular-nums text-neutral-400">{time}</span>
       </div>
       <div
         className={
-          'mt-1 rounded-[14px] px-3 py-2 text-[13.5px] leading-snug whitespace-pre-line ' +
+          'mt-1 rounded-xl px-3 py-2 text-sm leading-snug whitespace-pre-line ' +
           (isBuyer
-            ? 'rounded-tl-[4px] bg-white/[0.04] text-neutral-100'
-            : 'rounded-tr-[4px] bg-sand-300/[0.08] text-neutral-50 ring-1 ring-sand-300/25')
+            ? 'rounded-tl border border-white/[0.08] bg-surface-elevated text-neutral-100'
+            : 'rounded-tr border border-sand-300/25 bg-sand-300/[0.08] text-neutral-50')
         }
       >
         {isVoicePlaceholderBody(bodyText) ? (
-          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-400">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-400">
             <Microphone size={13} aria-hidden="true" />
             {voiceLabel}
           </span>

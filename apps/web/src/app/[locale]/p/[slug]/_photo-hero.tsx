@@ -53,7 +53,7 @@ export function PhotoHero({
   const extraCount = photos.length - 5; // photos hidden behind the last mosaic tile
 
   const tileClass =
-    'group relative block overflow-hidden bg-white/[0.02] transition';
+    'group relative block overflow-hidden bg-surface-elevated transition-opacity duration-150 ease-out hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50';
 
   return (
     <section className="relative">
@@ -61,7 +61,7 @@ export function PhotoHero({
       <button
         type="button"
         onClick={() => setLightboxIndex(0)}
-        className={`${tileClass} h-[44vh] max-h-[400px] min-h-[280px] w-full cursor-zoom-in rounded-[16px] md:hidden`}
+        className={`${tileClass} h-[44vh] max-h-[400px] min-h-[280px] w-full cursor-zoom-in rounded-2xl md:hidden`}
         aria-label={viewAllLabel}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -74,7 +74,7 @@ export function PhotoHero({
           fetchPriority="high"
           loading="eager"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-neutral-950/70 via-transparent to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-canvas/75 via-transparent to-transparent" />
         {aiBadge}
       </button>
 
@@ -84,7 +84,7 @@ export function PhotoHero({
           <button
             type="button"
             onClick={() => setLightboxIndex(0)}
-            className={`${tileClass} col-span-2 row-span-2 cursor-zoom-in rounded-l-[20px]`}
+            className={`${tileClass} col-span-2 row-span-2 cursor-zoom-in rounded-l-2xl`}
             aria-label={altText}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -93,7 +93,7 @@ export function PhotoHero({
               srcSet={hero.srcSet}
               sizes="(min-width: 1180px) 560px, 50vw"
               alt={altText}
-              className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+              className="h-full w-full object-cover"
               fetchPriority="high"
               loading="eager"
             />
@@ -109,8 +109,8 @@ export function PhotoHero({
                 type="button"
                 onClick={() => setLightboxIndex(i + 1)}
                 className={`${tileClass} cursor-zoom-in ${
-                  isTopRight ? 'rounded-tr-[20px]' : ''
-                } ${isBottomRight ? 'rounded-br-[20px]' : ''}`}
+                  isTopRight ? 'rounded-tr-2xl' : ''
+                } ${isBottomRight ? 'rounded-br-2xl' : ''}`}
                 aria-label={p.caption ?? altText}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -119,11 +119,11 @@ export function PhotoHero({
                   srcSet={p.srcSet}
                   sizes="(min-width: 1180px) 280px, 25vw"
                   alt={p.caption ?? titleFallback}
-                  className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+                  className="h-full w-full object-cover"
                   loading="lazy"
                 />
                 {isLast && extraCount > 0 && (
-                  <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-[20px] font-semibold text-white backdrop-blur-[1px]">
+                  <span className="absolute inset-0 flex items-center justify-center bg-canvas/60 font-mono text-xl font-semibold tabular-nums text-neutral-50 backdrop-blur-[1px]">
                     +{extraCount}
                   </span>
                 )}
@@ -135,7 +135,7 @@ export function PhotoHero({
         <button
           type="button"
           onClick={() => setLightboxIndex(0)}
-          className={`${tileClass} hidden h-[52vh] max-h-[560px] min-h-[380px] w-full cursor-zoom-in rounded-[20px] md:block`}
+          className={`${tileClass} hidden h-[52vh] max-h-[560px] min-h-[380px] w-full cursor-zoom-in rounded-2xl md:block`}
           aria-label={altText}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -144,11 +144,11 @@ export function PhotoHero({
             srcSet={hero.srcSet}
             sizes="(min-width: 1180px) 1100px, 100vw"
             alt={altText}
-            className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+            className="h-full w-full object-cover"
             fetchPriority="high"
             loading="eager"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-neutral-950/55 via-transparent to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-canvas/60 via-transparent to-transparent" />
           {aiBadge}
         </button>
       )}
@@ -159,9 +159,9 @@ export function PhotoHero({
         <button
           type="button"
           onClick={() => setLightboxIndex(0)}
-          className="absolute bottom-4 right-4 z-10 inline-flex min-h-11 items-center gap-2 rounded-full border border-white/20 bg-black/55 px-4 text-[13px] font-medium text-white backdrop-blur-md transition hover:bg-black/75 active:scale-[0.98]"
+          className="absolute bottom-4 right-4 z-10 inline-flex min-h-11 items-center gap-2 rounded-full border border-white/20 bg-canvas/80 px-4 text-sm font-medium text-neutral-100 backdrop-blur-md transition-colors duration-150 ease-out hover:bg-canvas/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
         >
-          <Images size={16} weight="bold" />
+          <Images size={16} weight="bold" aria-hidden="true" />
           {viewAllLabel}
         </button>
       )}

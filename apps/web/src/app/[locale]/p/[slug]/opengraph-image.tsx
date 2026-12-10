@@ -67,7 +67,7 @@ export default async function Image({
           width: '100%',
           height: '100%',
           display: 'flex',
-          backgroundColor: '#0a0a0a',
+          backgroundColor: '#0C0B0A',
           color: '#f5f5f4',
           position: 'relative',
           fontFamily: 'sans-serif',
@@ -128,7 +128,7 @@ export default async function Image({
             flexDirection: 'column',
             justifyContent: 'space-between',
             padding: '56px 48px',
-            backgroundColor: '#0a0a0a',
+            backgroundColor: '#0C0B0A',
           }}
         >
           <div

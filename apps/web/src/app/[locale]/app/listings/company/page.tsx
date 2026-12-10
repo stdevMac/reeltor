@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { ImageSquare } from '@phosphor-icons/react/dist/ssr';
 import { eq, inArray } from 'drizzle-orm';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { agentProfile, db, users } from '@reeltor/db';
@@ -9,7 +10,7 @@ import { getVisibleScope } from '@/lib/org-context';
 import { formatPrice } from '@/lib/format-price';
 import { StatusBadge } from '../../../_components/status-badge';
 import type { ListingStatus } from '../_components/listings-list';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { APP_BADGE, APP_CARD, APP_EYEBROW } from '@/components/app-chrome';
 
 export async function generateMetadata({
   params,
@@ -107,39 +108,39 @@ export default async function CompanyListingsPage({
   return (
     <section>
       <header>
-        <h1 className="font-display text-[34px] font-semibold leading-[1.05] tracking-tighter text-neutral-50">
+        <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 sm:text-4xl">
           {t('company.title')}
         </h1>
-        <p className="mt-2 max-w-[64ch] text-[14px] leading-relaxed text-neutral-400">
+        <p className="mt-2 max-w-[64ch] text-sm leading-relaxed text-neutral-400">
           {t('company.subtitle')}
         </p>
-        <p className="mt-3 inline-flex items-center rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-400">
+        <p className={`mt-3 ${APP_BADGE} text-neutral-400`}>
           {t('company.readOnly')}
         </p>
       </header>
 
       {isEmpty ? (
-        <div className="mt-12 rounded-[28px] border border-white/[0.06] bg-white/[0.015] p-10">
-          <p className="max-w-[60ch] text-[14.5px] leading-relaxed text-neutral-400">
+        <div className={`mt-10 ${APP_CARD} p-8 sm:p-10`}>
+          <p className="max-w-[60ch] text-sm leading-relaxed text-neutral-400">
             {t('company.empty')}
           </p>
         </div>
       ) : (
         <div className="mt-8">
           <p className={`mb-2 ${APP_EYEBROW} text-neutral-400`}>
-            {t('count', { count: teamListings.length })}
+            <span className="tabular-nums">{t('count', { count: teamListings.length })}</span>
           </p>
-          <ul className="divide-y divide-white/[0.05]">
+          <ul className="divide-y divide-white/[0.06]">
             {teamListings.map((listing) => (
               <li key={listing.id}>
                 <Link
                   href={`/${locale}/app/listings/company/${listing.id}`}
-                  className="-mx-1 flex min-w-0 items-center gap-3 rounded-lg px-1 py-4 transition hover:bg-white/[0.015]"
+                  className="-mx-1 flex min-w-0 items-center gap-3 rounded-lg px-1 py-4 transition-colors duration-150 ease-out hover:bg-white/[0.02]"
                 >
                   <Thumbnail url={coverUrlByListing.get(listing.id) ?? null} />
                   <div className="flex min-w-0 flex-1 flex-col gap-2 sm:grid sm:grid-cols-[1fr_auto_auto_auto] sm:items-center sm:gap-6">
                     <div className="min-w-0">
-                      <div className="truncate text-[15.5px] text-neutral-100">
+                      <div className="truncate text-base text-neutral-100">
                         {listing.addressPublicPart ?? listing.addressFull}
                       </div>
                       <div className={`mt-0.5 truncate ${APP_EYEBROW} text-neutral-400`}>
@@ -151,7 +152,7 @@ export default async function CompanyListingsPage({
                       status={listing.status as ListingStatus}
                       label={statusLabels[listing.status as ListingStatus]}
                     />
-                    <span className="ml-auto font-mono text-[13px] text-neutral-300 sm:ml-0">
+                    <span className="ml-auto font-mono text-sm tabular-nums text-neutral-300 sm:ml-0">
                       {formatPrice(
                         listing.priceCents,
                         listing.currency,
@@ -174,21 +175,9 @@ function Thumbnail({ url }: { url: string | null }) {
     return (
       <div
         aria-hidden="true"
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/[0.06] bg-white/[0.02] text-neutral-500"
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-surface-elevated text-neutral-500"
       >
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          aria-hidden="true"
-        >
-          <rect x="3" y="3" width="18" height="18" rx="2" />
-          <circle cx="8.5" cy="8.5" r="1.5" />
-          <path d="m21 15-5-5L5 21" />
-        </svg>
+        <ImageSquare size={16} aria-hidden="true" />
       </div>
     );
   }

@@ -16,7 +16,7 @@ export function TryWhatsAppCta({
 
   const href = buildWaHref({ phoneDigits: digits, text: prefill });
   const classes = [
-    'inline-flex min-h-11 items-center justify-center rounded-full border border-emerald-400/35 bg-emerald-400/10 px-5 py-3 text-center text-[14.5px] font-semibold text-emerald-100 transition hover:border-emerald-300/60 hover:bg-emerald-400/15 active:scale-[0.98]',
+    'inline-flex min-h-11 items-center justify-center rounded-lg border border-emerald-400/35 bg-emerald-400/10 px-5 py-3 text-center text-sm font-semibold text-emerald-100 transition-colors duration-150 ease-out hover:border-emerald-300/60 hover:bg-emerald-400/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
     className,
   ]
     .filter(Boolean)

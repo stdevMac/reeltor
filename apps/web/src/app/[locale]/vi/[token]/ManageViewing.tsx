@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { LISTING_EYEBROW } from '@/components/public/listing-chrome';
+import { LISTING_CARD, LISTING_EYEBROW } from '@/components/public/listing-chrome';
 
 export function ManageViewing(props: {
   token: string;
@@ -47,16 +47,16 @@ export function ManageViewing(props: {
   }
 
   return (
-    <div className="rounded-[16px] border border-white/[0.08] bg-white/[0.02] p-6">
-      <h1 className="font-display text-[28px] font-semibold tracking-tight text-neutral-50">
+    <div className={LISTING_CARD}>
+      <h1 className="font-display text-2xl font-semibold tracking-tight text-neutral-50 sm:text-3xl">
         {props.labels.manageTitle}
       </h1>
-      <dl className="mt-5 space-y-3 text-[14px]">
+      <dl className="mt-5 space-y-3 text-sm">
         <div>
           <dt className={LISTING_EYEBROW}>
             {props.labels.manageWhen}
           </dt>
-          <dd className="mt-1 text-neutral-100">{props.whenText}</dd>
+          <dd className="mt-1 font-mono tabular-nums text-neutral-100">{props.whenText}</dd>
         </div>
         {props.listingLabel && (
           <div>
@@ -69,7 +69,7 @@ export function ManageViewing(props: {
       </dl>
 
       {cancelled ? (
-        <p className="mt-6 text-[14px] text-neutral-300">
+        <p className="mt-6 text-sm text-neutral-300">
           {props.labels.manageCancelled}
         </p>
       ) : (
@@ -77,25 +77,27 @@ export function ManageViewing(props: {
           type="button"
           disabled={busy}
           onClick={cancel}
-          className="mt-6 inline-flex min-h-[44px] items-center rounded-full border border-white/15 px-4 text-[14px] text-neutral-100 disabled:opacity-40"
+          className="mt-6 inline-flex min-h-11 items-center rounded-full border border-white/[0.14] bg-surface-elevated px-5 text-sm font-medium text-neutral-100 transition-colors duration-150 ease-out hover:border-white/[0.24] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 disabled:opacity-40"
         >
           {props.labels.manageCancel}
         </button>
       )}
 
       {error && (
-        <p className="mt-3 text-[13px] text-rose-300">
+        <p className="mt-3 text-xs text-rose-300">
           {props.labels.manageCancelError}
         </p>
       )}
 
       {props.rescheduleHref && (
-        <Link
-          href={props.rescheduleHref}
-          className="mt-4 inline-block text-[13.5px] text-sand-100 underline-offset-2 hover:underline"
-        >
-          {props.labels.manageReschedule}
-        </Link>
+        <div className="mt-4">
+          <Link
+            href={props.rescheduleHref}
+            className="inline-flex min-h-11 items-center text-sm font-medium text-sand-200 underline-offset-4 transition-colors duration-150 ease-out hover:text-sand-100 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+          >
+            {props.labels.manageReschedule}
+          </Link>
+        </div>
       )}
     </div>
   );

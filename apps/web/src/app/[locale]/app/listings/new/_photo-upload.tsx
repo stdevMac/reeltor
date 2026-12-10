@@ -2,6 +2,8 @@
 
 import { useCallback, useRef, useState } from 'react';
 import Image from 'next/image';
+import { X } from '@phosphor-icons/react';
+import { APP_EYEBROW } from '@/components/app-chrome';
 
 const MAX_FILE_MB = 20;
 const MAX_FILES = 20;
@@ -138,13 +140,13 @@ export function PhotoUpload({ labels }: PhotoUploadProps) {
         onDragEnter={() => setIsDragOver(true)}
         onDragLeave={() => setIsDragOver(false)}
         onClick={() => inputRef.current?.click()}
-        className={`cursor-pointer rounded-lg border border-dashed px-6 py-8 text-center transition ${
+        className={`cursor-pointer rounded-xl border border-dashed px-6 py-8 text-center transition-colors duration-150 ease-out ${
           isDragOver
-            ? 'border-sand-300/40 bg-white/[0.06]'
-            : 'border-white/15 bg-white/[0.02] hover:border-white/25 hover:bg-white/[0.04]'
+            ? 'border-sand-300/40 bg-surface-hover'
+            : 'border-white/[0.12] bg-surface-elevated hover:border-white/[0.20] hover:bg-surface-hover'
         }`}
       >
-        <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-400">
+        <p className={`${APP_EYEBROW} text-neutral-400`}>
           {uploading > 0 ? labels.uploading : labels.dropHint}
         </p>
         <input
@@ -159,7 +161,7 @@ export function PhotoUpload({ labels }: PhotoUploadProps) {
       </div>
 
       {error && (
-        <p className="mt-2 text-[12.5px] text-rose-300">{error}</p>
+        <p className="mt-2 text-xs text-rose-300">{error}</p>
       )}
 
       {photos.length > 0 && (
@@ -167,7 +169,7 @@ export function PhotoUpload({ labels }: PhotoUploadProps) {
           {photos.map((photo, i) => (
             <div
               key={photo.r2Key}
-              className="group relative aspect-square overflow-hidden rounded-md bg-white/[0.04]"
+              className="group relative aspect-square overflow-hidden rounded-lg border border-white/[0.08] bg-surface-elevated"
             >
               <Image
                 src={photo.previewUrl}
@@ -184,9 +186,9 @@ export function PhotoUpload({ labels }: PhotoUploadProps) {
                   e.stopPropagation();
                   removePhoto(i);
                 }}
-                className="absolute right-1 top-1 hidden rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] text-white group-hover:block"
+                className="absolute right-1 top-1 inline-flex h-6 w-6 items-center justify-center rounded-md bg-black/70 text-neutral-100 transition-colors duration-150 ease-out hover:bg-black/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/60"
               >
-                ✕
+                <X size={12} weight="bold" aria-hidden="true" />
               </button>
             </div>
           ))}

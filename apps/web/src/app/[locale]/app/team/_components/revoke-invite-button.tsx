@@ -6,6 +6,7 @@ import { useRouter } from '@/i18n/navigation';
 import { useToast } from '@/components/toast';
 import { revokeInviteAction } from '../_actions';
 import { teamErrorMessage } from '../_error-message';
+import { APP_BTN_SECONDARY } from '@/components/app-chrome';
 
 /** Ghost button that cancels a pending invitation. Manager-only. */
 export function RevokeInviteButton({
@@ -34,7 +35,7 @@ export function RevokeInviteButton({
           }
         })
       }
-      className="shrink-0 rounded-full border border-white/10 bg-white/[0.02] px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-200 transition hover:border-white/20 disabled:opacity-50"
+      className={`${APP_BTN_SECONDARY} min-h-9 shrink-0 px-3 py-1.5 text-xs`}
     >
       {label}
     </button>

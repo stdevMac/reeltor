@@ -7,6 +7,7 @@
  * available as a secondary text link for exclusive/pre-publication inventory.
  */
 import Link from 'next/link';
+import { APP_CARD } from '@/components/app-chrome';
 import {
   PortalLinkPaste,
   type PortalLinkPasteLabels,
@@ -24,8 +25,8 @@ export function EmptyListings({
   pasteLabels: PortalLinkPasteLabels;
 }) {
   return (
-    <div className="mt-12 rounded-[28px] border border-white/[0.06] bg-white/[0.015] p-10">
-      <p className="max-w-[60ch] text-[14.5px] leading-relaxed text-neutral-400">
+    <div className={`mt-10 ${APP_CARD} p-8 sm:p-10`}>
+      <p className="max-w-[60ch] text-sm leading-relaxed text-neutral-400">
         {body}
       </p>
       <div className="mt-8 max-w-xl">
@@ -39,7 +40,7 @@ export function EmptyListings({
       <div className="mt-6">
         <Link
           href={`/${locale}/app/listings/new`}
-          className="text-[13px] text-neutral-400 underline underline-offset-4 transition hover:text-neutral-200"
+          className="text-sm text-neutral-400 underline underline-offset-4 transition-colors duration-150 ease-out hover:text-neutral-200"
         >
           {manualCta}
         </Link>

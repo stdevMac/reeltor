@@ -121,7 +121,7 @@ export function SettingsTabs({
                 // RESP (mobile audit #9): shrink-0 keeps tabs on one scroll
                 // row; min-h-[44px] is the tap target; ring-inset focus (an
                 // offset ring would be clipped by the overflow-x container).
-                'relative -mb-px flex min-h-[44px] shrink-0 items-center rounded-t-md px-4 py-2.5 text-[13.5px] font-medium outline-none transition focus-visible:bg-white/[0.03] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sand-300/40 ' +
+                'relative -mb-px flex min-h-[44px] shrink-0 items-center rounded-t-md px-4 py-2.5 text-sm font-medium outline-none transition-colors duration-150 ease-out focus-visible:bg-surface-elevated focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sand-300/40 ' +
                 (on
                   ? 'border-b-2 border-sand-300 text-sand-100'
                   : 'border-b-2 border-transparent text-neutral-400 hover:text-neutral-200')

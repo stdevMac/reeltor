@@ -29,6 +29,7 @@ import {
 } from "@reeltor/listings";
 import { publicDownload } from "@reeltor/storage-notify/r2";
 import Link from "next/link";
+import { ArrowLeft, ArrowUpRight } from "@phosphor-icons/react/dist/ssr";
 import { ListingForm } from "../_form";
 import {
   refreshMatchScoresAction,
@@ -61,7 +62,13 @@ import {
 import { AnalyticsPanel } from "./_components/analytics-panel";
 import { RentalRequirementsCard } from "./_components/rental-requirements-card";
 import { formatPrice } from "@/lib/format-price";
-import { APP_EYEBROW } from "@/components/app-chrome";
+import {
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+  APP_EYEBROW,
+  APP_PANEL,
+} from "@/components/app-chrome";
 import { loadSamplePreview } from "@/lib/sample-preview";
 import { loadListingDetailData } from "@/lib/listing-detail-data";
 import { getVisibleScope } from "@/lib/org-context";
@@ -760,7 +767,7 @@ export default async function EditListingPage({
             <img
               src={samplePreview.coverUrl}
               alt={tListings("samplePhotoAlt")}
-              className="aspect-[16/9] w-full max-w-[720px] rounded-[20px] object-cover"
+              className="aspect-[16/9] w-full max-w-[720px] rounded-2xl object-cover"
             />
           ) : null}
         </div>
@@ -791,7 +798,7 @@ export default async function EditListingPage({
               controls
               preload="metadata"
               poster={samplePreview.coverUrl}
-              className="aspect-video w-full max-w-[820px] rounded-[20px] bg-black"
+              className="aspect-video w-full max-w-[820px] rounded-2xl bg-black"
             />
           ) : (
             listingVideos.length > 0 && (
@@ -860,9 +867,7 @@ export default async function EditListingPage({
               <button
                 type="submit"
                 className={
-                  listing.isPublished
-                    ? "rounded-full border border-white/10 px-4 py-2 text-[13px] font-medium text-neutral-300 transition hover:bg-white/[0.04]"
-                    : "rounded-full bg-sand-200 px-4 py-2 text-[13px] font-medium text-neutral-950 transition hover:bg-sand-100 active:scale-[0.98]"
+                  listing.isPublished ? APP_BTN_SECONDARY : APP_BTN_PRIMARY
                 }
               >
                 {listing.isPublished
@@ -876,9 +881,10 @@ export default async function EditListingPage({
                   href={`/${locale}/p/${listing.publicSlug}`}
                   target="_blank"
                   rel="noopener"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-3 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-200 transition hover:border-sand-300/50 hover:text-sand-100"
+                  className={`${APP_BTN_SECONDARY} min-h-9 px-3 py-1.5 text-xs`}
                 >
-                  {tEditor("viewPublicPage")} ↗
+                  {tEditor("viewPublicPage")}
+                  <ArrowUpRight size={13} aria-hidden="true" />
                 </Link>
                 <CopyLink
                   value={publicListingUrlAbsolute(listing.publicSlug, locale)}
@@ -891,12 +897,12 @@ export default async function EditListingPage({
           {/* Autonomous viewing bookings. When on, buyers can request a
               viewing from the public page / in-chat AI within the agent's
               availability windows (configured at /app/availability). */}
-          <div className="flex flex-wrap items-center gap-3 rounded-md border border-white/[0.06] bg-white/[0.015] px-3 py-3">
+          <div className={`${APP_PANEL} flex flex-wrap items-center gap-3`}>
             <div className="flex-1">
               <p className={`${APP_EYEBROW} text-sand-200`}>
                 {tEditor("acceptsViewings")}
               </p>
-              <p className="mt-1.5 max-w-[60ch] text-[13px] leading-relaxed text-neutral-400">
+              <p className="mt-1.5 max-w-[60ch] text-sm leading-relaxed text-neutral-400">
                 {tEditor("acceptsViewingsHint")}
               </p>
             </div>
@@ -904,9 +910,7 @@ export default async function EditListingPage({
               <button
                 type="submit"
                 className={
-                  listing.acceptsViewings
-                    ? "rounded-full border border-white/10 px-4 py-2 text-[13px] font-medium text-neutral-300 transition hover:bg-white/[0.04]"
-                    : "rounded-full bg-sand-200 px-4 py-2 text-[13px] font-medium text-neutral-950 transition hover:bg-sand-100 active:scale-[0.98]"
+                  listing.acceptsViewings ? APP_BTN_SECONDARY : APP_BTN_PRIMARY
                 }
               >
                 {listing.acceptsViewings
@@ -960,7 +964,7 @@ export default async function EditListingPage({
             <h2 className={`${APP_EYEBROW} text-sand-200`}>
               {`${tListings("visibility.public")} / ${tListings("visibility.private")}`}
             </h2>
-            <p className="mt-3 max-w-[60ch] text-[13.5px] leading-relaxed text-neutral-400">
+            <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-neutral-400">
               {tListings("visibilityHint")}
             </p>
             <ul className="mt-6 max-w-[480px] space-y-2">
@@ -1016,14 +1020,14 @@ export default async function EditListingPage({
               <form action={refreshMatches}>
                 <button
                   type="submit"
-                  className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-200 transition hover:text-sand-100"
+                  className="text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100"
                 >
                   {tMatching("refresh")}
                 </button>
               </form>
             )}
           </div>
-          <p className="mt-3 max-w-[48ch] text-[13.5px] leading-relaxed text-neutral-400">
+          <p className="mt-3 max-w-[48ch] text-sm leading-relaxed text-neutral-400">
             {tMatching("panelSubtitle")}
           </p>
           {matchingEnabled ? (
@@ -1038,15 +1042,15 @@ export default async function EditListingPage({
               {!whatsappPaired && matchingRows.length > 0 && (
                 <a
                   href={`/${locale}/app/whatsapp`}
-                  className="mt-3 inline-flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-200 hover:text-sand-100"
+                  className="mt-3 inline-flex items-center gap-2 text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100"
                 >
                   {tMatching("connectWhatsappCta")}
                 </a>
               )}
             </>
           ) : (
-            <div className="mt-5 rounded-2xl border border-white/[0.06] bg-white/[0.015] px-4 py-4">
-              <p className="text-[13.5px] leading-relaxed text-neutral-300">
+            <div className={`mt-5 ${APP_CARD} p-4`}>
+              <p className="text-sm leading-relaxed text-neutral-300">
                 {tMatching("modal.errorPlanRequired")}
               </p>
             </div>
@@ -1083,15 +1087,16 @@ export default async function EditListingPage({
     <section>
       <Link
         href={`/${locale}/app/listings`}
-        className="-my-2 inline-flex min-h-9 items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-400 transition hover:text-neutral-100"
+        className="-my-2 inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-100"
       >
-        <span aria-hidden="true">←</span> {tListings("title")}
+        <ArrowLeft size={14} aria-hidden="true" />
+        {tListings("title")}
       </Link>
       <div className="mb-8 mt-5">
-        <h1 className="font-display text-[28px] font-semibold leading-[1.1] tracking-tighter text-neutral-50">
+        <h1 className="font-display text-2xl font-semibold leading-tight tracking-tight text-neutral-50 sm:text-3xl">
           {listingHeadline}
         </h1>
-        <div className="mt-1 font-mono text-[11.5px] uppercase tracking-[0.14em] text-neutral-400">
+        <div className="mt-1 font-mono text-xs text-neutral-400">
           {listing.slug}
         </div>
       </div>
@@ -1099,7 +1104,7 @@ export default async function EditListingPage({
       {sp.error === "sample_read_only" && (
         <div
           role="alert"
-          className="mb-6 max-w-[720px] rounded-2xl border border-sand-300/25 bg-sand-300/[0.06] px-4 py-3 text-[13.5px] leading-relaxed text-sand-100"
+          className="mb-6 max-w-[720px] rounded-2xl border border-sand-300/25 bg-sand-300/[0.06] px-4 py-3 text-sm leading-relaxed text-sand-100"
         >
           {tListings("sampleReadOnly")}
         </div>
@@ -1109,7 +1114,7 @@ export default async function EditListingPage({
       {sp.error === "listing_limit_exceeded" && (
         <div
           role="alert"
-          className="mb-6 max-w-[720px] rounded-2xl border surface-error px-4 py-3 text-[13.5px] leading-relaxed"
+          className="mb-6 max-w-[720px] rounded-2xl border surface-error px-4 py-3 text-sm leading-relaxed"
         >
           {tListingsNew("error.listing_limit_exceeded")}
         </div>
@@ -1158,14 +1163,14 @@ function SampleReadOnlyNotice({
   imageAlt?: string;
 }) {
   return (
-    <div className="max-w-[720px] overflow-hidden rounded-[20px] border border-sand-300/20 bg-sand-300/[0.035]">
+    <div className="max-w-[720px] overflow-hidden rounded-2xl border border-sand-300/20 bg-sand-300/[0.04]">
       <div className="flex flex-col items-start gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
-        <p className="max-w-[58ch] text-[13.5px] leading-relaxed text-neutral-300">
+        <p className="max-w-[58ch] text-sm leading-relaxed text-neutral-300">
           {body}
         </p>
         <Link
           href={`/${locale}/app/listings/new`}
-          className="inline-flex shrink-0 items-center rounded-full bg-sand-200 px-4 py-2 text-[13px] font-semibold text-neutral-950 transition hover:bg-sand-100 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-200/70"
+          className={`${APP_BTN_PRIMARY} shrink-0`}
         >
           {action}
         </Link>
@@ -1198,16 +1203,16 @@ function VisibilityRow({
     next,
   );
   return (
-    <li className="flex items-center justify-between gap-3 border-b border-white/[0.04] py-2">
-      <span className="text-[13.5px] text-neutral-200">{label}</span>
+    <li className="flex items-center justify-between gap-3 border-b border-white/[0.06] py-2.5">
+      <span className="text-sm text-neutral-200">{label}</span>
       <form action={toggle}>
         <button
           type="submit"
           aria-label={`${label}: ${isPublic ? labels.public : labels.private}`}
           className={
             isPublic
-              ? "rounded-full border border-sand-300/40 bg-sand-300/[0.08] px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-sand-100"
-              : "rounded-full border border-white/10 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-400"
+              ? "rounded-md border border-sand-300/40 bg-sand-300/[0.08] px-2.5 py-1 text-xs font-medium text-sand-100 transition-colors duration-150 ease-out hover:bg-sand-300/[0.14]"
+              : "rounded-md border border-white/[0.08] bg-surface-elevated px-2.5 py-1 text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:border-white/[0.16] hover:text-neutral-200"
           }
         >
           {isPublic ? labels.public : labels.private}

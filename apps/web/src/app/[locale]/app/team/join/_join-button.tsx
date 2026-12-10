@@ -6,6 +6,7 @@ import { useRouter } from '@/i18n/navigation';
 import { useToast } from '@/components/toast';
 import { acceptInviteAction } from '../_actions';
 import { teamErrorMessage } from '../_error-message';
+import { APP_BTN_PRIMARY } from '@/components/app-chrome';
 
 export function JoinButton({
   token,
@@ -45,10 +46,10 @@ export function JoinButton({
   if (mismatch) {
     return (
       <div data-testid="join-mismatch" className="text-center">
-        <p className="text-[15px] font-medium text-neutral-100">
+        <p className="text-base font-medium text-neutral-100">
           {mismatchTitle}
         </p>
-        <p className="mt-1.5 text-[13.5px] leading-relaxed text-neutral-400">
+        <p className="mt-1.5 text-sm leading-relaxed text-neutral-400">
           {mismatchBody}
         </p>
       </div>
@@ -89,7 +90,7 @@ export function JoinButton({
             }
           })
         }
-        className="inline-flex max-w-full items-center justify-center gap-2 rounded-full bg-sand-200 px-5 py-2.5 text-[14px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition active:scale-[0.98] hover:bg-sand-100 disabled:opacity-50"
+        className={`${APP_BTN_PRIMARY} max-w-full`}
       >
         <span className="truncate">{pending ? joining : accept}</span>
       </button>

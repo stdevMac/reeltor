@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { getLocale, getTranslations, setRequestLocale } from 'next-intl/server';
+import { APP_BTN_PRIMARY, APP_EYEBROW } from '@/components/app-chrome';
 
 // Next.js supports metadata on not-found files; without it the tab keeps the
 // marketing layout's default title on a 404.
@@ -20,19 +21,19 @@ export default async function LocaleNotFound() {
   return (
     <main className="grid min-h-[100dvh] place-items-center px-6 py-20">
       <div className="max-w-[58ch] text-center">
-        <div className="text-[11.5px] font-medium uppercase tracking-[0.1em] text-neutral-400">
+        <div className={`${APP_EYEBROW} text-neutral-400`}>
           {t('label')}
         </div>
-        <h1 className="mt-6 font-display text-[34px] font-semibold leading-[1.1] tracking-tighter text-neutral-50 md:text-[44px]">
+        <h1 className="mt-6 font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 md:text-4xl">
           {t('title')}
         </h1>
-        <p className="mx-auto mt-5 max-w-[48ch] text-[15px] leading-relaxed text-neutral-400">
+        <p className="mx-auto mt-5 max-w-[48ch] text-base leading-relaxed text-neutral-400">
           {t('body')}
         </p>
         <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
           <Link
             href={`/${locale}`}
-            className="inline-flex min-h-11 items-center rounded-full bg-sand-200 px-5 py-2.5 text-[14px] font-medium text-neutral-950 transition hover:bg-sand-100 active:scale-[0.98]"
+            className={`${APP_BTN_PRIMARY} min-h-11`}
           >
             {t('homeCta')}
           </Link>

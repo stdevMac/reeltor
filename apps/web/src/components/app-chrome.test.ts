@@ -1,14 +1,41 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { APP_EYEBROW } from './app-chrome';
+import {
+  APP_BADGE,
+  APP_BTN_GHOST,
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+  APP_EYEBROW,
+  APP_INPUT,
+  APP_KEYCAP,
+  APP_PANEL,
+} from './app-chrome';
 
 describe('APP_EYEBROW', () => {
-  it('matches the sidebar sans label and never uses mono', () => {
-    expect(APP_EYEBROW).toBe(
-      'text-[10.5px] font-semibold uppercase tracking-[0.12em]',
-    );
+  it('uses clean sentence-case sans without uppercase or wide tracking', () => {
+    expect(APP_EYEBROW).toBe('text-xs font-medium tracking-normal');
     expect(APP_EYEBROW).not.toContain('font-mono');
+    expect(APP_EYEBROW).not.toContain('uppercase');
+    expect(APP_EYEBROW).not.toMatch(/tracking-\[0\./);
+  });
+
+  it('exports shared warm-stone chrome tokens on the 4px nested radius scale', () => {
+    expect(APP_CARD).toContain('rounded-2xl');
+    expect(APP_CARD).toContain('bg-surface');
+    expect(APP_PANEL).toContain('rounded-xl');
+    expect(APP_PANEL).toContain('bg-surface-elevated');
+    expect(APP_BTN_PRIMARY).toContain('rounded-lg');
+    expect(APP_BTN_PRIMARY).toContain('bg-sand-200');
+    expect(APP_BTN_PRIMARY).not.toContain('transition-all');
+    expect(APP_BTN_SECONDARY).toContain('rounded-lg');
+    expect(APP_BTN_SECONDARY).toContain('bg-surface-elevated');
+    expect(APP_BTN_GHOST).toContain('rounded-lg');
+    expect(APP_INPUT).toContain('rounded-lg');
+    expect(APP_KEYCAP).toContain('rounded-md');
+    expect(APP_KEYCAP).toContain('font-mono');
+    expect(APP_BADGE).toContain('rounded-md');
   });
 
   it('is the settings Field and Team section label', () => {
@@ -215,8 +242,11 @@ describe('APP_EYEBROW', () => {
     expect(picker).toMatch(
       /className=\{`\$\{APP_EYEBROW\} text-neutral-500`\}/,
     );
-    expect(picker).toMatch(
+    expect(picker).not.toMatch(
       /className="mt-3 font-mono text-\[10\.5px\] uppercase tracking-\[0\.16em\]/,
+    );
+    expect(picker).toMatch(
+      /aria-expanded=\{showAdvanced\}[\s\S]*?text-xs font-medium/,
     );
   });
 

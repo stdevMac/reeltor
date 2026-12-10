@@ -2,6 +2,7 @@
 
 import { useFormStatus } from 'react-dom';
 import type { ReactNode } from 'react';
+import { APP_BTN_PRIMARY } from '@/components/app-chrome';
 
 /**
  * Submit button that reflects the parent `<form action={...}>`'s pending
@@ -27,7 +28,7 @@ export function SubmitButton({
       type="submit"
       disabled={pending}
       aria-busy={pending}
-      className={className}
+      className={className ?? APP_BTN_PRIMARY}
     >
       {pending ? pendingLabel : children}
     </button>

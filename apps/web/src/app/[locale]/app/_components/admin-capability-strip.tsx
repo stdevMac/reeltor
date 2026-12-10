@@ -47,7 +47,7 @@ export function AdminCapabilityStrip({
   return (
     <div
       data-testid="admin-capability-strip"
-      className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/20 bg-emerald-400/[0.045] px-4 py-2.5 text-[12.5px] text-emerald-100"
+      className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-400/25 bg-surface px-4 py-2.5 text-sm text-emerald-100"
     >
       <div className="flex min-w-0 items-center gap-2.5">
         <span
@@ -59,7 +59,7 @@ export function AdminCapabilityStrip({
       <div className="flex shrink-0 items-center gap-2">
         <Link
           href={`/${locale}/app/settings?tab=integrations`}
-          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/30 bg-emerald-400/10 px-3 py-1 font-mono text-[10.5px] uppercase tracking-[0.12em] text-emerald-100 transition hover:bg-emerald-400/20"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/25 bg-emerald-400/10 px-3 py-1.5 text-xs font-medium text-emerald-100 transition-colors duration-150 ease-out hover:bg-emerald-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
         >
           <SlidersHorizontal size={12} weight="bold" aria-hidden="true" />
           {configureLabel}
@@ -68,9 +68,9 @@ export function AdminCapabilityStrip({
           type="button"
           onClick={onDismiss}
           aria-label={dismissLabel}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-full text-emerald-200/70 transition hover:bg-white/10 hover:text-emerald-100"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-emerald-200/80 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
         >
-          <X size={14} />
+          <X size={14} weight="bold" aria-hidden="true" />
         </button>
       </div>
     </div>

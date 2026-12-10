@@ -1,13 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CircleNotch, WhatsappLogo, X } from '@phosphor-icons/react';
 import {
   buildWhatsAppShare,
   parseRevealForce,
   revealStorageKey,
   shouldRevealOnLoad,
 } from './video-reveal.logic';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BTN_PRIMARY,
+  APP_CARD,
+  APP_EYEBROW,
+} from '@/components/app-chrome';
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -22,7 +27,7 @@ export interface VideoRevealLabels {
   copied: string;
   viewReel: string; // dismiss
   saveVertical: string; // optional 9:16 download
-  close: string; // aria-label for ✕
+  close: string; // aria-label for close button
 }
 
 interface VideoRevealProps {
@@ -43,62 +48,6 @@ interface VideoApiData {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Confetti — a single restrained, one-shot drift in brand colors.    */
-/*  Sand / emerald / warm-white only (no purple/blue per project rule).*/
-/* ------------------------------------------------------------------ */
-
-const CONFETTI_COLORS = ['#e7d8c2', '#d8c3a3', '#6ee7b7', '#f4ede2'];
-const CONFETTI_COUNT = 28;
-
-interface ConfettiPiece {
-  left: number;
-  delay: number;
-  duration: number;
-  size: number;
-  color: string;
-  rounded: boolean;
-}
-
-function makeConfetti(): ConfettiPiece[] {
-  return Array.from({ length: CONFETTI_COUNT }, (_, i) => ({
-    left: (i / CONFETTI_COUNT) * 100 + (Math.random() * 6 - 3),
-    delay: Math.random() * 320,
-    duration: 1800 + Math.random() * 900,
-    size: 5 + Math.random() * 6,
-    color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
-    rounded: i % 2 === 0,
-  }));
-}
-
-function Confetti() {
-  // Generated once, client-side only (the overlay never SSRs), so there's no
-  // hydration concern despite the randomness.
-  const [pieces] = useState<ConfettiPiece[]>(makeConfetti);
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 overflow-hidden"
-    >
-      {pieces.map((p, i) => (
-        <span
-          key={i}
-          className="confetti-piece absolute top-0 block"
-          style={{
-            left: `${p.left}%`,
-            width: `${p.size}px`,
-            height: `${p.size}px`,
-            backgroundColor: p.color,
-            borderRadius: p.rounded ? '9999px' : '2px',
-            animationDelay: `${p.delay}ms`,
-            animationDuration: `${p.duration}ms`,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /*  VideoReveal                                                        */
 /* ------------------------------------------------------------------ */
 
@@ -116,7 +65,6 @@ export function VideoReveal({
   const [verticalUrl, setVerticalUrl] = useState<string | null>(null);
   const [slug, setSlug] = useState<string | null>(publicSlug);
   const [copied, setCopied] = useState(false);
-  const [reduceMotion, setReduceMotion] = useState(false);
   const primaryRef = useRef<HTMLAnchorElement | HTMLButtonElement | null>(null);
   const restoreFocusRef = useRef<Element | null>(null);
 
@@ -148,9 +96,6 @@ export function VideoReveal({
     }
 
     restoreFocusRef.current = document.activeElement;
-    setReduceMotion(
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-    );
     setOpen(true);
   }, [videoId, status, completedAt]);
 
@@ -230,35 +175,21 @@ export function VideoReveal({
       aria-modal="true"
       aria-labelledby={headingId}
       data-testid="video-reveal"
-      className="reveal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-canvas/80 p-4 backdrop-blur-xl"
+      className="reveal-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-canvas/85 p-4 backdrop-blur-xl"
       onMouseDown={(e) => {
         // Backdrop click (not a click that started inside the card) closes.
         if (e.target === e.currentTarget) close();
       }}
     >
-      {!reduceMotion && <Confetti />}
-
-      <div className="reveal-card relative w-full max-w-md overflow-hidden rounded-[2.5rem] border border-sand-200/30 bg-canvas/95 p-7 shadow-2xl shadow-black/50 sm:p-8">
+      <div className={`${APP_CARD} reveal-card relative w-full max-w-md overflow-hidden border-sand-200/25 p-6 shadow-2xl shadow-black/50 sm:p-7`}>
         {/* Close */}
         <button
           type="button"
           onClick={close}
           aria-label={labels.close}
-          className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full text-neutral-400 transition hover:bg-white/[0.06] hover:text-neutral-100"
+          className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-100"
         >
-          <svg
-            className="h-4 w-4"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M6 18L18 6M6 6l12 12"
-            />
-          </svg>
+          <X size={16} weight="bold" aria-hidden="true" />
         </button>
 
         {/* Eyebrow */}
@@ -269,16 +200,16 @@ export function VideoReveal({
         {/* Headline + address */}
         <h2
           id={headingId}
-          className="font-display mt-3 text-[26px] font-semibold leading-[1.08] tracking-tighter text-neutral-50"
+          className="font-display mt-3 text-2xl font-semibold leading-tight tracking-tight tabular-nums text-neutral-50"
         >
           {labels.title}
         </h2>
         {address && (
-          <p className="mt-1.5 text-[13.5px] text-neutral-400">{address}</p>
+          <p className="mt-1.5 text-sm text-neutral-400">{address}</p>
         )}
 
         {/* The reel itself, framed */}
-        <div className="mt-5 overflow-hidden rounded-2xl border border-white/[0.08] bg-black">
+        <div className="mt-5 overflow-hidden rounded-xl border border-white/[0.08] bg-black">
           {previewUrl ? (
             <video
               src={previewUrl}
@@ -290,7 +221,12 @@ export function VideoReveal({
             />
           ) : (
             <div className="flex aspect-video items-center justify-center">
-              <span className="inline-block h-5 w-5 animate-spin rounded-full border-2 border-sand-300/40 border-t-sand-200" />
+              <CircleNotch
+                size={20}
+                weight="bold"
+                aria-hidden="true"
+                className="animate-spin text-sand-200 motion-reduce:animate-none"
+              />
             </div>
           )}
         </div>
@@ -303,9 +239,9 @@ export function VideoReveal({
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex w-full items-center justify-center gap-2 rounded-full bg-sand-200 px-5 py-3 text-[14px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition hover:bg-sand-100 active:scale-[0.99]"
+              className={`${APP_BTN_PRIMARY} w-full py-2.5`}
             >
-              <WhatsAppGlyph />
+              <WhatsappLogo size={16} weight="fill" aria-hidden="true" />
               {labels.shareWhatsApp}
             </a>
           ) : (
@@ -315,7 +251,7 @@ export function VideoReveal({
               ref={primaryRef as React.RefObject<HTMLButtonElement>}
               type="button"
               onClick={close}
-              className="flex w-full items-center justify-center gap-2 rounded-full bg-sand-200 px-5 py-3 text-[14px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition hover:bg-sand-100 active:scale-[0.99]"
+              className={`${APP_BTN_PRIMARY} w-full py-2.5`}
             >
               {labels.viewReel}
             </button>
@@ -326,7 +262,7 @@ export function VideoReveal({
               <button
                 type="button"
                 onClick={handleCopy}
-                className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-400 transition hover:text-neutral-100"
+                className="text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-100"
               >
                 {copied ? labels.copied : labels.copyLink}
               </button>
@@ -335,7 +271,7 @@ export function VideoReveal({
               <button
                 type="button"
                 onClick={() => window.open(verticalUrl, '_blank')}
-                className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-400 transition hover:text-neutral-100"
+                className="text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-100"
               >
                 {labels.saveVertical}
               </button>
@@ -344,7 +280,7 @@ export function VideoReveal({
               <button
                 type="button"
                 onClick={close}
-                className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-400 transition hover:text-neutral-100"
+                className="text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-100"
               >
                 {labels.viewReel}
               </button>
@@ -353,13 +289,5 @@ export function VideoReveal({
         </div>
       </div>
     </div>
-  );
-}
-
-function WhatsAppGlyph() {
-  return (
-    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.9 9.9 0 0 0 4.79 1.22h.01c5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2Zm0 18.15h-.01a8.2 8.2 0 0 1-4.18-1.15l-.3-.18-3.11.82.83-3.04-.2-.31a8.23 8.23 0 0 1-1.26-4.39c0-4.54 3.7-8.24 8.24-8.24a8.2 8.2 0 0 1 5.83 2.42 8.18 8.18 0 0 1 2.41 5.83c0 4.54-3.7 8.24-8.24 8.24Zm4.52-6.16c-.25-.12-1.47-.72-1.69-.81-.23-.08-.39-.12-.56.13-.16.25-.64.81-.79.97-.14.17-.29.19-.54.06-.25-.12-1.05-.39-1.99-1.23-.74-.66-1.23-1.47-1.38-1.72-.14-.25-.01-.38.11-.51.11-.11.25-.29.37-.43.13-.14.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.12-.56-1.34-.76-1.84-.2-.48-.41-.42-.56-.43h-.48c-.17 0-.43.06-.66.31-.22.25-.86.85-.86 2.07 0 1.22.89 2.4 1.01 2.56.12.17 1.75 2.67 4.23 3.74.59.26 1.05.41 1.41.52.59.19 1.13.16 1.56.1.48-.07 1.47-.6 1.68-1.18.21-.58.21-1.07.14-1.18-.06-.1-.22-.16-.47-.28Z" />
-    </svg>
   );
 }

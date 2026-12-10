@@ -25,7 +25,7 @@ export function HelpLink({
       href={helpHref(locale, slug)}
       data-help-slug={slug}
       className={
-        'inline-flex min-h-8 items-center whitespace-nowrap font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-400 underline decoration-white/15 underline-offset-[5px] transition hover:text-neutral-100 hover:decoration-sand-300/50 ' +
+        'inline-flex min-h-8 items-center whitespace-nowrap text-xs font-medium text-neutral-400 underline decoration-white/20 underline-offset-4 transition-colors duration-150 ease-out hover:text-neutral-100 hover:decoration-sand-300/60 ' +
         className
       }
     >

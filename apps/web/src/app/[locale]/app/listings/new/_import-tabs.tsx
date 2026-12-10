@@ -37,10 +37,10 @@ export function ImportMethodTabs({
               role="tab"
               aria-selected={on}
               onClick={() => setActive(tab.id)}
-              className={`rounded-full px-4 py-1.5 text-[13px] font-medium transition ${
+              className={`rounded-lg px-4 py-2 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ${
                 on
                   ? 'bg-sand-200 text-neutral-950'
-                  : 'border border-white/10 bg-white/[0.02] text-neutral-300 hover:border-white/25 hover:text-neutral-100'
+                  : 'border border-white/[0.08] bg-surface-elevated text-neutral-300 hover:border-white/[0.16] hover:text-neutral-100'
               }`}
             >
               {tab.label}

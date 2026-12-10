@@ -24,7 +24,7 @@ export function WhatsappRoleFlow({
   return (
     <ol
       aria-label={ariaLabel}
-      className="grid grid-cols-1 gap-2 rounded-2xl border border-white/[0.06] bg-neutral-950/40 p-3 sm:grid-cols-3"
+      className="grid grid-cols-1 gap-2 rounded-2xl border border-white/[0.08] bg-surface p-3 sm:grid-cols-3"
     >
       {steps.map((step, index) => (
         <li
@@ -40,14 +40,14 @@ export function WhatsappRoleFlow({
               "w-full rounded-xl border px-3 py-2 text-center " +
               (step.featured
                 ? "border-sand-300/25 bg-sand-300/[0.06]"
-                : "border-white/[0.06] bg-white/[0.02]")
+                : "border-white/[0.08] bg-surface-elevated")
             }
           >
-            <p className="text-[11.5px] font-semibold text-neutral-100">
+            <p className="text-xs font-semibold text-neutral-100">
               {step.label}
             </p>
             {step.detail && (
-              <p className="mt-0.5 text-[10.5px] text-neutral-400">
+              <p className="mt-0.5 text-xs text-neutral-400">
                 {step.detail}
               </p>
             )}

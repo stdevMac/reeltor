@@ -7,6 +7,7 @@
  */
 import { useRef, useState, type ChangeEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { APP_BTN_SECONDARY, APP_CARD } from '@/components/app-chrome';
 
 export interface FlyerImportLabels {
   title: string;
@@ -73,9 +74,9 @@ export function ImportFromFlyer({
   }
 
   return (
-    <section className="rounded-xl border border-white/10 bg-white/[0.02] p-4">
+    <section className={APP_CARD}>
       <h2 className="text-sm font-medium text-sand-100">{labels.title}</h2>
-      <p className="mt-1 text-[13px] text-sand-300">{labels.description}</p>
+      <p className="mt-1 text-sm text-sand-300">{labels.description}</p>
       <input
         ref={inputRef}
         type="file"
@@ -90,12 +91,12 @@ export function ImportFromFlyer({
         type="button"
         disabled={pending}
         onClick={() => inputRef.current?.click()}
-        className="mt-3 rounded-lg border border-white/15 px-3 py-2 text-[13px] text-sand-100 disabled:opacity-60"
+        className={`mt-4 ${APP_BTN_SECONDARY}`}
       >
         {pending ? labels.submitting : labels.submit}
       </button>
       {error && (
-        <p role="alert" className="mt-2 text-[13px] text-amber-200">
+        <p role="alert" className="mt-2 text-xs text-amber-200">
           {error}
         </p>
       )}

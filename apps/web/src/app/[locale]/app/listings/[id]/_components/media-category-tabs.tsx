@@ -29,13 +29,13 @@ export function MediaCategoryTabs({
             aria-pressed={isActive}
             onClick={() => onSelect(cat.tag)}
             className={
-              'rounded-full border px-3.5 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.16em] transition ' +
+              'rounded-lg border px-3.5 py-1.5 text-xs font-medium tabular-nums transition-colors duration-150 ease-out ' +
               (isActive
                 ? 'border-sand-300/60 bg-sand-300/[0.12] text-sand-100'
-                : 'border-white/10 bg-white/[0.02] text-neutral-400 hover:border-white/20 hover:text-neutral-200')
+                : 'border-white/[0.08] bg-surface-elevated text-neutral-400 hover:border-white/[0.16] hover:text-neutral-200')
             }
           >
-            {label} <span className="text-neutral-500">{cat.count}</span>
+            {label} <span className="text-neutral-400">{cat.count}</span>
           </button>
         );
       })}

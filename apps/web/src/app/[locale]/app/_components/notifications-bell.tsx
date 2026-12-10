@@ -745,17 +745,17 @@ export function NotificationsBell({
               data-placement={geometry.placement}
               data-modal={isModal ? 'true' : 'false'}
               tabIndex={-1}
-              className="pointer-events-auto fixed z-[1] flex w-72 flex-col overflow-hidden rounded-xl border border-white/[0.09] bg-neutral-900 shadow-2xl shadow-neutral-950/50 outline-none"
+              className="pointer-events-auto fixed z-[1] flex w-72 flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-surface shadow-2xl shadow-black/50 outline-none"
               style={{
                 top: geometry.top,
                 left: geometry.left,
                 maxHeight: geometry.maxHeight,
               }}
             >
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] px-3 py-2">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] px-3 py-2">
                 <p
                   id={titleId}
-                  className="min-w-0 flex-1 font-mono text-[10px] uppercase tracking-[0.16em] text-sand-200/80"
+                  className="min-w-0 flex-1 font-sans text-xs font-medium text-sand-200"
                 >
                   {resolvedLabels.title}
                 </p>
@@ -765,7 +765,7 @@ export function NotificationsBell({
                       type="button"
                       onClick={markAll}
                       disabled={pending}
-                      className="min-h-11 min-w-11 rounded-md px-1.5 py-0.5 text-[10.5px] leading-tight text-neutral-400 transition hover:text-neutral-100 disabled:opacity-50"
+                      className="min-h-11 min-w-11 rounded-lg px-2 py-1 text-xs font-medium leading-tight text-neutral-300 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-100 disabled:opacity-50"
                     >
                       {resolvedLabels.markRead}
                     </button>
@@ -775,9 +775,9 @@ export function NotificationsBell({
                     aria-label={resolvedLabels.close}
                     title={resolvedLabels.close}
                     onClick={() => closePanel()}
-                    className="flex min-h-11 min-w-11 items-center justify-center rounded-md text-neutral-400 transition hover:bg-white/[0.05] hover:text-neutral-100"
+                    className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-neutral-400 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-100"
                   >
-                    <X size={17} aria-hidden="true" />
+                    <X size={16} weight="bold" aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -789,26 +789,26 @@ export function NotificationsBell({
               {error && (
                 <p
                   role="alert"
-                  className="shrink-0 border-b border-rose-400/20 bg-rose-500/[0.08] px-3 py-2 text-[11.5px] text-rose-100"
+                  className="shrink-0 border-b border-rose-400/20 bg-rose-500/[0.08] px-3 py-2 text-xs text-rose-100"
                 >
                   {error}
                 </p>
               )}
 
               {rows.length === 0 ? (
-                <p className="min-h-0 flex-1 overflow-y-auto px-3 py-6 text-center text-[12px] text-neutral-500">
+                <p className="min-h-0 flex-1 overflow-y-auto px-3 py-6 text-center text-xs text-neutral-400">
                   {resolvedLabels.empty}
                 </p>
               ) : (
                 <ul
                   data-testid="notifications-list"
-                  className="min-h-0 flex-1 overflow-y-auto py-1"
+                  className="min-h-0 flex-1 divide-y divide-white/[0.04] overflow-y-auto py-1"
                 >
                   {rows.map((r) => (
                     <li
                       key={r.id}
                       className={
-                        'flex items-start gap-2 px-3 py-2 text-[12px] ' +
+                        'flex items-start gap-2 px-3 py-2.5 text-xs ' +
                         (r.read ? 'text-neutral-400' : 'text-neutral-100')
                       }
                     >
@@ -818,12 +818,12 @@ export function NotificationsBell({
                           className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-sand-300"
                         />
                       )}
-                      <span className="flex-1 min-w-0">
-                        <span className="block leading-snug break-words">
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words leading-snug">
                           {r.message}
                         </span>
                         {r.when && (
-                          <span className="mt-0.5 block font-mono text-[10px] text-neutral-500">
+                          <span className="mt-1 block font-mono text-[11px] tabular-nums text-neutral-500">
                             {r.when}
                           </span>
                         )}
@@ -849,13 +849,13 @@ export function NotificationsBell({
         aria-expanded={open}
         data-testid="notifications-bell-trigger"
         onClick={() => setOpen((v) => !v)}
-        className="relative flex h-11 w-11 min-h-11 min-w-11 items-center justify-center rounded-xl border border-white/[0.07] bg-white/[0.025] text-neutral-300 transition hover:border-sand-300/25 hover:bg-sand-300/[0.05] hover:text-neutral-100 active:scale-[0.97]"
+        className="relative flex h-11 w-11 min-h-11 min-w-11 items-center justify-center rounded-lg border border-white/[0.08] bg-surface text-neutral-300 transition-colors duration-150 ease-out hover:border-sand-300/30 hover:bg-surface-hover hover:text-neutral-100"
       >
         <Bell size={18} weight="regular" aria-hidden="true" />
         {badge !== null && (
           <span
             aria-hidden="true"
-            className="absolute -right-1 -top-1 flex min-w-[16px] items-center justify-center rounded-full bg-sand-300 px-1 font-mono text-[9px] font-semibold leading-none text-neutral-950"
+            className="absolute -right-1 -top-1 flex min-w-[16px] items-center justify-center rounded-full bg-sand-300 px-1 font-mono text-[10px] font-semibold tabular-nums leading-none text-neutral-950"
             style={{ height: 16 }}
           >
             {badge}

@@ -1,5 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
+import { ArrowRight } from '@phosphor-icons/react/dist/ssr';
 
 export interface PublicFooterProps {
   /** Marketing home (`/${locale}`) — both the logo and the wordmark link here. */
@@ -67,13 +68,13 @@ export function PublicFooter({
   legal,
 }: PublicFooterProps) {
   return (
-    <footer className={`mt-16 border-t border-white/[0.06] pt-9 ${className ?? ''}`}>
+    <footer className={`mt-16 border-t border-white/[0.08] pt-8 ${className ?? ''}`}>
       <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <Link
             href={homeHref}
             aria-label={brand}
-            className="inline-flex items-center gap-2.5 text-neutral-100 transition hover:text-sand-100"
+            className="inline-flex items-center gap-2.5 text-neutral-100 transition-colors duration-150 ease-out hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
           >
             <Image
               src="/brand/reeltor-mark.svg"
@@ -83,34 +84,34 @@ export function PublicFooter({
               aria-hidden="true"
               className="h-7 w-7 shrink-0"
             />
-            <span className="font-display text-[18px] font-semibold tracking-tighter">
+            <span className="font-display text-lg font-semibold tracking-tight">
               {brand}
             </span>
           </Link>
-          <p className="mt-2.5 max-w-[42ch] text-[13px] leading-relaxed text-neutral-400">
+          <p className="mt-2.5 max-w-[44ch] text-sm leading-relaxed text-neutral-400">
             {whatIs}
           </p>
         </div>
         {cta && (
           <Link
             href={cta.href}
-            className="inline-flex shrink-0 min-h-11 items-center gap-1.5 rounded-full bg-sand-200 px-5 py-2.5 text-[14px] font-semibold text-neutral-950 shadow-sm transition hover:bg-sand-100 active:scale-[0.98]"
+            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full bg-sand-200 px-5 py-2.5 text-sm font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
           >
             <span>{cta.label}</span>
-            <span aria-hidden="true">→</span>
+            <ArrowRight size={15} weight="bold" aria-hidden="true" />
           </Link>
         )}
       </div>
-      <div className="mt-7 flex flex-col gap-2 border-t border-white/[0.04] pt-5 text-[11.5px] leading-relaxed text-neutral-400 sm:flex-row sm:items-start sm:justify-between sm:gap-10">
+      <div className="mt-7 flex flex-col gap-2 border-t border-white/[0.06] pt-5 text-xs leading-relaxed text-neutral-400 sm:flex-row sm:items-center sm:justify-between sm:gap-10">
         {disclosure ? (
           <p className="max-w-[70ch]">
-            <span className="font-medium uppercase tracking-[0.1em] text-neutral-400">
+            <span className="font-medium text-neutral-300">
               {poweredBy}
             </span>{' '}
             {disclosure}
           </p>
         ) : (
-          <span className="font-medium uppercase tracking-[0.1em] text-neutral-400">
+          <span className="font-medium text-neutral-300">
             {poweredBy}
           </span>
         )}
@@ -121,19 +122,19 @@ export function PublicFooter({
           >
             <Link
               href={legal.termsHref}
-              className="inline-flex min-h-11 items-center underline decoration-white/20 underline-offset-2 transition hover:text-neutral-200 hover:decoration-white/40"
+              className="inline-flex min-h-11 items-center underline decoration-white/20 underline-offset-4 transition-colors duration-150 ease-out hover:text-neutral-200 hover:decoration-white/40"
             >
               {legal.termsLabel}
             </Link>
             <Link
               href={legal.privacyHref}
-              className="inline-flex min-h-11 items-center underline decoration-white/20 underline-offset-2 transition hover:text-neutral-200 hover:decoration-white/40"
+              className="inline-flex min-h-11 items-center underline decoration-white/20 underline-offset-4 transition-colors duration-150 ease-out hover:text-neutral-200 hover:decoration-white/40"
             >
               {legal.privacyLabel}
             </Link>
           </nav>
         )}
-        <span className="shrink-0 whitespace-nowrap">{rights}</span>
+        <span className="shrink-0 whitespace-nowrap tabular-nums">{rights}</span>
       </div>
     </footer>
   );

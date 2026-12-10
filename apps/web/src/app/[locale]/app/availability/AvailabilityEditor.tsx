@@ -1,13 +1,20 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { CaretRight } from '@phosphor-icons/react';
 import { Select, selectCls } from '@/components/select';
 import { saveAvailabilityAction } from './_actions';
 import { saveAvailabilityErrorLabel } from './_save-error';
 import { TimezoneForm } from './_components/timezone-form';
 import { OverridesEditor, type OverrideRow } from './OverridesEditor';
 import { generateCalendarFeedTokenAction } from './_actions';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_EYEBROW,
+  APP_INPUT,
+  APP_PANEL,
+} from '@/components/app-chrome';
 
 const DAY_INDICES = [0, 1, 2, 3, 4, 5, 6];
 
@@ -89,10 +96,7 @@ type Labels = {
 };
 
 
-const inputCls =
-  // RESP (mobile audit #13): visible focus-visible ring (outline-none alone left
-  // no focus indicator). Matches the shared inputCls/selectCls treatment.
-  'w-full rounded-md border border-white/10 bg-white/[0.02] px-3 py-2 text-[14.5px] text-neutral-100 outline-none transition focus:border-sand-300/60 focus:bg-white/[0.04] focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas';
+const inputCls = APP_INPUT + ' tabular-nums';
 
 export function AvailabilityEditor(props: {
   timezone: string;
@@ -188,10 +192,10 @@ export function AvailabilityEditor(props: {
   return (
     <section className="max-w-3xl">
       <div>
-        <h1 className="font-display text-[34px] font-semibold leading-[1.05] tracking-tighter text-neutral-50">
+        <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50">
           {labels.title}
         </h1>
-        <p className="mt-3 max-w-[60ch] text-[14.5px] leading-relaxed text-neutral-400">
+        <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-neutral-400">
           {labels.description}
         </p>
         <TimezoneForm
@@ -222,24 +226,24 @@ export function AvailabilityEditor(props: {
                   bookingsEnabledDefault: e.target.checked,
                 }))
               }
-              className="mt-1 h-4 w-4 shrink-0 rounded border-white/20 bg-white/[0.04] accent-sand-200"
+              className="mt-1 h-4 w-4 shrink-0 rounded border-white/20 bg-surface-elevated accent-sand-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
             />
             <span>
-              <span className="block text-[14.5px] text-neutral-100">
+              <span className="block text-sm font-medium text-neutral-100">
                 {labels.bookingsEnabled}
               </span>
-              <span className="mt-1 block text-[12.5px] leading-relaxed text-neutral-400">
+              <span className="mt-1 block text-xs leading-relaxed text-neutral-400">
                 {labels.bookingsEnabledHint}
               </span>
             </span>
           </label>
           {!settings.bookingsEnabledDefault && (
-            <p className="rounded-md border border-amber-400/25 bg-amber-400/[0.06] px-3 py-2 text-[12.5px] text-amber-200">
+            <p className="rounded-lg border border-amber-400/25 bg-amber-400/[0.06] px-3 py-2 text-xs text-amber-200">
               {labels.bookingsDisabledWarning}
             </p>
           )}
           {windows.length === 0 && (
-            <p className="text-[13.5px] text-neutral-400">
+            <p className="text-sm text-neutral-400">
               {labels.emptyWindows}
             </p>
           )}
@@ -248,10 +252,10 @@ export function AvailabilityEditor(props: {
               <div
                 key={i}
                 className={
-                  'rounded-md border bg-white/[0.015] px-3 py-3 ' +
+                  'rounded-xl border bg-surface p-3 ' +
                   (invalidWindows[i]
                     ? 'border-rose-400/40'
-                    : 'border-white/[0.06]')
+                    : 'border-white/[0.08]')
                 }
               >
                 {/* RESP (mobile audit #4): three w-32 controls (~411px) plus
@@ -265,7 +269,7 @@ export function AvailabilityEditor(props: {
                   </span>
                   <span className="mt-1.5 block">
                     <Select
-                      wrapperClassName="w-full sm:w-32"
+                      wrapperClassName="w-full sm:w-36"
                       value={String(w.weekday)}
                       onChange={(e) =>
                         updateWindow(i, { weekday: Number(e.target.value) })
@@ -313,13 +317,13 @@ export function AvailabilityEditor(props: {
                 <button
                   type="button"
                   onClick={() => removeWindow(i)}
-                  className="rounded-full border border-white/10 px-3.5 py-2 text-[12.5px] text-neutral-300 transition hover:border-white/25 hover:bg-white/[0.04]"
+                  className={`${APP_BTN_SECONDARY} min-h-9 px-3 py-1.5 text-xs text-neutral-300`}
                 >
                   {labels.remove}
                 </button>
                 </div>
                 {invalidWindows[i] && (
-                  <p className="mt-2 text-[12.5px] text-rose-300">
+                  <p className="mt-2 text-xs text-rose-300">
                     {labels.windowEndBeforeStart}
                   </p>
                 )}
@@ -329,7 +333,7 @@ export function AvailabilityEditor(props: {
           <button
             type="button"
             onClick={addWindow}
-            className="rounded-full border border-white/15 bg-white/[0.02] px-3.5 py-1.5 text-[12.5px] text-neutral-200 transition hover:border-white/25 hover:bg-white/[0.04]"
+            className={APP_BTN_SECONDARY}
           >
             {labels.addWindow}
           </button>
@@ -338,26 +342,26 @@ export function AvailabilityEditor(props: {
         {/* Advanced booking rules — collapsed by default; the heading is the
             toggle. Defaults work for most agents, so this stays out of the way
             until someone wants to fine-tune slot length, buffers, notice, etc. */}
-        <div className="grid grid-cols-1 gap-7 border-t border-white/[0.06] pt-8 md:grid-cols-[200px_1fr] md:gap-12">
+        <div className="grid grid-cols-1 gap-7 border-t border-white/[0.08] pt-8 md:grid-cols-[200px_1fr] md:gap-12">
           <div>
             <button
               type="button"
               onClick={() => setShowAdvanced((v) => !v)}
               aria-expanded={showAdvanced}
-              className="flex min-h-9 items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-sand-200 transition hover:text-sand-100"
+              className={`flex min-h-9 items-center gap-2 rounded-lg text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ${APP_EYEBROW}`}
             >
-              <span
+              <CaretRight
+                size={12}
+                weight="bold"
                 aria-hidden="true"
                 className={
-                  'text-[10px] transition-transform ' +
+                  'transition-transform duration-150 ease-out ' +
                   (showAdvanced ? 'rotate-90' : '')
                 }
-              >
-                ▸
-              </span>
+              />
               {labels.bookingRules}
             </button>
-            <p className="mt-2 text-[12px] leading-relaxed text-neutral-500">
+            <p className="mt-2 text-xs leading-relaxed text-neutral-400">
               {labels.bookingRulesHint}
             </p>
           </div>
@@ -418,11 +422,11 @@ export function AvailabilityEditor(props: {
 
 
       {labels.calendarFeed && (
-        <div className="mt-10 rounded-[16px] border border-white/[0.06] bg-white/[0.015] p-4" data-testid="calendar-feed">
+        <div className={`mt-10 ${APP_PANEL}`} data-testid="calendar-feed">
           <div className={`${APP_EYEBROW} text-sand-200`}>
             {labels.calendarFeed}
           </div>
-          <p className="mt-1 text-[13px] text-neutral-400">{labels.calendarFeedHint}</p>
+          <p className="mt-1 text-sm text-neutral-400">{labels.calendarFeedHint}</p>
           <CalendarFeedBlock
             locale={props.locale}
             initialUrl={props.calendarFeedUrl ?? null}
@@ -476,7 +480,7 @@ export function AvailabilityEditor(props: {
           type="button"
           onClick={save}
           disabled={saving || hasInvalidWindow}
-          className="rounded-full bg-sand-200 px-5 py-2.5 text-[14px] font-medium text-neutral-950 transition active:scale-[0.98] hover:bg-sand-100 disabled:cursor-not-allowed disabled:opacity-60"
+          className={APP_BTN_PRIMARY}
         >
           {saving ? labels.saving : labels.saveButton}
         </button>
@@ -484,7 +488,7 @@ export function AvailabilityEditor(props: {
           <span
             role="status"
             className={
-              'text-[13.5px] ' +
+              'text-sm ' +
               (msg.tone === 'ok' ? 'text-emerald-300' : 'text-rose-300')
             }
           >
@@ -523,14 +527,14 @@ function CalendarFeedBlock(props: {
         <input
           readOnly
           value={url}
-          className="min-w-0 flex-1 rounded border border-white/15 bg-transparent px-2 py-1.5 text-[12.5px] text-neutral-200"
+          className={`${APP_INPUT} min-w-0 flex-1 font-mono text-xs`}
         />
       )}
       <button
         type="button"
         disabled={busy}
         onClick={mint}
-        className="min-h-[36px] rounded-full border border-white/15 px-3 text-[12.5px] text-neutral-200 disabled:opacity-40"
+        className={`${APP_BTN_SECONDARY} min-h-9 px-3 py-1.5 text-xs`}
       >
         {url ? props.regenerateLabel : props.generateLabel}
       </button>
@@ -545,7 +549,7 @@ function CalendarFeedBlock(props: {
               /* ignore */
             }
           }}
-          className="min-h-[36px] rounded-full border border-white/15 px-3 text-[12.5px] text-neutral-200"
+          className={`${APP_BTN_SECONDARY} min-h-9 px-3 py-1.5 text-xs`}
         >
           {copied ? props.copiedLabel : props.copyLabel}
         </button>
@@ -562,7 +566,7 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-7 border-t border-white/[0.06] pt-8 md:grid-cols-[200px_1fr] md:gap-12">
+    <div className="grid grid-cols-1 gap-7 border-t border-white/[0.08] pt-8 md:grid-cols-[200px_1fr] md:gap-12">
       <div>
         <div className={`${APP_EYEBROW} text-sand-200`}>
           {label}
@@ -630,7 +634,7 @@ function NumberField({
         />
       </span>
       {hint && (
-        <span className="mt-1.5 block text-[12px] leading-relaxed text-neutral-400">
+        <span className="mt-1.5 block text-xs leading-relaxed text-neutral-400">
           {hint}
         </span>
       )}

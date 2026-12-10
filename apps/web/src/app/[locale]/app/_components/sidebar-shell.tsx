@@ -62,7 +62,7 @@ export function SidebarShell({
         // Hidden below lg — mobile uses the bottom tab bar instead (UX-5/RESP-1).
         // Collapsed width is a true icon rail (72px) so avatar/bell/icons can
         // center without looking left-padded for hidden labels.
-        'group/sidebar sticky top-0 z-30 hidden h-[100dvh] shrink-0 flex-col border-r border-white/[0.05] bg-canvas/85 backdrop-blur-md transition-[width] duration-200 ease-out lg:flex ' +
+        'group/sidebar sticky top-0 z-30 hidden h-[100dvh] shrink-0 flex-col border-r border-white/[0.08] bg-canvas/90 backdrop-blur-md transition-[width] duration-200 ease-out lg:flex ' +
         (collapsed ? 'lg:w-[72px]' : 'lg:w-[240px]')
       }
       aria-label={ariaLabel}
@@ -80,7 +80,7 @@ export function SidebarShell({
         aria-label={collapsed ? expandLabel : collapseLabel}
         aria-expanded={collapsed ? 'false' : 'true'}
         data-testid="sidebar-collapse-toggle"
-        className="mx-3 mb-2.5 hidden h-7 shrink-0 items-center justify-center rounded-md border border-white/[0.05] bg-canvas/60 text-neutral-400 transition hover:border-white/[0.12] hover:text-neutral-100 active:scale-[0.98] lg:flex lg:group-data-[hydrated=true]/sidebar:flex lg:group-data-[collapsed=true]/sidebar:mx-2"
+        className="mx-3 mb-3 hidden h-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-surface text-neutral-400 transition-colors duration-150 ease-out hover:border-white/[0.16] hover:bg-surface-hover hover:text-neutral-100 lg:flex lg:group-data-[hydrated=true]/sidebar:flex lg:group-data-[collapsed=true]/sidebar:mx-2"
       >
         {collapsed ? (
           <CaretDoubleRight size={14} weight="bold" />

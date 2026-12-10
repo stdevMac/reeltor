@@ -1,4 +1,5 @@
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { APP_BTN_PRIMARY, APP_EYEBROW, APP_PANEL } from '@/components/app-chrome';
+import { Select, selectCls } from '@/components/select';
 
 /**
  * Manager-only assignee picker. Server-rendered form (no client state) so a
@@ -23,7 +24,7 @@ export function AssignLead({
   if (options.length === 0) {
     return (
       <p
-        className="mt-4 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-500"
+        className="mt-4 text-xs font-medium text-neutral-400"
         data-testid="assign-lead-unavailable"
       >
         {labels.unavailable}
@@ -34,30 +35,31 @@ export function AssignLead({
   return (
     <form
       action={action}
-      className="mt-4 flex flex-wrap items-end gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.015] px-3 py-3"
+      className={`mt-4 flex flex-wrap items-end gap-3 ${APP_PANEL}`}
       data-testid="assign-lead"
     >
-      <label className="flex min-w-[12rem] flex-1 flex-col gap-1">
-        <span className={`${APP_EYEBROW} text-neutral-500`}>
+      <label className="flex min-w-[12rem] flex-1 flex-col gap-1.5">
+        <span className={`${APP_EYEBROW} text-neutral-400`}>
           {labels.title}
         </span>
-        <select
+        <Select
           name="toUserId"
           required
           defaultValue={options[0]!.userId}
           aria-label={labels.title}
-          className="rounded-full border border-white/15 bg-white/[0.03] py-1.5 pl-3 pr-8 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-100 outline-none transition hover:border-white/25 focus:border-sand-300/60"
+          wrapperClassName="w-full"
+          className={selectCls}
         >
           {options.map((m) => (
             <option key={m.userId} value={m.userId}>
               {m.name}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <button
         type="submit"
-        className="rounded-full bg-sand-200 px-4 py-1.5 text-[12.5px] font-medium text-neutral-950 transition active:scale-[0.98] hover:bg-sand-100"
+        className={APP_BTN_PRIMARY}
       >
         {labels.submit}
       </button>

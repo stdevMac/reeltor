@@ -68,7 +68,7 @@ export async function MobileTabBar({
       // the z-40 cookie consent panel on a fresh mobile session.
       // Total height = 60px content + home-indicator safe area. Padding lives
       // inside that calc so tab labels are not crushed on notched phones.
-      className="fixed inset-x-0 bottom-0 z-50 flex h-[calc(60px+env(safe-area-inset-bottom))] items-stretch border-t border-white/[0.06] bg-canvas/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-50 flex h-[calc(60px+env(safe-area-inset-bottom))] items-stretch border-t border-white/[0.08] bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
     >
       <MobileTabItems items={items} />
       <MoreButton

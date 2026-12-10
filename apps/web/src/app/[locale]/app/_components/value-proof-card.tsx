@@ -5,6 +5,7 @@ import {
   type HandledWithoutYou,
   type SpeedToLead,
 } from '@reeltor/db';
+import { APP_CARD, APP_EYEBROW } from '@/components/app-chrome';
 
 export interface ValueProofLabels {
   title: string;
@@ -93,31 +94,31 @@ export function ValueProofCard({
   });
 
   return (
-    <section className="rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-6 md:p-7">
+    <section className={APP_CARD}>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="font-display text-[18px] font-semibold tracking-tight text-neutral-50">
+        <h2 className="font-display text-lg font-semibold tracking-tight text-neutral-50">
           {labels.title}
         </h2>
-        <span className="text-[12px] text-neutral-500">{labels.since}</span>
+        <span className="text-xs text-neutral-400">{labels.since}</span>
       </div>
 
       {noSpeed && noStats && labels.empty ? (
-        <p className="mt-4 max-w-[58ch] text-[13.5px] leading-relaxed text-neutral-400">
+        <p className="mt-4 max-w-[58ch] text-sm leading-relaxed text-neutral-400">
           {labels.empty}
         </p>
       ) : (
         <div className="mt-6 grid grid-cols-1 gap-8 md:grid-cols-[1.2fr_1fr] md:gap-10">
           <div>
-            <div className="text-[12px] font-semibold uppercase tracking-[0.08em] text-sand-200">
+            <div className={`${APP_EYEBROW} text-sand-200`}>
               {labels.speedTitle}
             </div>
             {noSpeed ? (
-              <p className="mt-3 text-[13.5px] text-neutral-400">{labels.speedNoData}</p>
+              <p className="mt-3 text-sm text-neutral-400">{labels.speedNoData}</p>
             ) : (
               <ul className="mt-4 space-y-3.5">
                 {bars.map((b) => (
                   <li key={b.tone}>
-                    <div className="flex items-baseline justify-between gap-3 text-[12.5px]">
+                    <div className="flex items-baseline justify-between gap-3 text-xs">
                       <span className={b.tone === 'ai' ? 'font-medium text-neutral-100' : 'text-neutral-400'}>
                         {b.label}
                       </span>
@@ -125,8 +126,8 @@ export function ValueProofCard({
                         className={
                           'font-display tabular-nums tracking-tight ' +
                           (b.tone === 'ai'
-                            ? 'text-[20px] font-semibold text-sand-100'
-                            : 'text-[14px] text-neutral-300')
+                            ? 'text-xl font-semibold text-sand-100'
+                            : 'text-sm text-neutral-300')
                         }
                       >
                         {fmtDuration(b.seconds, labels, locale)}
@@ -134,7 +135,7 @@ export function ValueProofCard({
                     </div>
                     <div
                       aria-hidden="true"
-                      className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.05]"
+                      className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-elevated"
                     >
                       <div
                         className={
@@ -168,12 +169,12 @@ export function ValueProofCard({
 
 function Stat({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
   return (
-    <div className="flex flex-col rounded-[16px] border border-white/[0.05] bg-white/[0.02] px-3.5 py-3">
-      <dt className="order-2 mt-1 text-[11.5px] leading-snug text-neutral-400">{label}</dt>
+    <div className="flex flex-col rounded-xl bg-surface-elevated px-4 py-3">
+      <dt className="order-2 mt-1 text-xs leading-snug text-neutral-400">{label}</dt>
       <dd
         className={
           'order-1 font-display tracking-tighter tabular-nums ' +
-          (strong ? 'text-[26px] font-semibold text-sand-100' : 'text-[22px] font-semibold text-neutral-100')
+          (strong ? 'text-2xl font-semibold text-sand-100' : 'text-xl font-semibold text-neutral-100')
         }
       >
         {value}

@@ -70,32 +70,35 @@ export default async function DemoHubPage({
   if (res.kind !== 'ok') {
     const tTry = await getTranslations({ locale, namespace: 'try' });
     return (
-      <main className="min-h-screen bg-neutral-950 text-neutral-50">
+      <main className="min-h-screen bg-canvas text-neutral-50">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-5">
-          <Link href={`/${locale}`} className="text-[15px] font-semibold">
+          <Link href={`/${locale}`} className="font-display text-base font-semibold tracking-tight">
             {brand}
           </Link>
-          <nav className="flex items-center gap-4 text-[13px] text-neutral-400">
-            <Link href={`/${locale}/sign-in`} className="transition hover:text-neutral-100">
+          <nav className="flex items-center gap-4 text-sm text-neutral-400">
+            <Link
+              href={`/${locale}/sign-in`}
+              className="inline-flex min-h-11 items-center transition-colors duration-150 ease-out hover:text-neutral-100"
+            >
               {tTry('navSignIn')}
             </Link>
           </nav>
         </div>
 
         <section className="mx-auto max-w-[760px] px-5 pb-16 pt-16 text-center">
-          <p className="mx-auto mb-4 inline-flex rounded-full border border-sand-300/25 bg-sand-300/[0.06] px-3 py-1 text-[11px] font-medium uppercase tracking-[0.12em] text-sand-200">
+          <p className="mx-auto mb-4 inline-flex rounded-md border border-sand-300/25 bg-surface-elevated px-3 py-1 text-xs font-medium text-sand-200">
             {tTry('badge')}
           </p>
-          <h1 className="text-[36px] font-semibold leading-tight sm:text-[52px]">
+          <h1 className="font-display text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">
             {tTry('title')}
           </h1>
-          <p className="mx-auto mt-5 max-w-[58ch] text-[15px] leading-relaxed text-neutral-400 sm:text-[17px]">
+          <p className="mx-auto mt-5 max-w-[58ch] text-base leading-relaxed text-neutral-400 sm:text-lg">
             {tTry('subtitle', { brand })}
           </p>
           <div className="mt-8">
             <Link
               href={`/${locale}/sign-up`}
-              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-sand-200 px-6 py-3 text-[15px] font-semibold text-neutral-950 transition hover:bg-sand-100"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-sand-200 px-6 py-3 text-base font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
             >
               {tTry('endCta')}
             </Link>

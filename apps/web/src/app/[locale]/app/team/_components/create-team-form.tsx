@@ -14,7 +14,11 @@ import { useRouter } from '@/i18n/navigation';
 import { useToast } from '@/components/toast';
 import { createTeamAction } from '../_actions';
 import { teamErrorMessage } from '../_error-message';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BTN_PRIMARY,
+  APP_EYEBROW,
+  APP_INPUT,
+} from '@/components/app-chrome';
 
 /**
  * Plan-eligible solo path: a single name field that turns the current user into
@@ -68,7 +72,7 @@ export function CreateTeamForm() {
         submit();
       }}
     >
-      <p className="text-[13px] leading-relaxed text-neutral-400">
+      <p className="text-sm leading-relaxed text-neutral-400">
         {t('create.soloNote')}
       </p>
 
@@ -87,14 +91,14 @@ export function CreateTeamForm() {
           maxLength={ORG_NAME_UTF16_CEILING}
           required
           disabled={pending}
-          className="mt-1.5 w-full rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-[14px] text-neutral-100 outline-none transition placeholder:text-neutral-500 focus:border-sand-300/40 focus:ring-2 focus:ring-sand-300/30 disabled:opacity-50"
+          className={`mt-1.5 ${APP_INPUT}`}
         />
       </label>
 
       <button
         type="submit"
         disabled={pending}
-        className="mt-5 inline-flex items-center gap-2 rounded-full bg-sand-200 px-5 py-2.5 text-[14px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition active:scale-[0.98] hover:bg-sand-100 disabled:opacity-50"
+        className={`mt-5 ${APP_BTN_PRIMARY}`}
       >
         {pending ? t('create.creating') : t('create.cta')}
       </button>

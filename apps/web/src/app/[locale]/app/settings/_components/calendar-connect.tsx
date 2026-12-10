@@ -2,6 +2,11 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
+import {
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+} from '@/components/app-chrome';
 
 export function CalendarConnect(props: {
   configured: boolean;
@@ -49,16 +54,16 @@ export function CalendarConnect(props: {
   return (
     <section
       data-testid="calendar-connect"
-      className="rounded-[16px] border border-white/[0.06] bg-white/[0.015] p-5"
+      className={APP_CARD}
     >
-      <h2 className="font-display text-[20px] font-semibold text-neutral-50">
+      <h2 className="font-display text-xl font-semibold text-neutral-50">
         {t('calendarTitle')}
       </h2>
       {props.banner === 'connected' && (
-        <p className="mt-2 text-[13px] text-emerald-300">{t('calendarConnectedBanner')}</p>
+        <p className="mt-2 text-sm text-emerald-300">{t('calendarConnectedBanner')}</p>
       )}
       {(props.banner === 'error' || patchError) && (
-        <p role="alert" className="mt-2 text-[13px] text-rose-300">
+        <p role="alert" className="mt-2 text-sm text-rose-300">
           {t('calendarErrorBanner')}
         </p>
       )}
@@ -72,16 +77,16 @@ export function CalendarConnect(props: {
             // to Google. next/link soft-nav would not run that OAuth handshake.
             window.location.assign('/api/calendar/google/start');
           }}
-          className="mt-4 inline-flex min-h-[40px] items-center rounded-full bg-sand-200 px-4 text-[13px] font-medium text-neutral-950"
+          className={`mt-4 ${APP_BTN_PRIMARY}`}
         >
           {t('calendarConnect')}
         </button>
       ) : (
         <div className="mt-4 space-y-3">
-          <p className="text-[13.5px] text-neutral-300">
+          <p className="text-sm text-neutral-300">
             {t('calendarConnected', { email: conn.accountEmail ?? 'Google' })}
           </p>
-          <label className="flex items-center gap-2 text-[13px] text-neutral-200">
+          <label className="flex items-center gap-2 text-sm text-neutral-200">
             <input
               type="checkbox"
               checked={conn.readBusyEnabled}
@@ -94,7 +99,7 @@ export function CalendarConnect(props: {
             />
             {t('calendarReadBusy')}
           </label>
-          <label className="flex items-center gap-2 text-[13px] text-neutral-200">
+          <label className="flex items-center gap-2 text-sm text-neutral-200">
             <input
               type="checkbox"
               checked={conn.writeEventsEnabled}
@@ -108,7 +113,7 @@ export function CalendarConnect(props: {
             {t('calendarWriteEvents')}
           </label>
           {conn.lastSyncError && (
-            <p className="text-[12.5px] text-rose-300">
+            <p className="text-xs text-rose-300">
               {t('calendarSyncError', { error: conn.lastSyncError })}
             </p>
           )}
@@ -116,7 +121,7 @@ export function CalendarConnect(props: {
             type="button"
             disabled={busy}
             onClick={() => void patch({ disconnect: true })}
-            className="min-h-[36px] rounded-full border border-white/15 px-3 text-[12.5px] text-neutral-200 disabled:opacity-40"
+            className={`${APP_BTN_SECONDARY} min-h-9 px-3 py-1.5 text-xs`}
           >
             {t('calendarDisconnect')}
           </button>

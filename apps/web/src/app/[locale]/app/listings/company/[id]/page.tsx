@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { ArrowLeft } from '@phosphor-icons/react/dist/ssr';
 import { asc, eq } from 'drizzle-orm';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { agentProfile, db, listingPhotos, users } from '@reeltor/db';
@@ -12,7 +13,7 @@ import { getVisibleScope } from '@/lib/org-context';
 import { formatPrice } from '@/lib/format-price';
 import { StatusBadge } from '../../../../_components/status-badge';
 import type { ListingStatus } from '../../_components/listings-list';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { APP_BADGE, APP_EYEBROW } from '@/components/app-chrome';
 
 export async function generateMetadata({
   params,
@@ -117,21 +118,22 @@ export default async function CompanyListingDetailPage({
     <section>
       <Link
         href={`/${locale}/app/listings/company`}
-        className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-400 transition hover:text-neutral-100"
+        className="inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-100"
       >
-        <span aria-hidden="true">←</span> {t('company.backLink')}
+        <ArrowLeft size={14} aria-hidden="true" />
+        {t('company.backLink')}
       </Link>
 
       <div className="mb-8 mt-5">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-display text-[28px] font-semibold leading-[1.1] tracking-tighter text-neutral-50">
+          <h1 className="font-display text-2xl font-semibold leading-tight tracking-tight text-neutral-50 sm:text-3xl">
             {headline}
           </h1>
           <StatusBadge
             status={listing.status as ListingStatus}
             label={statusLabel}
           />
-          <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-400">
+          <span className={`${APP_BADGE} text-neutral-400`}>
             {t('company.readOnly')}
           </span>
         </div>
@@ -144,7 +146,7 @@ export default async function CompanyListingDetailPage({
           form (same transform as the public VideoHero); an R2 master presigns to
           a direct <video>. */}
       {video?.streamableUrl ? (
-        <div className="mb-8 aspect-video w-full max-w-[820px] overflow-hidden rounded-[20px] border border-white/[0.06] bg-black">
+        <div className="mb-8 aspect-video w-full max-w-[820px] overflow-hidden rounded-2xl border border-white/[0.08] bg-black">
           <iframe
             src={`https://streamable.com/e/${video.streamableUrl
               .replace(/.*streamable\.com\//, '')
@@ -163,21 +165,21 @@ export default async function CompanyListingDetailPage({
             controls
             preload="metadata"
             poster={photos[0]?.url ?? undefined}
-            className="aspect-video w-full max-w-[820px] rounded-[20px] bg-black"
+            className="aspect-video w-full max-w-[820px] rounded-2xl border border-white/[0.08] bg-black"
           />
         </div>
       ) : null}
 
       {/* Price + stats */}
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-y border-white/[0.06] py-5">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-y border-white/[0.08] py-5">
         {priceLabel && (
-          <span className="font-mono text-[22px] tracking-tight text-sand-200">
+          <span className="font-mono text-xl font-medium tabular-nums tracking-tight text-sand-200">
             {priceLabel}
           </span>
         )}
         {stats.map((s) => (
           <span key={s.label} className="flex items-baseline gap-1.5">
-            <span className="text-[16px] font-semibold text-neutral-100">
+            <span className="text-base font-semibold tabular-nums text-neutral-100">
               {s.value}
             </span>
             <span className={`${APP_EYEBROW} text-neutral-400`}>
@@ -193,7 +195,7 @@ export default async function CompanyListingDetailPage({
           <h2 className={`mb-3 ${APP_EYEBROW} text-sand-200`}>
             {t('company.description')}
           </h2>
-          <p className="whitespace-pre-line text-[15px] leading-relaxed text-neutral-200">
+          <p className="whitespace-pre-line text-sm leading-relaxed text-neutral-200 sm:text-base">
             {listing.descriptionLong}
           </p>
         </section>
@@ -215,7 +217,7 @@ export default async function CompanyListingDetailPage({
                   src={p.url}
                   alt={p.caption ?? ''}
                   loading="lazy"
-                  className="aspect-[4/3] w-full rounded-[14px] border border-white/[0.06] object-cover"
+                  className="aspect-[4/3] w-full rounded-xl border border-white/[0.08] object-cover"
                 />
               ) : null,
             )}

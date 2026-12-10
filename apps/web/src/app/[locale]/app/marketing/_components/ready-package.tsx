@@ -1,6 +1,13 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import {
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_EYEBROW,
+  APP_INPUT,
+  APP_PANEL,
+} from '@/components/app-chrome';
 import type { MarketingCampaignMeta } from '@/lib/marketing/campaign';
 import { assetProxyUrl, marketingShareText } from '@/lib/marketing/share';
 
@@ -236,10 +243,10 @@ export function ReadyPackage({
                       angle: variant.angle,
                     });
                   }}
-                  className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${
+                  className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors duration-150 ease-out ${
                     selected
                       ? 'border-sand-200 bg-sand-200 text-neutral-950'
-                      : 'border-white/10 text-neutral-300 hover:border-white/25 hover:text-neutral-100'
+                      : 'border-white/[0.08] bg-surface-elevated text-neutral-300 hover:border-white/[0.16] hover:text-neutral-100'
                   }`}
                 >
                   {variant.label}
@@ -248,8 +255,8 @@ export function ReadyPackage({
             })}
           </div>
           {selectedVariant && (
-            <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3">
-              <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+            <div className={APP_PANEL}>
+              <p className={`${APP_EYEBROW} text-neutral-400`}>
                 {labels.whyThisWorks}
               </p>
               <p className="mt-1 text-sm leading-5 text-neutral-300">
@@ -313,7 +320,7 @@ export function ReadyPackage({
       {carouselSlides.length > 0 && (
         <div className="space-y-2">
           <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+            <p className={`${APP_EYEBROW} text-neutral-400`}>
               {labels.carouselTitle ?? 'Carousel'}
             </p>
             <p className="mt-1 text-sm text-neutral-400">
@@ -349,7 +356,7 @@ export function ReadyPackage({
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          className="rounded-md bg-sand-200 px-4 py-2.5 text-sm font-medium text-neutral-950 transition hover:bg-sand-100 disabled:opacity-50"
+          className={APP_BTN_PRIMARY}
           disabled={pending}
           onClick={() => void shareWithImage(storyAsset, shareText)}
         >
@@ -357,7 +364,7 @@ export function ReadyPackage({
         </button>
         <button
           type="button"
-          className="rounded-md border border-white/15 px-4 py-2.5 text-sm text-neutral-100 transition hover:bg-white/[0.05] disabled:opacity-50"
+          className={APP_BTN_SECONDARY}
           disabled={pending}
           onClick={() => void shareWithImage(undefined, shareText)}
         >
@@ -365,7 +372,7 @@ export function ReadyPackage({
         </button>
         <button
           type="button"
-          className="rounded-md border border-white/15 px-4 py-2.5 text-sm text-neutral-200 transition hover:bg-white/[0.05]"
+          className={APP_BTN_SECONDARY}
           onClick={downloadAll}
         >
           {labels.downloadAll}
@@ -375,13 +382,13 @@ export function ReadyPackage({
       <div className="space-y-2">
         <label
           htmlFor={captionId}
-          className="text-xs font-medium uppercase tracking-wide text-neutral-400"
+          className={`block ${APP_EYEBROW} text-neutral-400`}
         >
           {labels.socialCaption}
         </label>
         <textarea
           id={captionId}
-          className="w-full rounded-md border border-white/10 bg-neutral-950/50 p-3 text-sm leading-6 text-neutral-100 outline-none focus:border-sand-200/50"
+          className={`${APP_INPUT} leading-6`}
           rows={4}
           value={activeCaption}
           readOnly={!onCaptionChange || !isRecommendedVariant}
@@ -393,7 +400,7 @@ export function ReadyPackage({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            className="rounded-md border border-white/10 px-3 py-1.5 text-xs text-neutral-200"
+            className={`${APP_BTN_SECONDARY} min-h-8 px-3 py-1.5 text-xs`}
             onClick={() =>
               copyValue(
                 shareText,
@@ -408,7 +415,7 @@ export function ReadyPackage({
           {onSaveCaption && isRecommendedVariant && (
             <button
               type="button"
-              className="rounded-md border border-white/10 px-3 py-1.5 text-xs text-neutral-200 disabled:opacity-50"
+              className={`${APP_BTN_SECONDARY} min-h-8 px-3 py-1.5 text-xs`}
               disabled={pending || savingCaption}
               onClick={() => void handleSaveCaption()}
             >
@@ -473,14 +480,14 @@ function CopyBlock({
 }) {
   if (!text.trim()) return null;
   return (
-    <div className="space-y-2 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
+    <div className={`${APP_PANEL} space-y-2 p-3`}>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium uppercase tracking-wide text-neutral-400">
+        <span className={`${APP_EYEBROW} text-neutral-400`}>
           {title}
         </span>
         <button
           type="button"
-          className="rounded border border-white/10 px-2 py-0.5 text-[11px] text-neutral-300"
+          className="rounded-md border border-white/[0.08] bg-surface px-2.5 py-1 text-xs font-medium text-neutral-300 transition-colors duration-150 ease-out hover:border-white/[0.16] hover:text-neutral-100"
           onClick={onCopy}
         >
           {copied ? copiedLabel : copyLabel}

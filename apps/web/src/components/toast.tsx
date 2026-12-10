@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { CheckCircle, WarningCircle, X } from '@phosphor-icons/react';
 
 type ToastVariant = 'success' | 'error';
 
@@ -39,14 +40,30 @@ const AUTO_DISMISS_MS = 5000;
 const MAX_VISIBLE = 3;
 
 const VARIANT_CLS: Record<ToastVariant, string> = {
-  success: 'border-sand-300/40',
+  success: 'border-sand-300/35',
   error: 'border-rose-400/40',
 };
 
-const VARIANT_ICON: Record<ToastVariant, { glyph: string; cls: string }> = {
-  success: { glyph: '●', cls: 'text-sand-200' },
-  error: { glyph: '✕', cls: 'text-rose-300' },
-};
+function ToastIcon({ variant }: { variant: ToastVariant }) {
+  if (variant === 'error') {
+    return (
+      <WarningCircle
+        size={16}
+        weight="fill"
+        aria-hidden="true"
+        className="mt-0.5 shrink-0 text-rose-300"
+      />
+    );
+  }
+  return (
+    <CheckCircle
+      size={16}
+      weight="fill"
+      aria-hidden="true"
+      className="mt-0.5 shrink-0 text-sand-200"
+    />
+  );
+}
 
 /**
  * App-wide toast provider (E1). Mount ONCE in the authenticated app layout.
@@ -179,7 +196,6 @@ export function ToastProvider({
   const errorToasts = toasts.filter((t) => t.variant === 'error');
 
   const renderToast = (toast: ToastItem) => {
-    const icon = VARIANT_ICON[toast.variant];
     return (
       <div
         key={toast.id}
@@ -194,26 +210,21 @@ export function ToastProvider({
           }
         }}
         className={
-          'pointer-events-auto flex w-full max-w-[360px] items-start gap-3 rounded-2xl border bg-canvas/95 p-4 shadow-2xl shadow-black/40 backdrop-blur ' +
+          'pointer-events-auto flex w-full max-w-[360px] items-start gap-3 rounded-2xl border bg-surface/95 p-4 shadow-2xl shadow-black/50 backdrop-blur-md ' +
           VARIANT_CLS[toast.variant]
         }
       >
-        <span
-          aria-hidden="true"
-          className={'mt-0.5 text-[10px] leading-none ' + icon.cls}
-        >
-          {icon.glyph}
-        </span>
-        <p className="min-w-0 flex-1 text-[13.5px] leading-snug text-neutral-100">
+        <ToastIcon variant={toast.variant} />
+        <p className="min-w-0 flex-1 text-sm leading-snug text-neutral-100">
           {toast.message}
         </p>
         <button
           type="button"
           aria-label={dismissLabel}
           onClick={() => dismiss(toast.id)}
-          className="rounded-full font-mono text-[12px] leading-none text-neutral-400 outline-none transition hover:text-neutral-200 focus-visible:ring-2 focus-visible:ring-sand-300/40"
+          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-neutral-400 outline-none transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-100 focus-visible:ring-2 focus-visible:ring-sand-300/40"
         >
-          ✕
+          <X size={14} weight="bold" aria-hidden="true" />
         </button>
       </div>
     );

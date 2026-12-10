@@ -6,6 +6,7 @@ import { useRouter } from '@/i18n/navigation';
 import { useToast } from '@/components/toast';
 import { leaveTeamAction } from '../_actions';
 import { teamErrorMessage } from '../_error-message';
+import { APP_BTN_SECONDARY } from '@/components/app-chrome';
 
 /**
  * Self-service leave for non-owner members, with a native <dialog> confirm
@@ -85,7 +86,7 @@ export function LeaveTeamButton() {
         ref={triggerRef}
         type="button"
         onClick={open}
-        className="rounded-full border border-white/10 bg-white/[0.02] px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-400 transition hover:border-rose-400/40 hover:text-rose-200"
+        className={`${APP_BTN_SECONDARY} text-neutral-400 hover:border-rose-400/40 hover:text-rose-200`}
       >
         {t('leave.cta')}
       </button>
@@ -95,7 +96,7 @@ export function LeaveTeamButton() {
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
-        className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-neutral-900 p-6 text-neutral-100 backdrop:bg-black/60 backdrop:backdrop-blur-sm"
+        className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-surface p-6 text-neutral-100 backdrop:bg-black/60 backdrop:backdrop-blur-sm"
         onClose={handleDialogClose}
         onCancel={(e) => {
           // Block Esc-close while the action is in flight.
@@ -104,13 +105,13 @@ export function LeaveTeamButton() {
       >
         <h2
           id={titleId}
-          className="font-display text-[22px] font-semibold leading-tight tracking-tight text-neutral-50"
+          className="font-display text-xl font-semibold leading-tight tracking-tight tabular-nums text-neutral-50"
         >
           {t('leave.title')}
         </h2>
         <p
           id={descriptionId}
-          className="mt-3 text-[13.5px] leading-relaxed text-neutral-400"
+          className="mt-3 text-sm leading-relaxed text-neutral-400"
         >
           {t('leave.body')}
         </p>
@@ -120,7 +121,7 @@ export function LeaveTeamButton() {
             type="button"
             onClick={close}
             disabled={pending}
-            className="rounded-full border border-white/10 bg-white/[0.02] px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-200 transition hover:border-white/20 disabled:opacity-50"
+            className={APP_BTN_SECONDARY}
           >
             {t('leave.cancel')}
           </button>
@@ -129,7 +130,7 @@ export function LeaveTeamButton() {
             type="button"
             onClick={confirm}
             disabled={pending}
-            className="rounded-full bg-rose-500 px-4 py-2 text-[13.5px] font-medium text-neutral-950 transition active:scale-[0.98] hover:bg-rose-400 disabled:opacity-50"
+            className="inline-flex min-h-10 items-center justify-center rounded-lg bg-rose-500 px-4 py-2 text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-40"
           >
             {pending ? t('leave.leaving') : t('leave.confirm')}
           </button>

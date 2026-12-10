@@ -26,19 +26,19 @@ export function SectionHeader({
 }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <h2 className="font-display text-[18px] font-semibold tracking-tight text-neutral-50">
+      <h2 className="font-display text-lg font-semibold tracking-tight text-neutral-50">
         {title}
       </h2>
       <Link
         href={href}
-        className="group inline-flex min-h-8 items-center gap-1 text-[12.5px] font-medium text-sand-200 transition hover:text-sand-100"
+        className="group inline-flex min-h-8 items-center gap-1 rounded-md px-1 text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
       >
         {linkLabel}
         <ArrowRight
           size={12}
           weight="bold"
           aria-hidden="true"
-          className="transition-transform group-hover:translate-x-0.5"
+          className="transition-transform duration-150 ease-out group-hover:translate-x-0.5"
         />
       </Link>
     </div>
@@ -78,35 +78,35 @@ export function RecentConversations({
         linkLabel={labels.viewAll}
       />
       {conversations.length === 0 ? (
-        <div className="mt-5 rounded-2xl border border-dashed border-white/[0.08] px-5 py-6">
-          <p className="text-[14px] font-medium text-neutral-100">{labels.emptyTitle}</p>
-          <p className="mt-1.5 text-[13.5px] text-neutral-400">{labels.emptyBody}</p>
+        <div className="mt-4 rounded-2xl border border-dashed border-white/[0.08] bg-surface px-5 py-6">
+          <p className="text-sm font-medium text-neutral-100">{labels.emptyTitle}</p>
+          <p className="mt-1.5 text-sm text-neutral-400">{labels.emptyBody}</p>
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
             {!whatsappPaired ? (
               <Link
                 href={`/${locale}/app/whatsapp`}
-                className="inline-flex text-[13px] font-medium text-sand-200 hover:text-sand-100"
+                className="inline-flex text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100"
               >
                 {labels.emptyCtaWhatsapp}
               </Link>
             ) : publicProfileUrl ? (
               <Link
                 href={publicProfileUrl}
-                className="inline-flex text-[13px] font-medium text-sand-200 hover:text-sand-100"
+                className="inline-flex text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100"
               >
                 {labels.emptyCtaShare}
               </Link>
             ) : null}
             <Link
               href={`/${locale}/app/listings/new`}
-              className="inline-flex text-[13px] font-medium text-sand-200 hover:text-sand-100"
+              className="inline-flex text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100"
             >
               {labels.emptyCtaListing}
             </Link>
           </div>
         </div>
       ) : (
-        <ul className="mt-4 overflow-hidden rounded-[20px] border border-white/[0.06] bg-white/[0.015]">
+        <ul className="mt-4 divide-y divide-white/[0.06] overflow-hidden rounded-2xl border border-white/[0.08] bg-surface">
           {conversations.map((c) => {
             const buyer = formatBuyerLabel({
               buyerJid: c.buyerJid,
@@ -116,40 +116,40 @@ export function RecentConversations({
             });
             const ago = timeAgo(c.lastMessageAt, locale);
             return (
-              <li key={c.id} className="border-t border-white/[0.05] first:border-t-0">
+              <li key={c.id}>
                 <Link
                   href={`/${locale}/app/inbox/${c.id}`}
-                  className="group flex items-start gap-3.5 px-4 py-3.5 transition hover:bg-white/[0.03] md:px-5"
+                  className="group flex items-start gap-3.5 px-4 py-3.5 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sand-300/40 md:px-5"
                 >
                   <span
                     aria-hidden="true"
-                    className={`mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold ${
+                    className={`mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${
                       c.awaitingReply
                         ? 'bg-sand-300/15 text-sand-100'
-                        : 'bg-white/[0.05] text-neutral-300'
+                        : 'bg-surface-elevated text-neutral-300'
                     }`}
                   >
                     {initials(buyer)}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center justify-between gap-3">
-                      <span className="truncate text-[14.5px] font-medium text-neutral-50 group-hover:text-sand-100">
+                      <span className="truncate text-sm font-medium text-neutral-50 transition-colors duration-150 ease-out group-hover:text-sand-100">
                         {buyer}
                       </span>
                       {ago && (
-                        <span className="shrink-0 text-[11.5px] tabular-nums text-neutral-500">
+                        <span className="shrink-0 text-xs tabular-nums text-neutral-400">
                           {ago}
                         </span>
                       )}
                     </span>
                     {c.listingTitle && (
-                      <span className="mt-0.5 block truncate text-[12.5px] text-neutral-400">
+                      <span className="mt-0.5 block truncate text-xs text-neutral-400">
                         {c.listingTitle}
                       </span>
                     )}
                     <span className="mt-1.5 flex items-center gap-2">
                       <span
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${
                           c.awaitingReply
                             ? 'border-sand-300/30 bg-sand-300/10 text-sand-100'
                             : 'border-emerald-400/25 bg-emerald-400/[0.08] text-emerald-100'
@@ -164,7 +164,7 @@ export function RecentConversations({
                         {c.awaitingReply ? labels.awaiting : labels.aiHandling}
                       </span>
                       {c.lastMessagePreview && (
-                        <span className="line-clamp-1 min-w-0 text-[13px] text-neutral-300">
+                        <span className="line-clamp-1 min-w-0 text-xs text-neutral-300">
                           {c.lastMessagePreview}
                         </span>
                       )}
@@ -201,11 +201,11 @@ export function RecentListings({
         linkLabel={labels.viewAll}
       />
       {listings.length === 0 ? (
-        <div className="mt-5 rounded-2xl border border-dashed border-white/[0.08] px-5 py-6">
-          <p className="text-[13.5px] text-neutral-400">{labels.empty}</p>
+        <div className="mt-4 rounded-2xl border border-dashed border-white/[0.08] bg-surface px-5 py-6">
+          <p className="text-sm text-neutral-400">{labels.empty}</p>
           <Link
             href={`/${locale}/app/listings/new`}
-            className="mt-3 inline-flex text-[13px] font-medium text-sand-200 hover:text-sand-100"
+            className="mt-3 inline-flex text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100"
           >
             {labels.newListing}
           </Link>
@@ -220,28 +220,28 @@ export function RecentListings({
               <li key={l.id}>
                 <Link
                   href={`/${locale}/app/listings/${l.id}`}
-                  className="group flex items-center gap-3.5 rounded-[18px] border border-white/[0.06] bg-white/[0.015] p-2.5 pr-4 transition hover:border-white/[0.14] hover:bg-white/[0.03]"
+                  className="group flex items-center gap-3.5 rounded-2xl border border-white/[0.08] bg-surface p-2.5 pr-4 transition-colors duration-150 ease-out hover:border-white/[0.16] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
                 >
-                  <span className="relative h-14 w-16 shrink-0 overflow-hidden rounded-[12px] bg-white/[0.04]">
+                  <span className="relative h-14 w-16 shrink-0 overflow-hidden rounded-xl bg-surface-elevated">
                     {cover ? (
                       // eslint-disable-next-line @next/next/no-img-element -- presigned R2 URL, no next/image loader.
                       <img
                         src={cover}
                         alt=""
                         loading="lazy"
-                        className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.04]"
+                        className="h-full w-full object-cover"
                       />
                     ) : (
-                      <span className="flex h-full w-full items-center justify-center text-neutral-500">
+                      <span className="flex h-full w-full items-center justify-center text-neutral-400">
                         <House size={18} aria-hidden="true" />
                       </span>
                     )}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14px] font-medium text-neutral-50 group-hover:text-sand-100">
+                    <span className="block truncate text-sm font-medium text-neutral-50 transition-colors duration-150 ease-out group-hover:text-sand-100">
                       {publicListingTitle(l)}
                     </span>
-                    <span className="mt-0.5 flex items-center gap-2 text-[12px] text-neutral-400">
+                    <span className="mt-0.5 flex items-center gap-2 text-xs text-neutral-400">
                       {price !== '—' && (
                         <span className="shrink-0 font-medium tabular-nums text-neutral-200">
                           {price}

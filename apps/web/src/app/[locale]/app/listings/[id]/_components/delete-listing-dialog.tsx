@@ -2,6 +2,7 @@
 
 import { isRedirectError } from 'next/dist/client/components/redirect-error';
 import { useRef, useState } from 'react';
+import { APP_BTN_SECONDARY, APP_INPUT } from '@/components/app-chrome';
 
 interface DeleteListingDialogProps {
   listingTitle: string;
@@ -45,20 +46,20 @@ export function DeleteListingDialog({
       <button
         type="button"
         onClick={open}
-        className="inline-flex items-center gap-2 rounded-full border border-rose-400/30 bg-rose-400/[0.06] px-4 py-2 text-[13px] font-medium text-rose-300 transition hover:bg-rose-400/[0.12] active:scale-[0.98]"
+        className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-rose-400/30 bg-rose-400/[0.06] px-4 py-2 text-sm font-medium text-rose-300 transition-colors duration-150 ease-out hover:bg-rose-400/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
       >
         {labels.trigger}
       </button>
 
       <dialog
         ref={dialogRef}
-        className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-neutral-900 p-0 text-neutral-100 shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
+        className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-surface p-0 text-neutral-100 shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
       >
         <div className="p-6">
-          <h3 className="font-display text-[18px] font-semibold tracking-tight text-neutral-50">
+          <h3 className="font-display text-lg font-semibold tracking-tight text-neutral-50">
             {labels.title}
           </h3>
-          <p className="mt-3 text-[13.5px] leading-relaxed text-neutral-400">
+          <p className="mt-3 text-sm leading-relaxed text-neutral-400">
             {labels.body}
           </p>
           <input
@@ -66,13 +67,13 @@ export function DeleteListingDialog({
             value={confirmText}
             onChange={(e) => setConfirmText(e.target.value)}
             placeholder={listingTitle}
-            className="mt-4 w-full rounded-md border border-white/10 bg-white/[0.02] px-3 py-2 text-[14px] text-neutral-100 outline-none transition placeholder:text-neutral-500 focus:border-rose-400/40 focus-visible:ring-2 focus-visible:ring-rose-400/40 focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-900"
+            className={`${APP_INPUT} mt-4 focus:border-rose-400/40 focus-visible:ring-rose-400/40`}
           />
           <div className="mt-5 flex items-center justify-end gap-3">
             <button
               type="button"
               onClick={close}
-              className="rounded-full border border-white/10 px-4 py-2 text-[13px] font-medium text-neutral-300 transition hover:bg-white/[0.04]"
+              className={APP_BTN_SECONDARY}
             >
               {labels.cancel}
             </button>
@@ -95,13 +96,13 @@ export function DeleteListingDialog({
                   setDeleting(false);
                 }
               }}
-              className="rounded-full bg-rose-500 px-4 py-2 text-[13px] font-medium text-white transition hover:bg-rose-400 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
+              className="inline-flex min-h-10 items-center justify-center rounded-lg bg-rose-500 px-4 py-2 text-sm font-medium text-white transition-colors duration-150 ease-out hover:bg-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/40 focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-40"
             >
               {deleting ? '...' : labels.confirm}
             </button>
           </div>
           {error && (
-            <p role="alert" className="mt-3 text-[13px] text-rose-300">
+            <p role="alert" className="mt-3 text-sm text-rose-300">
               {labels.error}
             </p>
           )}

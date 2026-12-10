@@ -1,7 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_EYEBROW,
+} from '@/components/app-chrome';
 
 // MISS-3 / BENCH-7 — Notion-style export modal. The previous "Download
 // my data" was a bare <a download> that hammered the browser silently
@@ -162,7 +166,7 @@ export function ExportDataModal({ labels }: { labels: ExportModalLabels }) {
         type="button"
         onClick={onTrigger}
         data-testid="export-data-trigger"
-        className="inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-2 text-[13px] font-medium text-neutral-100 transition hover:border-white/25 hover:bg-white/[0.04]"
+        className={APP_BTN_SECONDARY}
       >
         {labels.triggerCta}
       </button>
@@ -179,15 +183,15 @@ export function ExportDataModal({ labels }: { labels: ExportModalLabels }) {
         >
           <div
             ref={panelRef}
-            className="w-full max-w-[440px] rounded-[20px] border border-white/[0.08] bg-canvas p-6 shadow-2xl"
+            className="w-full max-w-[440px] rounded-2xl border border-white/[0.08] bg-surface p-6 shadow-2xl"
           >
             <h3
               id="export-data-modal-title"
-              className="font-display text-[20px] font-semibold tracking-tight text-neutral-50"
+              className="font-display text-xl font-semibold tracking-tight tabular-nums text-neutral-50"
             >
               {labels.title}
             </h3>
-            <p className="mt-2 text-[13.5px] leading-relaxed text-neutral-400">
+            <p className="mt-2 text-sm leading-relaxed text-neutral-400">
               {done ? labels.downloaded : labels.body}
             </p>
 
@@ -196,7 +200,7 @@ export function ExportDataModal({ labels }: { labels: ExportModalLabels }) {
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
-                  className="inline-flex items-center justify-center rounded-full bg-sand-200 px-4 py-2 text-[13px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition active:scale-[0.98] hover:bg-sand-100"
+                  className={APP_BTN_PRIMARY}
                 >
                   {labels.close}
                 </button>
@@ -210,10 +214,10 @@ export function ExportDataModal({ labels }: { labels: ExportModalLabels }) {
               <div className="mt-2 flex flex-col gap-2">
                 <label
                   className={
-                    'flex items-center gap-3 rounded-md border px-3 py-2 text-[13px] cursor-pointer ' +
+                    'flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-sm transition-colors duration-150 ease-out ' +
                     (format === 'json'
                       ? 'border-sand-300/40 bg-sand-300/[0.06] text-sand-100'
-                      : 'border-white/10 bg-white/[0.02] text-neutral-200 hover:border-white/15')
+                      : 'border-white/[0.08] bg-surface-elevated text-neutral-200 hover:border-white/[0.16]')
                   }
                 >
                   <input
@@ -228,10 +232,10 @@ export function ExportDataModal({ labels }: { labels: ExportModalLabels }) {
                 </label>
                 <label
                   className={
-                    'flex items-center gap-3 rounded-md border px-3 py-2 text-[13px] cursor-pointer ' +
+                    'flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-sm transition-colors duration-150 ease-out ' +
                     (format === 'csv'
                       ? 'border-sand-300/40 bg-sand-300/[0.06] text-sand-100'
-                      : 'border-white/10 bg-white/[0.02] text-neutral-200 hover:border-white/15')
+                      : 'border-white/[0.08] bg-surface-elevated text-neutral-200 hover:border-white/[0.16]')
                   }
                 >
                   <input
@@ -246,7 +250,7 @@ export function ExportDataModal({ labels }: { labels: ExportModalLabels }) {
                 </label>
               </div>
               {format === 'csv' && (
-                <p className="mt-2 text-[12px] leading-relaxed text-neutral-400">
+                <p className="mt-2 text-xs leading-relaxed text-neutral-400">
                   {labels.csvTwoFilesNote}
                 </p>
               )}
@@ -257,7 +261,7 @@ export function ExportDataModal({ labels }: { labels: ExportModalLabels }) {
                 type="button"
                 onClick={() => setOpen(false)}
                 disabled={busy}
-                className="rounded-full border border-white/15 px-3.5 py-1.5 text-[12.5px] text-neutral-200 transition hover:border-white/25 hover:bg-white/[0.04] disabled:opacity-60"
+                className={APP_BTN_SECONDARY}
               >
                 {labels.cancel}
               </button>
@@ -265,7 +269,7 @@ export function ExportDataModal({ labels }: { labels: ExportModalLabels }) {
                 type="button"
                 onClick={onDownload}
                 disabled={busy}
-                className="inline-flex items-center justify-center gap-2 rounded-full bg-sand-200 px-4 py-2 text-[13px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition active:scale-[0.98] hover:bg-sand-100 disabled:opacity-60"
+                className={APP_BTN_PRIMARY}
               >
                 {busy ? labels.preparing : labels.download}
               </button>
@@ -274,7 +278,7 @@ export function ExportDataModal({ labels }: { labels: ExportModalLabels }) {
             {err && (
               <p
                 role="alert"
-                className="mt-3 text-[12px] leading-relaxed text-rose-300"
+                className="mt-3 text-xs leading-relaxed text-rose-300"
               >
                 {labels.errorLabel}
               </p>

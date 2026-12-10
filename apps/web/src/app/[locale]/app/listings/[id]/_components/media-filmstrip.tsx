@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef } from 'react';
-import { CaretLeft, CaretRight, DotsSixVertical, Sparkle, Star } from '@phosphor-icons/react';
+import { CaretLeft, CaretRight, DotsSixVertical, MagicWand, Star } from '@phosphor-icons/react';
 import {
   DndContext,
   PointerSensor,
@@ -52,11 +52,11 @@ export function MediaFilmstrip({
     <div className="relative">
       <button
         type="button"
-        aria-label="←"
+        aria-label="Previous"
         onClick={() => nudge(-1)}
-        className="absolute left-0 top-1/2 z-10 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-neutral-100 backdrop-blur-md transition hover:bg-black/80"
+        className="absolute left-0 top-1/2 z-10 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-neutral-100 backdrop-blur-md transition-colors duration-150 ease-out hover:bg-black/80"
       >
-        <CaretLeft size={16} weight="bold" />
+        <CaretLeft size={16} weight="bold" aria-hidden="true" />
       </button>
       <DndContext
         sensors={sensors}
@@ -85,11 +85,11 @@ export function MediaFilmstrip({
       </DndContext>
       <button
         type="button"
-        aria-label="→"
+        aria-label="Next"
         onClick={() => nudge(1)}
-        className="absolute right-0 top-1/2 z-10 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-neutral-100 backdrop-blur-md transition hover:bg-black/80"
+        className="absolute right-0 top-1/2 z-10 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-neutral-100 backdrop-blur-md transition-colors duration-150 ease-out hover:bg-black/80"
       >
-        <CaretRight size={16} weight="bold" />
+        <CaretRight size={16} weight="bold" aria-hidden="true" />
       </button>
     </div>
   );
@@ -129,7 +129,7 @@ function FilmstripThumb({
         onClick={onSelect}
         aria-pressed={isActive}
         className={
-          'relative block h-[72px] w-[104px] overflow-hidden rounded-xl border transition ' +
+          'relative block h-[72px] w-[104px] overflow-hidden rounded-xl border transition-colors duration-150 ease-out ' +
           (isActive ? 'border-sand-200 ring-2 ring-sand-200/50' : 'border-white/[0.08] hover:border-white/20')
         }
       >
@@ -137,25 +137,25 @@ function FilmstripThumb({
           // eslint-disable-next-line @next/next/no-img-element
           <img src={src} alt={photo.caption ?? ''} className="h-full w-full object-cover" />
         ) : (
-          <span className="flex h-full items-center justify-center font-mono text-[11px] text-neutral-500">—</span>
+          <span className="flex h-full items-center justify-center font-mono text-xs text-neutral-500">—</span>
         )}
-        <span className="absolute left-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-black/70 font-mono text-[10px] text-neutral-100">
+        <span className="absolute left-1 top-1 grid h-5 min-w-5 place-items-center rounded-md bg-black/75 px-1 font-mono text-[11px] tabular-nums text-neutral-100">
           {index + 1}
         </span>
         {isCover && (
           <span
             title={labels.cover}
-            className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-sand-200 text-neutral-950"
+            className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-md bg-sand-200 text-neutral-950"
           >
-            <Star size={11} weight="fill" />
+            <Star size={11} weight="fill" aria-hidden="true" />
           </span>
         )}
         {photo.touchedUpR2Key && !isCover && (
           <span
             title={labels.aiBadge}
-            className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-sand-100/90 text-neutral-950"
+            className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-md bg-sand-100/90 text-neutral-950"
           >
-            <Sparkle size={10} weight="fill" />
+            <MagicWand size={10} weight="fill" aria-hidden="true" />
           </span>
         )}
       </button>
@@ -163,11 +163,11 @@ function FilmstripThumb({
         <button
           type="button"
           aria-label={labels.reorderHint}
-          className="absolute -bottom-2 left-1/2 inline-flex h-9 w-9 -translate-x-1/2 cursor-grab touch-none items-center justify-center rounded-full border border-white/10 bg-black/80 text-neutral-100 backdrop-blur-md transition hover:bg-black/90 active:cursor-grabbing"
+          className="absolute -bottom-2 left-1/2 inline-flex h-9 w-9 -translate-x-1/2 cursor-grab touch-none items-center justify-center rounded-full border border-white/10 bg-black/80 text-neutral-100 backdrop-blur-md transition-colors duration-150 ease-out hover:bg-black/90 active:cursor-grabbing"
           {...attributes}
           {...listeners}
         >
-          <DotsSixVertical size={16} weight="bold" />
+          <DotsSixVertical size={16} weight="bold" aria-hidden="true" />
         </button>
       )}
     </li>

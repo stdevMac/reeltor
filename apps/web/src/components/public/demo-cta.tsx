@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { ArrowRight } from '@phosphor-icons/react';
 
 export interface DemoCtaConfig {
   /** Short lines that rotate through the bar's headline slot. */
@@ -17,27 +18,10 @@ export interface DemoCtaConfig {
   listingHrefBase: string; // e.g. `/${locale}/demo` — overrides the `/u/<slug>` card links
 }
 
-// Scoped raw CSS for the bar: a slow warm↔cool sheen across the dark
-// background (the "dynamism"), a soft fade on each rotated line, and a pulsing
-// "live" dot. Namespaced class names avoid collisions; motion is disabled under
-// prefers-reduced-motion.
 const BAR_STYLES = `
-@keyframes reeltor-demo-sheen { 0% { background-position: 0% 50% } 100% { background-position: -200% 50% } }
 @keyframes reeltor-demo-fade { from { opacity: 0; transform: translateY(2px) } to { opacity: 1; transform: none } }
-@keyframes reeltor-demo-pulse { 0%, 100% { opacity: 1; transform: scale(1) } 50% { opacity: .45; transform: scale(.78) } }
-.reeltor-demo-bar {
-  background-image: linear-gradient(100deg,
-    rgba(10,10,10,0.90) 0%,
-    rgba(200,150,40,0.28) 20%,
-    rgba(10,10,10,0.90) 35%,
-    rgba(30,120,130,0.24) 60%,
-    rgba(10,10,10,0.90) 100%);
-  background-size: 200% 100%;
-  animation: reeltor-demo-sheen 12s linear infinite;
-}
 @media (prefers-reduced-motion: reduce) {
-  .reeltor-demo-bar { animation: none }
-  .reeltor-demo-dot, .reeltor-demo-msg { animation: none !important }
+  .reeltor-demo-msg { animation: none !important }
 }
 `;
 
@@ -66,20 +50,19 @@ export function DemoCta(props: DemoCtaConfig) {
     <aside
       data-testid="demo-cta"
       aria-label={messages[0]}
-      className="reeltor-demo-bar sticky top-0 z-40 w-full max-w-[100vw] overflow-x-clip border-b border-sand-300/20 backdrop-blur-md"
+      className="sticky top-0 z-40 w-full max-w-[100vw] overflow-x-clip border-b border-sand-300/20 bg-surface/95 backdrop-blur-md"
     >
       <style>{BAR_STYLES}</style>
-      <div className="mx-auto flex max-w-[1100px] min-w-0 flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-4 sm:py-3 lg:px-10">
-        <p className="flex min-w-0 items-center gap-2 text-[13px] leading-snug text-neutral-50 sm:gap-3 sm:text-[16px] md:text-[18px]">
+      <div className="mx-auto flex max-w-[1100px] min-w-0 flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:py-3 lg:px-10">
+        <p className="flex min-w-0 items-center gap-2.5 text-sm leading-snug text-neutral-100 sm:text-base">
           <span
-            aria-hidden
-            className="reeltor-demo-dot inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-amber-300 shadow-[0_0_12px_rgba(252,211,77,1)]"
-            style={{ animation: 'reeltor-demo-pulse 2.4s ease-in-out infinite' }}
+            aria-hidden="true"
+            className="inline-block h-2 w-2 shrink-0 rounded-full bg-sand-300"
           />
           <span
             key={idx}
-            className="reeltor-demo-msg min-w-0 flex-1 truncate font-bold text-neutral-50"
-            style={{ animation: 'reeltor-demo-fade .5s ease' }}
+            className="reeltor-demo-msg min-w-0 flex-1 truncate font-medium text-neutral-50"
+            style={{ animation: 'reeltor-demo-fade .4s ease-out' }}
           >
             {messages[idx]}
           </span>
@@ -91,7 +74,7 @@ export function DemoCta(props: DemoCtaConfig) {
               target="_blank"
               rel="noopener noreferrer"
               data-testid="demo-cta-book"
-              className="hidden items-center text-[12.5px] text-neutral-200 underline underline-offset-2 transition hover:text-neutral-50 sm:inline-flex"
+              className="hidden items-center text-xs font-medium text-neutral-300 underline decoration-white/20 underline-offset-4 transition-colors duration-150 ease-out hover:text-neutral-50 hover:decoration-white/50 sm:inline-flex"
             >
               {props.bookDemoLabel}
             </a>
@@ -102,7 +85,7 @@ export function DemoCta(props: DemoCtaConfig) {
               target="_blank"
               rel="noopener noreferrer"
               data-testid="demo-cta-wa"
-              className="inline-flex min-h-9 min-w-0 max-w-full items-center rounded-full border border-emerald-300/70 bg-emerald-500/25 px-3 py-1.5 text-[12px] font-semibold text-emerald-50 shadow-sm transition hover:border-emerald-300/90 hover:bg-emerald-400/35 active:scale-[0.98] sm:px-4 sm:text-[13px]"
+              className="inline-flex min-h-10 min-w-0 max-w-full items-center rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-semibold text-emerald-100 transition-colors duration-150 ease-out hover:border-emerald-300/60 hover:bg-emerald-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 sm:px-4 sm:text-sm"
             >
               <span className="truncate">{props.tryWhatsAppLabel}</span>
             </a>
@@ -110,10 +93,10 @@ export function DemoCta(props: DemoCtaConfig) {
           <Link
             href={props.getYourOwnHref}
             data-testid="demo-cta-get-yours"
-            className="inline-flex min-h-9 min-w-0 max-w-full items-center gap-1 rounded-full bg-sand-200 px-3 py-1.5 text-[12px] font-semibold text-neutral-950 shadow-sm transition hover:bg-sand-100 active:scale-[0.98] sm:px-4 sm:text-[13px]"
+            className="inline-flex min-h-10 min-w-0 max-w-full items-center gap-1.5 rounded-full bg-sand-200 px-3.5 py-1.5 text-xs font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 sm:px-4 sm:text-sm"
           >
             <span className="truncate">{props.getYourOwnLabel}</span>
-            <span aria-hidden>→</span>
+            <ArrowRight size={14} weight="bold" className="shrink-0" aria-hidden="true" />
           </Link>
         </div>
       </div>

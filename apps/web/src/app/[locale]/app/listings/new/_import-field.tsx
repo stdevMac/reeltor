@@ -54,11 +54,11 @@ export function ImportFromUrlField({
       }}
     >
       {labels.nextSteps.length > 0 && (
-        <div className="mt-4 rounded-md border border-sand-300/15 bg-sand-300/[0.04] px-4 py-3">
-          <h3 className="text-[13px] font-medium text-sand-100">
+        <div className="mt-4 rounded-xl border border-sand-300/15 bg-sand-300/[0.04] px-4 py-3">
+          <h3 className="text-xs font-medium text-sand-100">
             {labels.nextStepsTitle}
           </h3>
-          <ul className="mt-2 grid gap-1.5 text-[12.5px] leading-relaxed text-neutral-300 sm:grid-cols-3">
+          <ul className="mt-2 grid gap-1.5 text-xs leading-relaxed text-neutral-300 sm:grid-cols-3">
             {labels.nextSteps.map((step) => (
               <li key={step}>{step}</li>
             ))}
@@ -66,7 +66,7 @@ export function ImportFromUrlField({
         </div>
       )}
       {importStatus === 'succeeded' && (
-        <p className="mt-3 text-[12.5px] text-neutral-400">{labels.successHint}</p>
+        <p className="mt-3 text-xs text-neutral-400">{labels.successHint}</p>
       )}
     </PortalLinkPaste>
   );

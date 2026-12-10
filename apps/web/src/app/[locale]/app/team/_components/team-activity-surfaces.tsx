@@ -6,7 +6,7 @@
  * 320–390 CSS px.
  */
 
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { APP_EYEBROW, APP_PANEL } from '@/components/app-chrome';
 
 export interface TeamActivityRow {
   userId: string;
@@ -59,9 +59,9 @@ export function TeamActivitySurfaces({
         {rows.map((m) => (
           <li
             key={m.userId}
-            className="rounded-[18px] border border-white/[0.06] bg-white/[0.015] p-4"
+            className={APP_PANEL}
           >
-            <p className="break-words text-[14px] font-medium text-neutral-100">
+            <p className="break-words text-sm font-medium text-neutral-100">
               {displayName(m, labels.former)}
             </p>
             {/* RESP-01: stacked metric rows — never force 3 equal columns with
@@ -70,26 +70,26 @@ export function TeamActivitySurfaces({
                 remains the sm+ surface. */}
             <dl data-testid="team-activity-metrics" className="mt-3 space-y-2">
               <div className="flex min-w-0 items-baseline justify-between gap-3">
-                <dt className="min-w-0 break-words text-[12px] leading-snug text-neutral-500">
+                <dt className="min-w-0 break-words text-xs leading-snug text-neutral-500">
                   {labels.listings}
                 </dt>
-                <dd className="shrink-0 font-mono text-[14px] tabular-nums text-neutral-200">
+                <dd className="shrink-0 font-mono text-sm tabular-nums text-neutral-200">
                   {m.activity.activeListings}
                 </dd>
               </div>
               <div className="flex min-w-0 items-baseline justify-between gap-3">
-                <dt className="min-w-0 break-words text-[12px] leading-snug text-neutral-500">
+                <dt className="min-w-0 break-words text-xs leading-snug text-neutral-500">
                   {labels.leads}
                 </dt>
-                <dd className="shrink-0 font-mono text-[14px] tabular-nums text-neutral-200">
+                <dd className="shrink-0 font-mono text-sm tabular-nums text-neutral-200">
                   {m.activity.leads}
                 </dd>
               </div>
               <div className="flex min-w-0 items-baseline justify-between gap-3">
-                <dt className="min-w-0 break-words text-[12px] leading-snug text-neutral-500">
+                <dt className="min-w-0 break-words text-xs leading-snug text-neutral-500">
                   {labels.videos}
                 </dt>
-                <dd className="shrink-0 font-mono text-[14px] tabular-nums text-neutral-200">
+                <dd className="shrink-0 font-mono text-sm tabular-nums text-neutral-200">
                   {videoCell(m)}
                 </dd>
               </div>
@@ -99,15 +99,15 @@ export function TeamActivitySurfaces({
       </ul>
       <div
         data-testid="team-activity-table"
-        className="mt-4 hidden overflow-x-auto rounded-[18px] border border-white/[0.06] sm:block"
+        className="mt-4 hidden overflow-x-auto rounded-xl border border-white/[0.08] bg-surface sm:block"
       >
         <table className="w-full text-left">
           <thead>
-            <tr className={`border-b border-white/[0.06] ${APP_EYEBROW} text-neutral-500`}>
-              <th className="px-4 py-3 font-normal">{labels.agent}</th>
-              <th className="px-4 py-3 text-right font-normal">{labels.listings}</th>
-              <th className="px-4 py-3 text-right font-normal">{labels.leads}</th>
-              <th className="px-4 py-3 text-right font-normal">{labels.videos}</th>
+            <tr className={`border-b border-white/[0.06] ${APP_EYEBROW} text-neutral-400`}>
+              <th className="px-4 py-3 font-medium">{labels.agent}</th>
+              <th className="px-4 py-3 text-right font-medium">{labels.listings}</th>
+              <th className="px-4 py-3 text-right font-medium">{labels.leads}</th>
+              <th className="px-4 py-3 text-right font-medium">{labels.videos}</th>
             </tr>
           </thead>
           <tbody>
@@ -116,16 +116,16 @@ export function TeamActivitySurfaces({
                 key={m.userId}
                 className="border-b border-white/[0.04] last:border-0"
               >
-                <td className="max-w-[14rem] break-words px-4 py-3 text-[14px] text-neutral-100">
+                <td className="max-w-[14rem] break-words px-4 py-3 text-sm text-neutral-100">
                   {displayName(m, labels.former)}
                 </td>
-                <td className="px-4 py-3 text-right text-[14px] text-neutral-300">
+                <td className="px-4 py-3 text-right font-mono text-sm tabular-nums text-neutral-300">
                   {m.activity.activeListings}
                 </td>
-                <td className="px-4 py-3 text-right text-[14px] text-neutral-300">
+                <td className="px-4 py-3 text-right font-mono text-sm tabular-nums text-neutral-300">
                   {m.activity.leads}
                 </td>
-                <td className="px-4 py-3 text-right text-[14px] text-neutral-300">
+                <td className="px-4 py-3 text-right font-mono text-sm tabular-nums text-neutral-300">
                   {videoCell(m)}
                 </td>
               </tr>

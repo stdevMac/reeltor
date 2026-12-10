@@ -11,6 +11,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import type { ActivationState } from '@/lib/activation';
+import { APP_BTN_PRIMARY, APP_EYEBROW } from '@/components/app-chrome';
 import { ActivationCelebration } from './activation-celebration';
 
 interface RowLabel {
@@ -194,19 +195,19 @@ export function ActivationChecklist({
     <section
       aria-labelledby={TITLE_ID}
       data-testid="activation-checklist"
-      className="relative overflow-hidden rounded-[24px] border border-sand-300/25 bg-[linear-gradient(180deg,rgba(214,176,98,0.07),rgba(214,176,98,0.015))] p-5 md:p-6"
+      className="relative overflow-hidden rounded-2xl border border-sand-300/25 bg-surface p-6"
     >
       <div className="grid gap-6 md:grid-cols-[1.1fr_1fr] md:gap-10">
         <div>
           <header className="flex items-center justify-between gap-3">
             <h2
               id={TITLE_ID}
-              className="text-[12px] font-semibold uppercase tracking-[0.08em] text-sand-200"
+              className={`${APP_EYEBROW} text-sand-200`}
             >
               {labels.title}
             </h2>
             <div className="flex items-center gap-2.5">
-              <span className="text-[12px] font-medium tabular-nums text-neutral-300">
+              <span className="text-xs font-medium tabular-nums text-neutral-300">
                 <span aria-hidden="true">
                   {doneCount}/{rows.length}
                 </span>
@@ -216,29 +217,29 @@ export function ActivationChecklist({
                 type="button"
                 onClick={handleDismiss}
                 aria-label={labels.dismissChecklist ?? labels.celebrationDismiss}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-neutral-400 transition hover:bg-white/[0.06] hover:text-neutral-100"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
               >
-                <X size={14} />
+                <X size={14} weight="bold" aria-hidden="true" />
               </button>
             </div>
           </header>
 
           <div className="mt-3 flex items-center gap-3">
             <ProgressTrack done={doneCount} total={rows.length} />
-            <span aria-hidden="true" className="text-[12px] tabular-nums text-neutral-400">
+            <span aria-hidden="true" className="text-xs tabular-nums text-neutral-400">
               {pct}%
             </span>
           </div>
 
           {next && labels.nextStep && (
             <div className="mt-5">
-              <p className="text-[11.5px] font-medium uppercase tracking-[0.08em] text-neutral-500">
+              <p className={`${APP_EYEBROW} text-neutral-400`}>
                 {labels.nextStep}
               </p>
-              <h3 className="font-display mt-1.5 text-[22px] font-semibold leading-tight tracking-tight text-neutral-50 md:text-[24px]">
+              <h3 className="font-display mt-1.5 text-xl font-semibold leading-tight tracking-tight text-neutral-50 md:text-2xl">
                 {next.label.title}
               </h3>
-              <p className="mt-1.5 max-w-[46ch] text-[13.5px] leading-relaxed text-neutral-300">
+              <p className="mt-1.5 max-w-[46ch] text-sm leading-relaxed text-neutral-300">
                 {next.label.description}
               </p>
               {next.external ? (
@@ -247,7 +248,7 @@ export function ActivationChecklist({
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={next.onClick}
-                  className="mt-4 inline-flex items-center gap-2 rounded-full bg-sand-200 px-4 py-2 text-[13.5px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition hover:bg-sand-100 active:scale-[0.98]"
+                  className={`mt-4 ${APP_BTN_PRIMARY}`}
                 >
                   {labels.continueLabel ?? labels.nextStep}
                   <ArrowSquareOut size={14} weight="bold" aria-hidden="true" />
@@ -256,7 +257,7 @@ export function ActivationChecklist({
                 <Link
                   href={next.href}
                   onClick={next.onClick}
-                  className="mt-4 inline-flex items-center gap-2 rounded-full bg-sand-200 px-4 py-2 text-[13.5px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition hover:bg-sand-100 active:scale-[0.98]"
+                  className={`mt-4 ${APP_BTN_PRIMARY}`}
                 >
                   {labels.continueLabel ?? labels.nextStep}
                   <ArrowRight size={14} weight="bold" aria-hidden="true" />
@@ -268,14 +269,14 @@ export function ActivationChecklist({
           {whatsappEnabled && state.sameNumber && labels.sameNumberNote && (
             <p
               data-testid="activation-same-number"
-              className="mt-4 rounded-xl border border-amber-400/25 bg-amber-500/[0.05] px-3 py-2.5 text-[12.5px] leading-relaxed text-amber-100"
+              className="mt-4 rounded-xl border surface-warning px-3 py-2.5 text-xs leading-relaxed"
             >
               {labels.sameNumberNote}
             </p>
           )}
         </div>
 
-        <ul className="divide-y divide-white/[0.05] rounded-[18px] border border-white/[0.06] bg-canvas/40 px-4">
+        <ul className="divide-y divide-white/[0.06] rounded-xl bg-surface-elevated px-4">
           {rows.map((row) => (
             <li key={row.key}>
               {row.done ? (
@@ -288,7 +289,7 @@ export function ActivationChecklist({
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={row.onClick}
-                  className="group -mx-2 block rounded-lg px-2 py-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-200/60 hover:bg-white/[0.03]"
+                  className="group -mx-2 block rounded-lg px-2 py-3 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
                 >
                   <Row done={false} labels={row.label} status={statusLabels} />
                 </a>
@@ -296,7 +297,7 @@ export function ActivationChecklist({
                 <Link
                   href={row.href}
                   onClick={row.onClick}
-                  className="group -mx-2 block rounded-lg px-2 py-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-200/60 hover:bg-white/[0.03]"
+                  className="group -mx-2 block rounded-lg px-2 py-3 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
                 >
                   <Row done={false} labels={row.label} status={statusLabels} />
                 </Link>
@@ -353,15 +354,15 @@ function Row({
       <div className="min-w-0 flex-1">
         <div
           className={
-            'text-[14px] font-medium ' +
-            (done ? 'text-neutral-500 line-through decoration-white/20' : 'text-neutral-50')
+            'text-sm font-medium ' +
+            (done ? 'text-neutral-400 line-through decoration-white/20' : 'text-neutral-50')
           }
         >
           {labels.title}
           <span className="sr-only">, {done ? status.done : status.todo}</span>
         </div>
         {!done && (
-          <div className="mt-0.5 text-[12.5px] text-neutral-400">
+          <div className="mt-0.5 text-xs text-neutral-400">
             {labels.description}
           </div>
         )}
@@ -371,7 +372,7 @@ function Row({
           size={14}
           weight="bold"
           aria-hidden="true"
-          className="shrink-0 text-neutral-500 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-sand-200"
+          className="shrink-0 text-neutral-400 transition-transform duration-150 ease-out group-hover:translate-x-0.5 group-hover:text-sand-200"
         />
       )}
     </div>

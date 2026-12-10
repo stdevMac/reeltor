@@ -14,7 +14,12 @@ import { AmenitiesInput } from './_amenities-input';
 import { LocationPicker, type LocationPickerLabels } from './_location-picker';
 import { SubmitButton } from '@/components/submit-button';
 import { Select, selectCls } from '@/components/select';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_EYEBROW,
+  APP_INPUT,
+} from '@/components/app-chrome';
 
 const STATUSES = ['draft', 'active', 'pending', 'sold', 'rented', 'held'] as const;
 const OPERATION_TYPES = ['sale', 'rent', 'temporary'] as const;
@@ -135,14 +140,14 @@ function Field({
       <span className={`flex items-center justify-between ${APP_EYEBROW} text-neutral-400`}>
         <span>{label}</span>
         {required && (
-          <span className="text-[9.5px] tracking-[0.18em] text-sand-200">
+          <span className="text-xs font-medium text-sand-200">
             {requiredLabel ?? '*'}
           </span>
         )}
       </span>
       {children}
       {hint && (
-        <span className="text-[11.5px] leading-snug text-neutral-400">
+        <span className="text-xs leading-snug text-neutral-400">
           {hint}
         </span>
       )}
@@ -200,10 +205,7 @@ function CollapsibleSection({
   );
 }
 
-const inputCls =
-  // RESP (mobile audit #13): outline-none stripped the focus indicator; add a
-  // visible focus-visible ring (the convention) on top of the border/bg change.
-  'w-full rounded-md border border-white/10 bg-white/[0.02] px-3 py-2 text-[14.5px] text-neutral-100 placeholder:text-neutral-500 outline-none transition focus:border-sand-300/60 focus:bg-white/[0.04] focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas';
+const inputCls = APP_INPUT;
 
 export function ListingForm({
   action,
@@ -506,7 +508,7 @@ export function ListingForm({
         </div>
         <div>
           {labels.coordsHint && (
-            <p className="mb-3 text-[12.5px] text-neutral-500">{labels.coordsHint}</p>
+            <p className="mb-3 text-xs text-neutral-400">{labels.coordsHint}</p>
           )}
           <LocationPicker
             initialLat={seed?.lat ?? null}
@@ -536,16 +538,16 @@ export function ListingForm({
 
       {/* Sticky so the save is one tap away from any field; sits above the
           mobile bottom nav and returns to the flow on desktop. */}
-      <div className="sticky bottom-[calc(60px+env(safe-area-inset-bottom))] z-10 -mx-1 flex items-center gap-3 border-t border-white/[0.05] bg-canvas/95 px-1 py-4 backdrop-blur-sm lg:static lg:bottom-auto lg:bg-transparent lg:pb-0 lg:pt-6 lg:backdrop-blur-none">
+      <div className="sticky bottom-[calc(60px+env(safe-area-inset-bottom))] z-10 -mx-1 flex items-center gap-3 border-t border-white/[0.06] bg-canvas/95 px-1 py-4 backdrop-blur-sm lg:static lg:bottom-auto lg:bg-transparent lg:pb-0 lg:pt-6 lg:backdrop-blur-none">
         <SubmitButton
           pendingLabel={labels.saving}
-          className="inline-flex items-center rounded-full bg-sand-200 px-5 py-2 text-[14px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition active:scale-[0.98] hover:bg-sand-100 disabled:cursor-not-allowed disabled:opacity-60"
+          className={APP_BTN_PRIMARY}
         >
           {labels.save}
         </SubmitButton>
         <a
           href={cancelHref}
-          className="rounded-full border border-white/10 px-4 py-2 text-[13.5px] text-neutral-300 transition hover:border-white/20 hover:text-neutral-100"
+          className={APP_BTN_SECONDARY}
         >
           {labels.cancel}
         </a>

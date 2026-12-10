@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Copy, Check, WhatsappLogo } from '@phosphor-icons/react';
+import { APP_BADGE, APP_BTN_SECONDARY } from '@/components/app-chrome';
 
 interface Props {
   phone: string | null;
@@ -21,7 +22,7 @@ export function QuickActions({ phone, labels }: Props) {
 
   if (!phone) {
     return (
-      <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.02] px-3 py-1 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-300">
+      <span className={`${APP_BADGE} min-h-9 px-3 py-1 text-neutral-300`}>
         {labels.webContact}
       </span>
     );
@@ -44,7 +45,7 @@ export function QuickActions({ phone, labels }: Props) {
       <button
         type="button"
         onClick={onCopy}
-        className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.02] px-3 text-[12px] text-neutral-200 transition hover:border-white/20 hover:bg-white/[0.04]"
+        className={`${APP_BTN_SECONDARY} min-h-9 px-3 py-1.5 text-xs`}
       >
         {copied ? (
           <Check size={13} weight="bold" aria-hidden="true" />
@@ -57,7 +58,7 @@ export function QuickActions({ phone, labels }: Props) {
         href={`https://wa.me/${digits}`}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-sand-300/40 bg-sand-300/[0.06] px-3 text-[12px] font-medium text-sand-100 transition hover:bg-sand-300/[0.12]"
+        className={`${APP_BTN_SECONDARY} min-h-9 border-sand-300/40 bg-sand-300/[0.08] px-3 py-1.5 text-xs text-sand-100 hover:bg-sand-300/[0.14]`}
       >
         <WhatsappLogo size={13} weight="fill" aria-hidden="true" />
         <span>{labels.openWhatsapp}</span>

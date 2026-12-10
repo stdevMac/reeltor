@@ -1,3 +1,4 @@
+import { APP_EYEBROW } from '@/components/app-chrome';
 import {
   buildQuickActions,
   type BuildQuickActionsInput,
@@ -46,7 +47,7 @@ export function DashboardQuickActions({
 
   return (
     <section aria-label={labels.eyebrow}>
-      <h2 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-neutral-400">
+      <h2 className={`${APP_EYEBROW} text-neutral-400`}>
         {labels.eyebrow}
       </h2>
 

@@ -1,4 +1,4 @@
-import { ArrowRight, Sparkle } from '@phosphor-icons/react/dist/ssr';
+import { ArrowRight } from '@phosphor-icons/react/dist/ssr';
 import { getTranslations } from 'next-intl/server';
 import type { Locale } from '@reeltor/i18n';
 import { getCommercialBannerUrl } from '@/lib/commercial-banner';
@@ -31,12 +31,11 @@ export async function CommercialTopBanner({
     <aside
       data-testid="commercial-top-banner"
       aria-label={t('ariaLabel', { brand })}
-      className="relative z-40 w-full border-b border-sand-300/20 bg-[#14110b] text-neutral-200"
+      className="relative z-40 w-full border-b border-white/[0.08] bg-surface text-neutral-200"
     >
-      <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-center gap-x-3 gap-y-1.5 px-4 py-2 text-center text-[12.5px] leading-snug sm:flex-nowrap sm:justify-between sm:px-6 sm:text-left sm:text-[13px]">
-        <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-2.5 gap-y-1 sm:flex-nowrap sm:justify-start">
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sand-300/25 bg-sand-300/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-sand-200">
-            <Sparkle size={11} weight="fill" aria-hidden="true" />
+      <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-center gap-x-3 gap-y-2 px-4 py-2 text-center text-xs leading-snug sm:flex-nowrap sm:justify-between sm:px-6 sm:text-left sm:text-sm">
+        <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 sm:flex-nowrap sm:justify-start">
+          <span className="inline-flex shrink-0 items-center rounded-md border border-sand-300/25 bg-sand-300/10 px-2 py-0.5 text-xs font-medium text-sand-200">
             {t('badge')}
           </span>
           <p className="min-w-0 text-neutral-200">{t('message', { brand })}</p>
@@ -47,14 +46,14 @@ export async function CommercialTopBanner({
           target="_blank"
           rel="noopener noreferrer"
           data-testid="commercial-top-banner-cta"
-          className="group inline-flex shrink-0 items-center gap-1.5 rounded-full bg-sand-200 px-3.5 py-1 text-[12px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] transition hover:bg-sand-100 active:scale-[0.98]"
+          className="group inline-flex shrink-0 items-center gap-2 rounded-lg bg-sand-200 px-3 py-1.5 text-xs font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100"
         >
           <span>{t('cta')}</span>
           <ArrowRight
             size={13}
             weight="bold"
             aria-hidden="true"
-            className="transition-transform group-hover:translate-x-0.5"
+            className="transition-transform duration-150 ease-out group-hover:translate-x-0.5"
           />
         </a>
       </div>

@@ -1,6 +1,12 @@
 import type { LeadStage } from '@reeltor/db';
 import { LEAD_STAGES } from '@reeltor/db';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BTN_PRIMARY,
+  APP_EYEBROW,
+  APP_INPUT,
+  APP_PANEL,
+} from '@/components/app-chrome';
+import { Select, selectCls } from '@/components/select';
 
 export interface StageChangerLabels {
   stageAria: string;
@@ -27,28 +33,29 @@ export function StageChanger({
   return (
     <form
       action={action}
-      className="mt-4 flex flex-wrap items-end gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.015] px-3 py-3"
+      className={`mt-4 flex flex-wrap items-end gap-3 ${APP_PANEL}`}
       data-testid="stage-changer"
     >
-      <label className="flex min-w-[10rem] flex-1 flex-col gap-1">
-        <span className={`${APP_EYEBROW} text-neutral-500`}>
+      <label className="flex min-w-[10rem] flex-1 flex-col gap-1.5">
+        <span className={`${APP_EYEBROW} text-neutral-400`}>
           {labels.stageAria}
         </span>
-        <select
+        <Select
           name="stage"
           defaultValue={current}
           aria-label={labels.stageAria}
-          className="rounded-full border border-white/15 bg-white/[0.03] py-1.5 pl-3 pr-8 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-100 outline-none transition hover:border-white/25 focus:border-sand-300/60"
+          wrapperClassName="w-full"
+          className={selectCls}
         >
           {LEAD_STAGES.map((stage) => (
             <option key={stage} value={stage}>
               {labels.stageLabels[stage]}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
-      <label className="flex min-w-[12rem] flex-[2] flex-col gap-1">
-        <span className={`${APP_EYEBROW} text-neutral-500`}>
+      <label className="flex min-w-[12rem] flex-[2] flex-col gap-1.5">
+        <span className={`${APP_EYEBROW} text-neutral-400`}>
           {labels.reasonLabel}
         </span>
         <input
@@ -57,12 +64,12 @@ export function StageChanger({
           required
           maxLength={500}
           placeholder={labels.reasonPlaceholder}
-          className="rounded-full border border-white/15 bg-white/[0.03] px-3 py-1.5 text-[13px] text-neutral-100 placeholder:text-neutral-500 outline-none transition focus:border-sand-300/60"
+          className={APP_INPUT}
         />
       </label>
       <button
         type="submit"
-        className="rounded-full bg-sand-200 px-4 py-1.5 text-[12.5px] font-medium text-neutral-950 transition active:scale-[0.98] hover:bg-sand-100"
+        className={APP_BTN_PRIMARY}
       >
         {labels.submit}
       </button>

@@ -17,17 +17,17 @@ export function FaqAccordion({ items }: FaqAccordionProps) {
           <button
             type="button"
             onClick={() => setOpenIndex(openIndex === i ? null : i)}
-            className="group flex w-full items-center justify-between gap-6 py-6 text-left transition md:py-8"
+            className="group flex w-full items-center justify-between gap-6 py-6 text-left transition-colors duration-150 ease-out md:py-8"
             aria-expanded={openIndex === i}
             aria-controls={`faq-panel-${i}`}
           >
             <h3
               id={`faq-q-${i}`}
-              className="font-display text-[18px] font-medium leading-snug tracking-tight text-neutral-50 md:text-[22px]"
+              className="font-display text-lg font-medium leading-snug tracking-tight text-neutral-50 md:text-xl"
             >
               {item.q}
             </h3>
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 text-neutral-400 transition group-hover:border-white/20">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-surface-elevated text-neutral-400 transition-colors duration-150 ease-out group-hover:border-white/[0.16] group-hover:text-neutral-200">
               {openIndex === i ? (
                 <Minus size={14} weight="bold" />
               ) : (
@@ -45,7 +45,7 @@ export function FaqAccordion({ items }: FaqAccordionProps) {
             }}
           >
             <div className="overflow-hidden" aria-hidden={openIndex !== i}>
-              <p className="pb-6 max-w-[56ch] text-balance text-[14.5px] leading-relaxed text-neutral-400 md:pb-8 md:text-[15.5px]">
+              <p className="pb-6 max-w-[56ch] text-balance text-sm leading-relaxed text-neutral-400 md:pb-8 md:text-base">
                 {item.a}
               </p>
             </div>

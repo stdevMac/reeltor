@@ -1,4 +1,10 @@
 import Link from 'next/link';
+import {
+  ArrowLeft,
+  CaretRight,
+  Check,
+  Warning,
+} from '@phosphor-icons/react/dist/ssr';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import type { Listing } from '@reeltor/db';
 import { ListingForm } from '../_form';
@@ -21,7 +27,7 @@ import {
 } from '@/lib/listing-cap';
 import { SUPPORTED_IMPORT_PORTALS_DISPLAY } from '@/lib/supported-portals';
 import { HelpLink } from '@/components/help-link';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { APP_CARD, APP_EYEBROW } from '@/components/app-chrome';
 
 export async function generateMetadata({
   params,
@@ -390,18 +396,19 @@ export default async function NewListingPage({
     <section>
       <Link
         href={`/${locale}/app/listings`}
-        className="-my-2 inline-flex min-h-9 items-center font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-400 transition hover:text-neutral-100"
+        className="-my-2 inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-100"
       >
-        ← {tListings('title')}
+        <ArrowLeft size={14} aria-hidden="true" />
+        {tListings('title')}
       </Link>
-      <h1 className="mt-5 font-display text-[34px] font-semibold leading-[1.05] tracking-tighter text-neutral-50">
+      <h1 className="mt-5 font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 sm:text-4xl">
         {tListings('newAction')}
       </h1>
-      <p className="mt-3 max-w-[60ch] text-[14px] leading-relaxed text-neutral-400">
+      <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-neutral-400">
         {tListings('visibilityHint')}
       </p>
       {sp.error && (
-        <div role="alert" className="mt-6 rounded-md border surface-error px-4 py-3 text-[13px]">
+        <div role="alert" className="mt-6 rounded-lg border surface-error px-4 py-3 text-sm">
           {errorMessage(sp.error)}
         </div>
       )}
@@ -491,7 +498,7 @@ export default async function NewListingPage({
       {sp.importId && importStatus === 'succeeded' && importedNoPhotos && (
         <div
           role="alert"
-          className="mt-4 rounded-lg border border-amber-400/25 bg-amber-900/15 px-4 py-3 text-[13px] text-amber-200"
+          className="mt-4 rounded-xl border border-amber-400/25 bg-amber-900/15 px-4 py-3 text-sm text-amber-200"
         >
           {tListings('import.photos.noneFound')}
         </div>
@@ -499,7 +506,7 @@ export default async function NewListingPage({
       {sp.importId && importStatus === 'succeeded' && importedFromImage && (
         <div
           role="alert"
-          className="mt-4 rounded-lg border border-amber-400/25 bg-amber-900/15 px-4 py-3 text-[13px] text-amber-200"
+          className="mt-4 rounded-xl border border-amber-400/25 bg-amber-900/15 px-4 py-3 text-sm text-amber-200"
         >
           {tListings('import.flyer.reviewNotice')}
         </div>
@@ -521,9 +528,12 @@ export default async function NewListingPage({
               so the agent knows to review photos before publishing. Full
               watermark removal (crop/inpaint) is a larger effort tracked
               separately. */}
-          <p className={`${APP_EYEBROW} text-neutral-500`}>
-            ⚠ {tListings('import.photos.watermarkWarning')}
-          </p>
+          <div className="flex items-center gap-1.5 text-neutral-500">
+            <Warning size={14} weight="fill" aria-hidden="true" className="shrink-0 text-amber-300" />
+            <p className={`${APP_EYEBROW} text-neutral-500`}>
+              {tListings('import.photos.watermarkWarning')}
+            </p>
+          </div>
         </div>
       )}
 
@@ -535,19 +545,24 @@ export default async function NewListingPage({
         className="mt-10 group"
       >
         <summary className="flex cursor-pointer list-none items-center gap-3 select-none">
-          <div className="h-px flex-1 bg-white/[0.06]" />
-          <span className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.02] px-4 py-1.5 text-[12px] font-medium text-neutral-400 transition hover:border-white/[0.15] hover:text-neutral-200">
-            <span className="text-[10px] transition-transform duration-200 group-open:rotate-90">▶</span>
+          <div className="h-px flex-1 bg-white/[0.08]" />
+          <span className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-surface-elevated px-4 py-1.5 text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:border-white/[0.16] hover:text-neutral-200">
+            <CaretRight
+              size={12}
+              weight="bold"
+              aria-hidden="true"
+              className="transition-transform duration-150 group-open:rotate-90"
+            />
             {tListingsNew('orEnterManually')}
           </span>
-          <div className="h-px flex-1 bg-white/[0.06]" />
+          <div className="h-px flex-1 bg-white/[0.08]" />
         </summary>
 
         {/* Import-success confirmation banner */}
         {defaultValues && (
           <div className="mt-6 space-y-2">
-            <div className="flex items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-900/20 px-4 py-3 text-[13px] text-emerald-300">
-              <span aria-hidden="true">✓</span>
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-900/20 px-4 py-3 text-sm text-emerald-300">
+              <Check size={14} weight="bold" aria-hidden="true" />
               {tListingsNew('importedReviewBelow')}
             </div>
             {atListingCap ? (
@@ -555,12 +570,12 @@ export default async function NewListingPage({
               // Active" here would contradict the form below.
               <div
                 role="alert"
-                className="rounded-md border surface-error px-4 py-3 text-[13px]"
+                className="rounded-xl border surface-error px-4 py-3 text-sm"
               >
                 {tListingsNew('error.listing_limit_exceeded')}
               </div>
             ) : (
-              <div className="rounded-lg border border-sand-300/20 bg-sand-300/[0.04] px-4 py-3 text-[13px] text-sand-100">
+              <div className="rounded-xl border border-sand-300/20 bg-sand-300/[0.04] px-4 py-3 text-sm text-sand-100">
                 {tListingsNew('importedAiReadyHint')}
               </div>
             )}
@@ -568,11 +583,11 @@ export default async function NewListingPage({
         )}
 
         <div className="mt-6">
-          <div className="mb-6 max-w-[680px] rounded-lg border border-white/[0.06] bg-white/[0.015] px-4 py-3">
-            <h2 className="font-display text-[15px] font-medium tracking-tight text-neutral-100">
+          <div className={`mb-6 max-w-[680px] ${APP_CARD} p-4`}>
+            <h2 className="font-display text-base font-medium tracking-tight text-neutral-100">
               {tListingsNew('manualIntroTitle')}
             </h2>
-            <p className="mt-1 text-[12.5px] leading-relaxed text-neutral-400">
+            <p className="mt-1 text-xs leading-relaxed text-neutral-400">
               {tListingsNew('manualIntroBody')}
             </p>
           </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { DotsThree } from '@phosphor-icons/react';
 import { usePathname } from '@/i18n/navigation';
 import { MoreSheet } from './more-sheet';
 import type { AccountSummary } from './account-menu';
@@ -8,22 +9,6 @@ import { LG_BREAKPOINT_PX } from './notifications-bell';
 
 /** Exported for breakpoint transition tests. */
 export { LG_BREAKPOINT_PX as MORE_LG_BREAKPOINT_PX };
-
-function MoreHorizontalIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 256 256"
-      fill="currentColor"
-      className={className}
-      aria-hidden="true"
-    >
-      <circle cx="128" cy="128" r="16" />
-      <circle cx="64" cy="128" r="16" />
-      <circle cx="192" cy="128" r="16" />
-    </svg>
-  );
-}
 
 const OVERFLOW_PREFIXES = [
   '/app/whatsapp',
@@ -112,16 +97,16 @@ export function MoreButton({
         aria-current={active ? 'page' : undefined}
         data-testid="more-tab-trigger"
         className={
-          'flex min-h-[44px] flex-1 flex-col items-center justify-center gap-1 transition ' +
+          'flex min-h-[44px] flex-1 flex-col items-center justify-center gap-1 transition-colors duration-150 ease-out ' +
           (active
-            ? 'text-sand-100'
+            ? 'text-sand-200'
             : 'text-neutral-400 active:text-sand-100 hover:text-neutral-100')
         }
         aria-haspopup="dialog"
         aria-expanded={open}
       >
-        <MoreHorizontalIcon className="h-5 w-5" />
-        <span className="text-[10.5px] font-medium tracking-[0.01em]">
+        <DotsThree size={20} weight="bold" aria-hidden="true" />
+        <span className="text-[11px] font-medium leading-none">
           {label}
         </span>
       </button>

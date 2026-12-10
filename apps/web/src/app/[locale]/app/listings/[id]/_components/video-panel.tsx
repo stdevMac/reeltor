@@ -3,10 +3,17 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
-import { X } from "@phosphor-icons/react";
+import { CircleNotch, X } from "@phosphor-icons/react";
 import { Select } from "@/components/select";
 import { StatusBadge, type StatusTone } from "@/app/[locale]/_components/status-badge";
-import { APP_EYEBROW } from "@/components/app-chrome";
+import {
+  APP_BADGE,
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+  APP_EYEBROW,
+  APP_INPUT,
+} from "@/components/app-chrome";
 import { useInstanceConfig } from "@/components/instance-provider";
 
 /* ------------------------------------------------------------------ */
@@ -257,12 +264,12 @@ function InlineVideoPlayer({
 
   if (!done) {
     return (
-      <div className="aspect-video w-full animate-pulse rounded-2xl bg-white/[0.03]" />
+      <div className="aspect-video w-full animate-pulse rounded-2xl bg-surface-elevated motion-reduce:animate-none" />
     );
   }
   if (!url) {
     return (
-      <div className="flex aspect-video w-full items-center justify-center rounded-2xl border border-white/[0.06] bg-white/[0.02] px-4 text-center font-mono text-[11px] text-neutral-500">
+      <div className="flex aspect-video w-full items-center justify-center rounded-2xl border border-white/[0.08] bg-surface-elevated px-4 text-center text-xs text-neutral-400">
         {unavailableLabel}
       </div>
     );
@@ -273,7 +280,7 @@ function InlineVideoPlayer({
       preload="metadata"
       src={url}
       aria-label={watchLabel}
-      className="aspect-video w-full rounded-2xl border border-white/[0.06] bg-black"
+      className="aspect-video w-full rounded-2xl border border-white/[0.08] bg-black"
     />
   );
 }
@@ -508,13 +515,13 @@ export function VideoPanel({
   const latest = videos[0] ?? null;
 
   const triggerCard = (
-    <div className="rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-6 md:p-7">
+    <div className={`${APP_CARD} md:p-7`}>
       <div className="flex items-center justify-between gap-4">
         <div>
           <h2 className={`${APP_EYEBROW} text-sand-200`}>
             {labels.panelTitle}
           </h2>
-          <p className="mt-1 text-[13.5px] text-neutral-400">
+          <p className="mt-1 text-sm text-neutral-400">
             {labels.panelSubtitle}
           </p>
         </div>
@@ -543,7 +550,7 @@ export function VideoPanel({
           ))}
         </div>
       ) : (
-        <p className="mt-4 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-500">
+        <p className="mt-4 text-xs text-neutral-400">
           {labels.playerEmpty}
         </p>
       )}
@@ -552,7 +559,7 @@ export function VideoPanel({
         <button
           type="button"
           onClick={handleExpand}
-          className="mt-5 inline-flex items-center gap-2 rounded-full border border-sand-300/40 bg-sand-300/[0.08] px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-sand-100 transition hover:bg-sand-300/[0.14] active:scale-[0.98]"
+          className={`${APP_BTN_SECONDARY} mt-5 border-sand-300/40 bg-sand-300/[0.08] text-sand-100 hover:border-sand-300/60 hover:bg-sand-300/[0.14]`}
         >
           {labels.createVideo}
         </button>
@@ -576,16 +583,16 @@ export function VideoPanel({
         <div
           ref={dialogRef}
           onClick={(e) => e.stopPropagation()}
-          className="relative max-h-[92vh] w-full max-w-[680px] overflow-y-auto rounded-t-[28px] border border-white/[0.06] bg-canvas p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:p-8 sm:rounded-[28px] sm:pb-6 md:pb-8"
+          className="relative max-h-[92vh] w-full max-w-[680px] overflow-y-auto rounded-t-2xl border border-white/[0.08] bg-canvas p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:p-8 sm:rounded-2xl sm:pb-6 md:pb-8"
         >
           <button
             ref={closeRef}
             type="button"
             onClick={() => setExpanded(false)}
             aria-label={labels.close ?? "Close"}
-            className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/10 text-neutral-300 transition hover:border-white/20 hover:text-neutral-100"
+            className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/[0.08] bg-surface-elevated text-neutral-300 transition-colors duration-150 ease-out hover:border-white/[0.16] hover:text-neutral-100"
           >
-            <X size={16} weight="bold" />
+            <X size={16} weight="bold" aria-hidden="true" />
           </button>
           <h2
             id="video-modal-title"
@@ -593,7 +600,7 @@ export function VideoPanel({
           >
             {labels.panelTitle}
           </h2>
-          <p className="mt-3 max-w-[60ch] text-[14px] leading-relaxed text-neutral-400">
+          <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-neutral-400">
             {labels.panelSubtitle}
           </p>
 
@@ -603,7 +610,7 @@ export function VideoPanel({
               <span className={`${APP_EYEBROW} text-sand-200`}>
                 {labels.selectPhotosLabel}
               </span>
-              <p className="mt-1 text-[12.5px] text-neutral-500">
+              <p className="mt-1 text-xs tabular-nums text-neutral-400">
                 {labels.selectPhotosHint.replace(
                   "__COUNT__",
                   String(selectedIds.length),
@@ -626,12 +633,12 @@ export function VideoPanel({
                       aria-label={photoLabel}
                       aria-pressed={selected}
                       disabled={atCap}
-                      className={`relative aspect-[4/3] overflow-hidden rounded-lg border transition active:scale-[0.98] ${
+                      className={`relative aspect-[4/3] overflow-hidden rounded-lg border transition-colors duration-150 ease-out ${
                         selected
                           ? "border-sand-200 ring-2 ring-sand-200/50"
                           : atCap
-                            ? "border-white/[0.06] opacity-40"
-                            : "border-white/[0.06] hover:border-white/20"
+                            ? "border-white/[0.08] opacity-40"
+                            : "border-white/[0.08] hover:border-white/20"
                       }`}
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -641,7 +648,7 @@ export function VideoPanel({
                         className="h-full w-full object-cover"
                       />
                       {selected && (
-                        <span className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-sand-200 text-[11px] font-semibold text-neutral-950">
+                        <span className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-md bg-sand-200 font-mono text-xs font-semibold tabular-nums text-neutral-950">
                           {order + 1}
                         </span>
                       )}
@@ -657,16 +664,16 @@ export function VideoPanel({
             <span className={`${APP_EYEBROW} text-sand-200`}>
               {labels.vibeLabel}
             </span>
-            <div className="mt-2 flex gap-2">
+            <div className="mt-2 flex flex-wrap gap-2">
               {VIBES.map((v) => (
                 <button
                   key={v}
                   type="button"
                   onClick={() => handleVibeChange(v)}
-                  className={`rounded-xl border px-4 py-2.5 text-[13px] font-medium transition active:scale-[0.97] ${
+                  className={`rounded-xl border px-4 py-2.5 text-xs font-medium transition-colors duration-150 ease-out ${
                     vibe === v
                       ? "border-sand-200 bg-sand-200/[0.12] text-sand-100"
-                      : "border-white/[0.06] bg-white/[0.015] text-neutral-400 hover:border-white/[0.12] hover:text-neutral-300"
+                      : "border-white/[0.08] bg-surface-elevated text-neutral-400 hover:border-white/[0.16] hover:text-neutral-200"
                   }`}
                 >
                   {vibeLabel(v, labels)}
@@ -687,17 +694,17 @@ export function VideoPanel({
                 aria-checked={voiceover}
                 aria-label={labels.voiceoverToggle ?? "Toggle voiceover"}
                 onClick={() => setVoiceover((v) => !v)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition ${
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 ease-out ${
                   voiceover ? "bg-sand-200" : "bg-white/[0.12]"
                 }`}
               >
                 <span
-                  className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-neutral-950 shadow transition ${
+                  className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-neutral-950 shadow transition-transform duration-150 ease-out ${
                     voiceover ? "translate-x-5" : "translate-x-0"
                   }`}
                 />
               </button>
-              <span className="text-[13px] text-neutral-400">
+              <span className="text-xs text-neutral-400">
                 {voiceover ? labels.voiceoverOn : labels.voiceoverOff}
               </span>
             </div>
@@ -709,12 +716,12 @@ export function VideoPanel({
               {labels.musicLabel}
             </span>
             <Select
-              wrapperClassName="mt-2 w-full max-w-[240px]"
+              wrapperClassName="mt-2 w-full max-w-60"
               value={musicTrackId ?? ""}
               onChange={(e) =>
                 setMusicTrackId((e.target.value || null) as MusicTrackId)
               }
-              className="rounded-lg border border-white/[0.06] bg-white/[0.03] py-2 pl-3 pr-9 text-[13px] text-neutral-200 outline-none focus:border-sand-300/40"
+              className={`${APP_INPUT} py-2 pl-3 pr-9`}
             >
               {MUSIC_OPTIONS.map((opt) => (
                 <option key={opt.labelKey} value={opt.id ?? ""}>
@@ -730,14 +737,14 @@ export function VideoPanel({
               {labels.languageLabel ?? "Voiceover language"}
             </span>
             <Select
-              wrapperClassName="mt-2 w-full max-w-[240px]"
+              wrapperClassName="mt-2 w-full max-w-60"
               value={language}
               onChange={(e) => {
                 const next = e.target.value as Lang;
                 setLanguage(next);
                 loadPreview(vibe, next);
               }}
-              className="rounded-lg border border-white/[0.06] bg-white/[0.03] py-2 pl-3 pr-9 text-[13px] text-neutral-200 outline-none focus:border-sand-300/40"
+              className={`${APP_INPUT} py-2 pl-3 pr-9`}
             >
               <option value="en">English</option>
               <option value="es">Español</option>
@@ -747,14 +754,19 @@ export function VideoPanel({
 
           {/* ---- Preview section ---- */}
           {(previewLoading || preview) && (
-            <div className="mt-6 border-t border-white/[0.06] pt-5">
+            <div className="mt-6 border-t border-white/[0.08] pt-5">
               <span className={`${APP_EYEBROW} text-sand-200`}>
                 {labels.previewTitle}
               </span>
 
               {previewLoading ? (
-                <div className="mt-3 flex items-center gap-2 text-[13px] text-neutral-500">
-                  <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-sand-300/40 border-t-sand-200" />
+                <div className="mt-3 flex items-center gap-2 text-xs text-neutral-400">
+                  <CircleNotch
+                    size={14}
+                    weight="bold"
+                    aria-hidden="true"
+                    className="animate-spin text-sand-200 motion-reduce:animate-none"
+                  />
                   {labels.loading ?? "Loading…"}
                 </div>
               ) : preview ? (
@@ -773,7 +785,7 @@ export function VideoPanel({
                               String(i + 1),
                             ) ?? `Photo ${i + 1}`
                           }
-                          className="h-16 w-24 shrink-0 rounded-lg border border-white/[0.06] object-cover"
+                          className="h-16 w-24 shrink-0 rounded-lg border border-white/[0.08] object-cover"
                         />
                       ))}
                     </div>
@@ -785,14 +797,14 @@ export function VideoPanel({
                     <img
                       src={preview.overlayUrl}
                       alt={labels.overlayAlt ?? "Overlay preview"}
-                      className="max-h-40 rounded-lg border border-white/[0.06]"
+                      className="max-h-40 rounded-lg border border-white/[0.08]"
                     />
                   )}
 
                   {/* Closing card template picker */}
                   {preview.closingCardVariants.length > 0 && (
                     <div>
-                      <span className={`${APP_EYEBROW} text-neutral-500`}>
+                      <span className={`${APP_EYEBROW} text-neutral-400`}>
                         {labels.closingCardPreview}
                       </span>
                       <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -803,10 +815,10 @@ export function VideoPanel({
                             onClick={() => setTemplate(variant.template)}
                             aria-label={`${labels.closingCardPreview}: ${variant.template}`}
                             aria-pressed={template === variant.template}
-                            className={`overflow-hidden rounded-lg border transition active:scale-[0.98] ${
+                            className={`overflow-hidden rounded-lg border transition-colors duration-150 ease-out ${
                               template === variant.template
                                 ? "border-sand-200 ring-2 ring-sand-200/50"
-                                : "border-white/[0.06] hover:border-white/20"
+                                : "border-white/[0.08] hover:border-white/20"
                             }`}
                           >
                             {/* eslint-disable-next-line @next/next/no-img-element -- dynamic R2 URL */}
@@ -824,10 +836,10 @@ export function VideoPanel({
                   {/* Voiceover script */}
                   {preview.voiceoverScript && (
                     <div>
-                      <span className={`${APP_EYEBROW} text-neutral-500`}>
+                      <span className={`${APP_EYEBROW} text-neutral-400`}>
                         {labels.voiceoverScript}
                       </span>
-                      <p className="mt-1 max-w-[60ch] text-[13px] leading-relaxed text-neutral-300">
+                      <p className="mt-1 max-w-[60ch] text-xs leading-relaxed text-neutral-300">
                         {preview.voiceoverScript}
                       </p>
                     </div>
@@ -835,7 +847,7 @@ export function VideoPanel({
 
                   {/* Profile nudge (if no closing card) */}
                   {preview.closingCardVariants.length === 0 && (
-                    <p className="text-[12.5px] italic text-neutral-500">
+                    <p className="text-xs italic text-neutral-400">
                       {labels.profileNudge}
                     </p>
                   )}
@@ -851,7 +863,7 @@ export function VideoPanel({
               disabled={generating || isViewer || (!isLocalSlideshow && creditBalance < 1)}
               aria-busy={generating}
               onClick={() => startGenerate(handleGenerate)}
-              className="inline-flex items-center gap-2 rounded-full bg-sand-200 px-5 py-2.5 text-[13.5px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition hover:bg-sand-100 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-sand-200"
+              className={APP_BTN_PRIMARY}
             >
               {generating
                 ? labels.generating
@@ -862,19 +874,19 @@ export function VideoPanel({
             {isLocalSlideshow ? (
               <span
                 data-testid="video-local-slideshow-badge"
-                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 font-mono text-[10.5px] uppercase tracking-[0.12em] text-emerald-200"
+                className={`${APP_BADGE} border-emerald-400/30 bg-emerald-400/10 text-emerald-200`}
               >
                 {labels.localSlideshowBadge ?? "$0 Local Slideshow · Ken-Burns"}
               </span>
             ) : (
-              <span className="text-[12.5px] text-neutral-500">
+              <span className="text-xs tabular-nums text-neutral-400">
                 {labels.creditsRemaining}
               </span>
             )}
           </div>
 
           {/* Estimated time */}
-          <p className="mt-2 text-[12px] text-neutral-500">
+          <p className="mt-2 text-xs text-neutral-400">
             {labels.estimatedTime}
           </p>
 
@@ -882,7 +894,7 @@ export function VideoPanel({
           {error && (
             <div className="mt-3">
               <p
-                className="font-mono text-[11px] text-rose-300"
+                className="text-xs text-rose-300"
                 role="alert"
                 aria-live="polite"
               >

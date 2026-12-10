@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_EYEBROW } from '@/components/app-chrome';
 
 const STORAGE_PREFIX = 'reeltor:test-ai-coach-dismissed:';
 
@@ -58,36 +59,36 @@ export function TestYourAiCoach({
   return (
     <aside
       data-testid="test-your-ai-coach"
-      className="rounded-2xl border border-sand-300/25 bg-sand-300/[0.05] px-5 py-5"
+      className="rounded-2xl border border-sand-300/25 bg-surface p-6"
     >
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-sand-200">
+          <p className={`${APP_EYEBROW} text-sand-200`}>
             {labels.title}
           </p>
-          <p className="mt-2 max-w-[62ch] text-[14px] leading-relaxed text-neutral-200">
+          <p className="mt-2 max-w-[62ch] text-sm leading-relaxed text-neutral-200">
             {labels.body}
           </p>
         </div>
         <button
           type="button"
           onClick={dismiss}
-          className="-my-1.5 inline-flex min-h-8 shrink-0 items-center text-[12.5px] font-medium text-neutral-500 hover:text-neutral-300"
+          className="-my-1.5 inline-flex min-h-8 shrink-0 items-center rounded-lg px-2 text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
         >
           {labels.dismiss}
         </button>
       </div>
-      <ol className="mt-4 space-y-2 text-[13.5px] text-neutral-300">
+      <ol className="mt-4 space-y-2 text-sm text-neutral-300">
         <li className="flex gap-2">
-          <span className="font-display text-[12px] font-semibold text-sand-200/80">01</span>
+          <span className="font-display text-xs font-semibold tabular-nums text-sand-200/80">01</span>
           <span>{labels.step1}</span>
         </li>
         <li className="flex gap-2">
-          <span className="font-display text-[12px] font-semibold text-sand-200/80">02</span>
+          <span className="font-display text-xs font-semibold tabular-nums text-sand-200/80">02</span>
           <span>{labels.step2}</span>
         </li>
         <li className="flex gap-2">
-          <span className="font-display text-[12px] font-semibold text-sand-200/80">03</span>
+          <span className="font-display text-xs font-semibold tabular-nums text-sand-200/80">03</span>
           <span>{labels.step3}</span>
         </li>
       </ol>
@@ -95,7 +96,7 @@ export function TestYourAiCoach({
         {!workWhatsappReady && (
           <Link
             href={`/${locale}/app/whatsapp`}
-            className="inline-flex rounded-full bg-sand-200 px-4 py-2 text-[13px] font-medium text-neutral-950 transition hover:bg-sand-100"
+            className={APP_BTN_PRIMARY}
           >
             {labels.ctaWhatsapp}
           </Link>
@@ -103,7 +104,7 @@ export function TestYourAiCoach({
         {!hasActiveListing && (
           <Link
             href={`/${locale}/app/listings/new`}
-            className="inline-flex rounded-full border border-sand-300/40 bg-sand-300/[0.06] px-4 py-2 text-[13px] font-medium text-sand-100 transition hover:bg-sand-300/[0.12]"
+            className={`${APP_BTN_SECONDARY} border-sand-300/35 text-sand-100 hover:border-sand-300/55`}
           >
             {labels.ctaListing}
           </Link>
@@ -111,7 +112,7 @@ export function TestYourAiCoach({
         {workWhatsappReady && hasActiveListing && (
           <Link
             href={`/${locale}/app/whatsapp`}
-            className="inline-flex rounded-full bg-sand-200 px-4 py-2 text-[13px] font-medium text-neutral-950 transition hover:bg-sand-100"
+            className={APP_BTN_PRIMARY}
           >
             {labels.ctaWhatsapp}
           </Link>

@@ -4,7 +4,7 @@ import { isUuid } from '@/lib/uuid';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { getInstanceConfig } from '@/lib/instance-config';
 import { eq, inArray } from 'drizzle-orm';
-import { ArrowRight, House } from '@phosphor-icons/react/dist/ssr';
+import { ArrowLeft, ArrowRight, Circle, Flame, House } from '@phosphor-icons/react/dist/ssr';
 import {
   agentProfile,
   conversations,
@@ -62,7 +62,13 @@ import { ShareVideoActions } from '@/app/[locale]/app/_components/share-video-ac
 import { buildWhatsAppShareText } from '@/app/[locale]/app/_components/share-text';
 import { env } from '@/env';
 import { StatusBadge } from '@/app/[locale]/_components/status-badge';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BADGE,
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_EYEBROW,
+  APP_INPUT,
+} from '@/components/app-chrome';
 
 export async function generateMetadata({
   params,
@@ -94,7 +100,11 @@ export async function generateMetadata({
 // warm=progress(amber), cold=neutral. Explicit glyphs keep the pills
 // legible for color-blind users.
 const TEMPERATURE_TONE = { hot: 'danger', warm: 'progress', cold: 'neutral' } as const;
-const TEMPERATURE_ICON = { hot: '▲', warm: '●', cold: '○' } as const;
+const TEMPERATURE_ICON = {
+  hot: <Flame size={11} weight="fill" aria-hidden="true" />,
+  warm: <Circle size={8} weight="fill" aria-hidden="true" />,
+  cold: <Circle size={8} weight="regular" aria-hidden="true" />,
+} as const;
 
 export default async function LeadDetailPage({
   params,
@@ -293,19 +303,20 @@ export default async function LeadDetailPage({
     <section className="mx-auto max-w-[960px]">
       <Link
         href={`/${locale}/app/leads`}
-        className="-my-2 inline-flex min-h-9 items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-sand-200 transition hover:text-sand-100"
+        className="-my-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
       >
-        <span aria-hidden="true">←</span> {t('detail.backToLeads')}
+        <ArrowLeft size={14} weight="bold" aria-hidden="true" />
+        <span>{t('detail.backToLeads')}</span>
       </Link>
 
       {/* Header */}
-      <header className="mt-6 border-b border-white/[0.05] pb-7">
+      <header className="mt-6 border-b border-white/[0.08] pb-7">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="font-display text-[32px] font-semibold leading-[1.05] tracking-tighter text-neutral-50 md:text-[40px]">
+            <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 md:text-4xl">
               {buyerLabel}
             </h1>
-            <p className={`mt-2 ${APP_EYEBROW} text-neutral-400`}>
+            <p className={`mt-2 ${APP_EYEBROW} tabular-nums text-neutral-400`}>
               {ago ?? t('row.noActivity')}
             </p>
           </div>
@@ -326,7 +337,7 @@ export default async function LeadDetailPage({
                 error: t('detail.stateError'),
               }}
             />
-            <span className="inline-flex min-h-9 items-center rounded-full border border-white/15 bg-white/[0.03] px-3 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-100">
+            <span className={`${APP_BADGE} min-h-9 px-3 py-1 text-neutral-100`}>
               {stageLabels[lead.stage as LeadStage] ?? lead.stage}
             </span>
             <QuickActions
@@ -341,9 +352,10 @@ export default async function LeadDetailPage({
             {lead.conversationId && (
               <Link
                 href={`/${locale}/app/inbox/${lead.conversationId}`}
-                className="inline-flex min-h-9 items-center gap-1 rounded-full border border-sand-300/40 bg-sand-300/[0.06] px-4 text-[12.5px] font-medium text-sand-100 transition hover:bg-sand-300/[0.12]"
+                className={`${APP_BTN_SECONDARY} min-h-9 border-sand-300/40 bg-sand-300/[0.08] px-3.5 py-1.5 text-xs text-sand-100 hover:bg-sand-300/[0.14]`}
               >
-                {t('detail.openConversation')} <ArrowRight size={12} weight="bold" aria-hidden="true" />
+                <span>{t('detail.openConversation')}</span>
+                <ArrowRight size={12} weight="bold" aria-hidden="true" />
               </Link>
             )}
           </div>
@@ -351,10 +363,12 @@ export default async function LeadDetailPage({
         {sourceListingRow && (
           <Link
             href={`/${locale}/app/listings/${sourceListingRow.id}`}
-            className="mt-4 inline-flex min-h-9 items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.02] px-3 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-300 transition hover:border-white/20 hover:text-neutral-100"
+            className="mt-4 inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-surface-elevated px-3 text-xs font-medium text-neutral-300 transition-colors duration-150 ease-out hover:border-white/[0.16] hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
           >
             <House size={12} weight="fill" aria-hidden="true" className="text-sand-200/80" />
-            {t('detail.sourceListing')} · {sourceListingRow.addressPublicPart ?? sourceListingRow.addressFull ?? sourceListingRow.slug}
+            <span>
+              {t('detail.sourceListing')} · {sourceListingRow.addressPublicPart ?? sourceListingRow.addressFull ?? sourceListingRow.slug}
+            </span>
           </Link>
         )}
         <StageChanger
@@ -384,7 +398,7 @@ export default async function LeadDetailPage({
           <form action={claimAction} className="mt-3" data-testid="claim-lead">
             <button
               type="submit"
-              className="rounded-full bg-sand-200 px-4 py-1.5 text-[12.5px] font-medium text-neutral-950 transition active:scale-[0.98] hover:bg-sand-100"
+              className={APP_BTN_PRIMARY}
             >
               {t('detail.claimLead')}
             </button>
@@ -393,7 +407,7 @@ export default async function LeadDetailPage({
         {sp.error === 'assign_collision' && (
           <p
             role="alert"
-            className="mt-3 text-[13px] text-rose-300"
+            className="mt-3 text-sm text-rose-300"
             data-testid="assign-collision"
           >
             {t('detail.assignSkipped')}
@@ -416,16 +430,16 @@ export default async function LeadDetailPage({
       </header>
 
       {/* Metadata strip */}
-      <div className={`mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 ${APP_EYEBROW} text-neutral-400`}>
+      <div className={`mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 ${APP_EYEBROW} tabular-nums text-neutral-400`}>
         <span>
           {t('detail.created', {
             time: timeAgo(lead.createdAt, locale) ?? '—',
           })}
         </span>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.02] px-2.5 py-0.5 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-300">
+        <span className={APP_BADGE}>
           <span
             aria-hidden="true"
-            className={`h-1.5 w-1.5 rounded-full ${lead.state === 'qualified' ? 'bg-emerald-400' : 'bg-neutral-500'}`}
+            className={`h-1.5 w-1.5 rounded-full ${lead.state === 'qualified' ? 'bg-emerald-400' : 'bg-neutral-400'}`}
           />
           {t(`state.${lead.state}` as 'state.soft')}
         </span>
@@ -574,7 +588,7 @@ export default async function LeadDetailPage({
               <h3 className={`${APP_EYEBROW} text-sand-200`}>
                 {t('detail.buyerQuote')}
               </h3>
-              <blockquote className="mt-3 rounded-[20px] border border-white/[0.06] bg-white/[0.015] p-5 text-[14px] italic leading-relaxed text-neutral-300">
+              <blockquote className="mt-3 rounded-2xl border border-white/[0.08] bg-surface p-5 text-sm italic leading-relaxed text-neutral-300">
                 &ldquo;{prefs.notes}&rdquo;
               </blockquote>
             </div>
@@ -585,7 +599,7 @@ export default async function LeadDetailPage({
               <h3 className={`${APP_EYEBROW} text-sand-200`}>
                 {t('detail.rentalQualification')}
               </h3>
-              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-neutral-300">
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-neutral-300">
                 {prefs.rentalQualification.incomeCoverageClaimed != null && (
                   <span>
                     {t('incomeCoverage', {
@@ -631,14 +645,15 @@ export default async function LeadDetailPage({
               {lead.conversationId && (
                 <Link
                   href={`/${locale}/app/inbox/${lead.conversationId}`}
-                  className="inline-flex items-center gap-1 font-mono text-[10.5px] uppercase tracking-[0.18em] text-sand-200 hover:text-sand-100"
+                  className="inline-flex items-center gap-1 rounded text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
                 >
-                  {t('detail.openConversation')} →
+                  <span>{t('detail.openConversation')}</span>
+                  <ArrowRight size={12} weight="bold" aria-hidden="true" />
                 </Link>
               )}
             </div>
           ) : (
-            <p className="mt-4 text-[13.5px] text-neutral-400">
+            <p className="mt-4 text-sm text-neutral-400">
               {t('detail.noConversationYet')}
             </p>
           )}
@@ -650,7 +665,7 @@ export default async function LeadDetailPage({
             >
               {t('detail.agentNotesTitle')}
             </label>
-            <p className="mt-2 text-[13px] leading-relaxed text-neutral-400">
+            <p className="mt-2 text-xs leading-relaxed text-neutral-400">
               {t('detail.agentNotesHint')}
             </p>
             <textarea
@@ -660,12 +675,12 @@ export default async function LeadDetailPage({
               defaultValue={prefs.agentNotes ?? ''}
               maxLength={4000}
               placeholder={t('detail.agentNotesPlaceholder')}
-              className="mt-3 block w-full rounded-2xl border border-white/10 bg-white/[0.02] px-4 py-3 text-[14px] leading-relaxed text-neutral-100 placeholder:text-neutral-500 outline-none transition focus:border-sand-300/60 focus:bg-white/[0.04]"
+              className={`mt-3 block ${APP_INPUT} px-4 py-3 leading-relaxed`}
             />
             <div className="mt-3 flex items-center justify-end">
               <button
                 type="submit"
-                className="rounded-full bg-sand-200 px-5 py-2 text-[13.5px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition active:scale-[0.98] hover:bg-sand-100"
+                className={APP_BTN_PRIMARY}
               >
                 {t('detail.saveNotes')}
               </button>
@@ -701,15 +716,16 @@ export default async function LeadDetailPage({
           {matchesWithThumbs.length > 0 && (
             <Link
               href={`/${locale}/app/leads/${lead.id}/matches`}
-              className="-my-2 inline-flex min-h-9 items-center font-mono text-[10.5px] uppercase tracking-[0.18em] text-sand-200 transition hover:text-sand-100"
+              className="-my-2 inline-flex min-h-9 items-center gap-1 rounded text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
             >
-              {t('detail.viewAllMatches')} →
+              <span>{t('detail.viewAllMatches')}</span>
+              <ArrowRight size={12} weight="bold" aria-hidden="true" />
             </Link>
           )}
         </div>
 
         {matchesWithThumbs.length === 0 ? (
-          <p className="mt-4 max-w-[60ch] text-[13.5px] leading-relaxed text-neutral-400">
+          <p className="mt-4 max-w-[60ch] text-sm leading-relaxed text-neutral-400">
             {t('detail.matchesEmpty')}
           </p>
         ) : (
@@ -725,41 +741,41 @@ export default async function LeadDetailPage({
               return (
               <div
                 key={m.listingId}
-                className="overflow-hidden rounded-[18px] border border-white/[0.06] bg-white/[0.015]"
+                className="overflow-hidden rounded-2xl border border-white/[0.08] bg-surface transition-colors duration-150 ease-out hover:border-white/[0.16]"
               >
                 <Link
                   href={`/${locale}/app/listings/${m.listingId}`}
-                  className="group block"
+                  className="group block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
                 >
-                  <div className="relative aspect-video w-full overflow-hidden bg-white/[0.04]">
+                  <div className="relative aspect-video w-full overflow-hidden bg-surface-elevated">
                     {m.thumbnailUrl ? (
                       /* eslint-disable-next-line @next/next/no-img-element */
                       <img
                         src={m.thumbnailUrl}
                         alt=""
-                        className="h-full w-full object-cover transition group-hover:scale-[1.02]"
+                        className="h-full w-full object-cover"
                       />
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center text-neutral-600">
+                      <div className="flex h-full w-full items-center justify-center text-neutral-400">
                         <House size={28} aria-hidden="true" />
                       </div>
                     )}
-                    <span className="absolute right-3 top-3 rounded-full border border-white/15 bg-black/55 px-2 py-0.5 font-mono text-[10px] font-medium text-neutral-100 backdrop-blur-sm">
+                    <span className="absolute right-3 top-3 rounded-md border border-white/15 bg-canvas/80 px-2 py-0.5 font-mono text-xs font-medium tabular-nums text-neutral-100 backdrop-blur-md">
                       {m.score}/100 · {t(`matches.scoreBand.${scoreBand(m.score)}` as 'matches.scoreBand.strong')}
                     </span>
                   </div>
-                  <div className="p-3.5">
-                    <div className="line-clamp-1 font-display text-[14px] font-medium tracking-tight text-neutral-50">
+                  <div className="p-4">
+                    <div className="line-clamp-1 font-display text-sm font-medium tracking-tight text-neutral-50 transition-colors duration-150 ease-out group-hover:text-sand-100">
                       {address}
                     </div>
-                    <div className="mt-1 text-[12.5px] text-neutral-400">
+                    <div className="mt-1 font-mono text-xs tabular-nums text-neutral-400">
                       {formatPrice(m.priceCents, m.currency, locale)}
                     </div>
                     {(() => {
                       const d = matchFactorDisplay(m.score, m.breakdown);
                       if (d.kind === 'none') return null;
                       return (
-                        <div className="mt-2 font-mono text-[10px] uppercase tracking-[0.14em] text-sand-200/80">
+                        <div className="mt-2 text-xs font-medium text-sand-200/90">
                           {d.kind === 'broad'
                             ? t('detail.broadMatch')
                             : t('detail.strongMatchOn', {
@@ -772,7 +788,7 @@ export default async function LeadDetailPage({
                     })()}
                   </div>
                 </Link>
-                <div className="border-t border-white/[0.05] px-3.5 py-2.5">
+                <div className="border-t border-white/[0.06] px-4 py-3">
                   {publicUrl ? (
                     <ShareVideoActions
                       publicUrl={publicUrl}
@@ -788,7 +804,7 @@ export default async function LeadDetailPage({
                   ) : (
                     <Link
                       href={`/${locale}/app/listings/${m.listingId}`}
-                      className="-my-2 inline-flex min-h-9 items-center font-mono text-[10px] uppercase tracking-[0.14em] text-neutral-500 transition hover:text-neutral-300"
+                      className="-my-2 inline-flex min-h-9 items-center rounded text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
                     >
                       {t('noVideoYet')}
                     </Link>
@@ -802,11 +818,11 @@ export default async function LeadDetailPage({
       </section>
 
       {/* Footer */}
-      <footer className="mt-16 flex flex-wrap items-center justify-between gap-4 border-t border-white/[0.05] pt-6">
-        <div className={`${APP_EYEBROW} text-neutral-500`}>
+      <footer className="mt-16 flex flex-wrap items-center justify-between gap-4 border-t border-white/[0.08] pt-6">
+        <div className={`${APP_EYEBROW} text-neutral-400`}>
           {/* The heading already shows the name; the ID line is where the
               raw number lives for agents cross-checking their phone. */}
-          {t('detail.buyerId')}: <span className="text-neutral-300">{buyerPhone ?? buyerLabel}</span>
+          {t('detail.buyerId')}: <span className="font-mono tabular-nums text-neutral-200">{buyerPhone ?? buyerLabel}</span>
         </div>
         <DeleteLeadButton
           action={deleteAction}

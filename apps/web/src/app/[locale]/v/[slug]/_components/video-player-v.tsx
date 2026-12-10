@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pause, Play, SpeakerHigh, SpeakerSlash } from '@phosphor-icons/react';
 import { LISTING_MEDIA_BADGE } from '@/components/public/listing-chrome';
 
 // A minimal client-side video player for the /v/[slug] public page.
@@ -66,7 +67,7 @@ export function VideoPlayerV({
   const streamableMatch = videoUrl.match(/streamable\.com\/(?:e\/)?([a-z0-9]+)/i);
   if (streamableMatch) {
     return (
-      <div className="relative aspect-video w-full overflow-hidden rounded-[24px] border border-white/[0.06]">
+      <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-surface">
         <iframe
           src={`https://streamable.com/e/${streamableMatch[1]}?autoplay=1&muted=1&loop=1`}
           className="absolute inset-0 h-full w-full"
@@ -82,7 +83,7 @@ export function VideoPlayerV({
   }
 
   return (
-    <div className="relative aspect-video w-full overflow-hidden rounded-[24px] border border-white/[0.06]">
+    <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/[0.08] bg-surface">
       <video
         ref={videoRef}
         autoPlay
@@ -99,37 +100,25 @@ export function VideoPlayerV({
       <button
         type="button"
         onClick={togglePlay}
-        className="absolute bottom-4 right-[4.25rem] grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-black/50 text-white/80 backdrop-blur-sm transition hover:bg-black/70"
+        className="absolute bottom-4 right-[4.25rem] grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-canvas/75 text-neutral-100 backdrop-blur-sm transition-colors duration-150 ease-out hover:bg-canvas/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
         aria-label={playing ? pauseLabel : playLabel}
       >
         {playing ? (
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-            <rect x="6" y="5" width="4" height="14" rx="1" />
-            <rect x="14" y="5" width="4" height="14" rx="1" />
-          </svg>
+          <Pause size={16} weight="fill" aria-hidden="true" />
         ) : (
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M8 5v14l11-7z" />
-          </svg>
+          <Play size={16} weight="fill" aria-hidden="true" />
         )}
       </button>
       <button
         type="button"
         onClick={toggleMute}
-        className="absolute bottom-4 right-4 grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-black/50 text-white/80 backdrop-blur-sm transition hover:bg-black/70"
+        className="absolute bottom-4 right-4 grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-canvas/75 text-neutral-100 backdrop-blur-sm transition-colors duration-150 ease-out hover:bg-canvas/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
         aria-label={muted ? unmuteLabel : muteLabel}
       >
         {muted ? (
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-            <line x1="23" y1="9" x2="17" y2="15" />
-            <line x1="17" y1="9" x2="23" y2="15" />
-          </svg>
+          <SpeakerSlash size={16} aria-hidden="true" />
         ) : (
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-            <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07" />
-          </svg>
+          <SpeakerHigh size={16} aria-hidden="true" />
         )}
       </button>
     </div>

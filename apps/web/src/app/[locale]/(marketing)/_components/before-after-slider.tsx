@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import Image from 'next/image';
+import { ArrowsLeftRight } from '@phosphor-icons/react';
 
 interface BeforeAfterSliderProps {
   beforeSrc: string;
@@ -60,7 +61,7 @@ export function BeforeAfterSlider({
   return (
     <div
       ref={containerRef}
-      className="relative select-none overflow-hidden rounded-[28px] border border-sand-300/15 bg-surface shadow-[0_30px_80px_-40px_rgba(255,235,180,0.18),inset_0_1px_0_rgba(255,255,255,0.06)]"
+      className="relative select-none overflow-hidden rounded-2xl border border-white/[0.08] bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -75,9 +76,8 @@ export function BeforeAfterSlider({
         if (e.key === 'ArrowRight') setPosition((p) => Math.min(100, p + 2));
       }}
     >
-      {/* Soft sand backdrop so the panel never flashes black before the only
-          proof image paints (it used to lazy-load over the dark surface). */}
-      <div className="relative aspect-square w-full bg-gradient-to-br from-sand-300/10 to-surface">
+      {/* Soft surface backdrop so the panel never flashes before the image paints. */}
+      <div className="relative aspect-square w-full bg-surface-elevated">
         {/* After image — full width, always visible. Stays lazy (the slider is
             below the fold, so priority would contend with the hero LCP); the
             sand backdrop above prevents the black flash on scroll-in. */}
@@ -108,26 +108,23 @@ export function BeforeAfterSlider({
 
         {/* Handle line */}
         <div
-          className="absolute top-0 bottom-0 z-10 w-0.5 bg-white/80 shadow-[0_0_12px_rgba(255,255,255,0.3)]"
+          className="absolute top-0 bottom-0 z-10 w-0.5 bg-sand-200/80"
           style={{ left: `${position}%`, transform: 'translateX(-50%)' }}
         >
-          <div className="absolute left-1/2 top-1/2 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/30 bg-canvas/80 backdrop-blur-sm">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" className="text-white">
-              <path d="M5 3L1 8L5 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M11 3L15 8L11 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+          <div className="absolute left-1/2 top-1/2 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-canvas/90 text-neutral-100 backdrop-blur-sm">
+            <ArrowsLeftRight size={16} weight="bold" aria-hidden="true" />
           </div>
         </div>
 
         {/* Labels */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 grid grid-cols-2 gap-px bg-white/[0.06]">
-          <div className="bg-canvas/90 px-4 py-2.5 backdrop-blur-sm sm:py-3">
-            <span className="text-[12px] font-medium uppercase tracking-[0.1em] text-sand-200 sm:text-[11px]">
+          <div className="bg-canvas/90 px-4 py-3 backdrop-blur-sm">
+            <span className="text-xs font-medium text-sand-200">
               {beforeLabel}
             </span>
           </div>
-          <div className="bg-canvas/90 px-4 py-2.5 text-right backdrop-blur-sm sm:py-3">
-            <span className="text-[12px] font-medium uppercase tracking-[0.1em] text-sand-100 sm:text-[11px]">
+          <div className="bg-canvas/90 px-4 py-3 text-right backdrop-blur-sm">
+            <span className="text-xs font-medium text-sand-100">
               {afterLabel}
             </span>
           </div>

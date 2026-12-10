@@ -15,7 +15,8 @@ import { WhatsappRoleFlow } from "./_components/whatsapp-role-flow";
 import { savePersonalWhatsappNumberAction } from "./_actions";
 import { connectionStatusKey, showJustConnectedBanner } from "./connection-chrome";
 import { HelpLink } from "@/components/help-link";
-import { APP_EYEBROW } from "@/components/app-chrome";
+import { Check, Circle } from "@phosphor-icons/react/dist/ssr";
+import { APP_BADGE, APP_CARD, APP_EYEBROW, APP_PANEL } from "@/components/app-chrome";
 import { formatLocalClock } from "@/lib/day-range";
 import {
   resolveSupportChannel,
@@ -144,14 +145,14 @@ export default async function WhatsappPage({
 
   return (
     <section className="max-w-4xl">
-      <h1 className="font-display text-[34px] font-semibold leading-[1.05] tracking-tighter text-neutral-50">
+      <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 sm:text-4xl">
         {sameNumberMode && state === "connected"
           ? t("titleSameNumberFallback")
           : state === "connected"
             ? t("titleConnected")
             : t("title")}
       </h1>
-      <p className="mt-3 max-w-[62ch] text-[14.5px] leading-relaxed text-neutral-400">
+      <p className="mt-3 max-w-[62ch] text-sm leading-relaxed text-neutral-400">
         {t("subtitle", { brand })}
       </p>
       <HelpLink
@@ -165,34 +166,34 @@ export default async function WhatsappPage({
       <div className="mt-6 grid gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-emerald-400/20 bg-emerald-400/[0.04] p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[13.5px] font-medium text-neutral-100">
+            <span className="text-sm font-medium text-neutral-100">
               {t("channels.webChatTitle")}
             </span>
-            <span className="rounded-full bg-emerald-400/15 px-2 py-0.5 font-mono text-[10px] uppercase text-emerald-200">
+            <span className="rounded-md bg-emerald-400/15 px-2 py-0.5 text-xs font-medium text-emerald-200">
               {t("channels.webChatBadge")}
             </span>
           </div>
-          <p className="mt-1.5 text-[12px] text-neutral-400">
+          <p className="mt-1.5 text-xs text-neutral-400">
             {t("channels.webChatDesc")}
           </p>
         </div>
 
-        <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4">
+        <div className={APP_CARD + " p-4"}>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[13.5px] font-medium text-neutral-100">
+            <span className="text-sm font-medium text-neutral-100">
               {t("channels.telegramTitle")}
             </span>
             <span
-              className={`rounded-full px-2 py-0.5 font-mono text-[10px] uppercase ${
+              className={`rounded-md px-2 py-0.5 text-xs font-medium ${
                 telegramActive
                   ? "bg-emerald-400/15 text-emerald-200"
-                  : "bg-white/[0.06] text-neutral-400"
+                  : "bg-surface-elevated text-neutral-400"
               }`}
             >
               {telegramActive ? t("channels.statusActive") : t("channels.statusOptional")}
             </span>
           </div>
-          <p className="mt-1.5 text-[12px] text-neutral-400">
+          <p className="mt-1.5 text-xs text-neutral-400">
             {telegramActive ? (
               t("channels.telegramActiveDesc")
             ) : (
@@ -209,12 +210,12 @@ export default async function WhatsappPage({
           </p>
         </div>
 
-        <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4">
+        <div className={APP_CARD + " p-4"}>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[13.5px] font-medium text-neutral-100">
+            <span className="text-sm font-medium text-neutral-100">
               {t("channels.whatsappTitle")}
             </span>
-            <span className="rounded-full bg-sand-300/15 px-2 py-0.5 font-mono text-[10px] uppercase text-sand-200">
+            <span className={`${APP_BADGE} border-sand-300/25 bg-sand-300/15 text-sand-200`}>
               {waTransport === "meta-cloud"
                 ? t("channels.metaCloudShort")
                 : waTransport === "evolution"
@@ -222,7 +223,7 @@ export default async function WhatsappPage({
                   : t("channels.statusNotConfigured")}
             </span>
           </div>
-          <p className="mt-1.5 text-[12px] text-neutral-400">
+          <p className="mt-1.5 text-xs text-neutral-400">
             {waTransport === "meta-cloud" ? (
               t("channels.metaCloudDesc")
             ) : waTransport === "evolution" ? (
@@ -253,7 +254,7 @@ export default async function WhatsappPage({
       {connectError && (
         <div
           role="alert"
-          className="mt-6 rounded-2xl border border-rose-400/30 bg-rose-500/[0.06] px-5 py-4 text-[13.5px] leading-relaxed text-rose-200"
+          className="mt-6 rounded-2xl border border-rose-400/30 bg-rose-500/[0.06] px-5 py-4 text-sm leading-relaxed text-rose-200"
         >
           {connectError === "missing_phone"
             ? t("connectErrorMissingPhone")
@@ -268,7 +269,7 @@ export default async function WhatsappPage({
           {(connectError === "config" || connectError === "webhook") && (
             <a
               href={contactHref}
-              className="mt-2 block font-mono text-[11px] uppercase tracking-[0.16em] text-sand-200 hover:text-sand-100"
+              className="mt-2 inline-block text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100"
             >
               {t("contactSupportCta")}
             </a>
@@ -280,7 +281,7 @@ export default async function WhatsappPage({
           ?connected=1; show a one-time success banner so the agent knows
           the pairing took effect. */}
       {showJustConnected && (
-        <div className="mt-6 rounded-2xl border border-green-400/30 bg-green-500/[0.06] px-5 py-4 text-[13.5px] leading-relaxed text-green-200">
+        <div className="mt-6 rounded-2xl border border-emerald-400/30 bg-emerald-500/[0.06] px-5 py-4 text-sm leading-relaxed text-emerald-200">
           {t("justConnected")}
         </div>
       )}
@@ -292,7 +293,7 @@ export default async function WhatsappPage({
       {sameNumberMode && (
         <div
           role="alert"
-          className="mt-6 rounded-2xl border border-amber-400/30 bg-amber-500/[0.06] px-5 py-4 text-[13.5px] leading-relaxed text-amber-100"
+          className="mt-6 rounded-2xl border border-amber-400/30 bg-amber-500/[0.06] px-5 py-4 text-sm leading-relaxed text-amber-100"
         >
           {t("sameNumberBanner")}
         </div>
@@ -312,12 +313,12 @@ export default async function WhatsappPage({
       {/* Connection state */}
       <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-12">
         <div className="md:col-span-7">
-          <div className="rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-7 md:p-8">
-            <div className="flex items-baseline justify-between gap-4">
+          <div className={`${APP_CARD} p-7 md:p-8`}>
+            <div className="flex flex-wrap items-baseline justify-between gap-4">
               <span
                 role="status"
                 className={
-                  "inline-flex items-center gap-2 text-[13px] font-medium " +
+                  "inline-flex items-center gap-2 text-sm font-medium " +
                   (sameNumberMode && state === "connected"
                     ? "text-amber-100"
                     : state === "connected"
@@ -343,7 +344,7 @@ export default async function WhatsappPage({
                 {stateLabel}
               </span>
               {session?.lastConnectedAt && (
-                <span className={`${APP_EYEBROW} text-neutral-400`}>
+                <span className={`${APP_EYEBROW} tabular-nums text-neutral-400`}>
                   {t("lastConnectedAt", {
                     date: formatDate(session.lastConnectedAt, locale, profile?.timezone),
                   })}
@@ -352,13 +353,13 @@ export default async function WhatsappPage({
             </div>
 
             {session?.workJid && (
-              <div className="mt-4 font-mono text-[12.5px] text-neutral-300">
+              <div className="mt-4 font-mono text-xs tabular-nums text-neutral-300">
                 {session.workJid.split("@")[0]?.replace(/^/, "+")}
               </div>
             )}
 
             {session?.lastDisconnectReason && state !== "connected" && (
-              <p className="mt-3 font-mono text-[11px] text-rose-300/90">
+              <p className="mt-3 font-mono text-xs text-rose-300/90">
                 {t(
                   `disconnectReason.${mapDisconnectReasonKey(session.lastDisconnectReason)}` as "disconnectReason.unknown",
                   { brand },
@@ -369,13 +370,13 @@ export default async function WhatsappPage({
             <div className="mt-8">
               {state === "connected" ? (
                 <div className="space-y-4">
-                  <p className="text-[13.5px] leading-relaxed text-neutral-300">
+                  <p className="text-sm leading-relaxed text-neutral-300">
                     {sameNumberMode
                       ? t("connectedBodySameNumber", { brand })
                       : t("connectedBody", { brand })}
                   </p>
                   {session?.displayPhoneNumber && (
-                    <div className="font-mono text-[14px] text-neutral-100">
+                    <div className="font-mono text-sm tabular-nums text-neutral-100">
                       {session.displayPhoneNumber}
                     </div>
                   )}
@@ -405,24 +406,24 @@ export default async function WhatsappPage({
                 </div>
               ) : (
                 <div className="space-y-4">
-                  <p className="text-[13.5px] leading-relaxed text-neutral-300">
+                  <p className="text-sm leading-relaxed text-neutral-300">
                     {t("connectIntro", { brand })}
                   </p>
 
                   <ol className="grid gap-3 sm:grid-cols-2">
-                    <li className="rounded-2xl border border-sand-300/20 bg-sand-300/[0.04] p-4">
-                      <p className="text-[13px] font-semibold text-sand-100">
+                    <li className="rounded-xl border border-sand-300/20 bg-sand-300/[0.04] p-4">
+                      <p className="text-sm font-semibold text-sand-100">
                         {t("privateNumberStepTitle")}
                       </p>
-                      <p className="mt-1.5 text-[12.5px] leading-relaxed text-neutral-400">
+                      <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">
                         {t("privateNumberStepBody", { brand })}
                       </p>
                     </li>
-                    <li className="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4">
-                      <p className="text-[13px] font-semibold text-neutral-100">
+                    <li className={APP_PANEL}>
+                      <p className="text-sm font-semibold text-neutral-100">
                         {t("buyerNumberStepTitle")}
                       </p>
-                      <p className="mt-1.5 text-[12.5px] leading-relaxed text-neutral-400">
+                      <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">
                         {t("buyerNumberStepBody", { brand })}
                       </p>
                     </li>
@@ -439,7 +440,7 @@ export default async function WhatsappPage({
                   {/* UI preflight — personal number is required for hand-offs
                       before Connect is shown. The connect API does not enforce
                       this; Kapso `missing_phone` is a missing phone_number_id. */}
-                  <div className="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-5">
+                  <div className={`${APP_PANEL} p-5`}>
                     <p className={`${APP_EYEBROW} text-neutral-400`}>
                       {t("preflightTitle")}
                     </p>
@@ -454,7 +455,7 @@ export default async function WhatsappPage({
                       />
                     </ul>
                     {!hasPersonalNumber && (
-                      <p className="mt-3 text-[12.5px] leading-relaxed text-neutral-400">
+                      <p className="mt-3 text-xs leading-relaxed text-neutral-400">
                         {t("preflightNumberHint", { brand })}
                       </p>
                     )}
@@ -494,14 +495,14 @@ export default async function WhatsappPage({
           <h3 className={`${APP_EYEBROW} text-neutral-400`}>
             {t("personalNumberLabel")}
           </h3>
-          <div className="mt-3 rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-7">
+          <div className={`mt-3 ${APP_CARD} p-7`}>
             {numberFormInConnectPanel ? (
               // The editable field is currently up in the connect panel (no
               // number yet, not connected) — keep this card informational so two
               // inputs aren't bound to the same value at once.
               <>
-                <div className="font-mono text-[12px] text-neutral-400">—</div>
-                <p className="mt-3 text-[13px] leading-relaxed text-neutral-400">
+                <div className="font-mono text-xs text-neutral-400">—</div>
+                <p className="mt-3 text-sm leading-relaxed text-neutral-400">
                   {t("personalNumberHint", { brand })}
                 </p>
               </>
@@ -520,7 +521,7 @@ export default async function WhatsappPage({
             )}
             <Link
               href={`/${locale}/app/settings`}
-              className="mt-4 inline-flex min-h-9 items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-sand-200 hover:text-sand-100"
+              className="mt-4 inline-flex min-h-9 items-center gap-2 text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100"
             >
               {t("settingsCta")}
             </Link>
@@ -533,17 +534,21 @@ export default async function WhatsappPage({
 
 function PreflightItem({ done, label }: { done: boolean; label: string }) {
   return (
-    <li className="flex items-center gap-2.5 text-[13px]">
+    <li className="flex items-center gap-2.5 text-sm">
       <span
         aria-hidden="true"
         className={
-          "flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold " +
+          "flex h-5 w-5 items-center justify-center rounded-full " +
           (done
             ? "bg-sand-300/15 text-sand-200"
             : "border border-white/15 text-neutral-500")
         }
       >
-        {done ? "✓" : "○"}
+        {done ? (
+          <Check size={12} weight="bold" aria-hidden="true" />
+        ) : (
+          <Circle size={12} weight="regular" aria-hidden="true" />
+        )}
       </span>
       <span className={done ? "text-neutral-200" : "text-neutral-400"}>
         {label}

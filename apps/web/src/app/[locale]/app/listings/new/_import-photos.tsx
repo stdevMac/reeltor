@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
+import { CircleNotch } from '@phosphor-icons/react';
+import { APP_CARD, APP_EYEBROW } from '@/components/app-chrome';
 
 interface PhotoStatusResponse {
   photoStatus: 'pending' | 'downloading' | 'done' | 'failed' | null;
@@ -99,8 +101,8 @@ export function ImportPhotos({
     status.photoStatus === 'done' && status.downloaded < status.total;
 
   return (
-    <section className="rounded-lg border border-white/10 bg-white/[0.02] p-5">
-      <div className="flex items-baseline justify-between gap-4">
+    <section className={`${APP_CARD} p-5`}>
+      <div className="flex items-center justify-between gap-4">
         <StatusLabel
           status={status}
           isPartial={isPartial}
@@ -110,7 +112,12 @@ export function ImportPhotos({
         {!timedOut &&
           (status.photoStatus === 'pending' ||
             status.photoStatus === 'downloading') && (
-            <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-sand-200" />
+            <CircleNotch
+              size={14}
+              weight="bold"
+              aria-hidden="true"
+              className="animate-spin text-sand-200 motion-reduce:animate-none"
+            />
           )}
       </div>
 
@@ -119,7 +126,7 @@ export function ImportPhotos({
           {status.photos.map((photo, i) => (
             <div
               key={photo.r2Key}
-              className="relative aspect-square animate-in fade-in overflow-hidden rounded-md bg-white/[0.04]"
+              className="relative aspect-square animate-in fade-in overflow-hidden rounded-lg border border-white/[0.08] bg-surface-elevated"
               style={{ animationDelay: `${i * 60}ms` }}
             >
               <Image
@@ -136,7 +143,7 @@ export function ImportPhotos({
       )}
 
       {(status.photoStatus === 'failed' || isPartial || timedOut) && (
-        <p className="mt-2 text-[12.5px] text-neutral-400">
+        <p className="mt-2 text-xs text-neutral-400">
           {labels.failedHint}
         </p>
       )}
@@ -155,8 +162,7 @@ function StatusLabel({
   timedOut: boolean;
   labels: ImportPhotosLabels;
 }) {
-  const cls =
-    'font-mono text-[10.5px] uppercase tracking-[0.18em]';
+  const cls = `${APP_EYEBROW} tabular-nums`;
 
   // A timed-out poll is terminal: pivot to the same "couldn't download"
   // label the server-side 'failed' status uses instead of spinning forever.

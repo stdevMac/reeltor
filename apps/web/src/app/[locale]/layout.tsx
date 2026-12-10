@@ -66,7 +66,7 @@ function buildBrandAccentTheme(brandColor: string | null) {
   const hex = trimmed.toUpperCase();
   const rgb = parseHexRgb(hex);
   const lum = relativeLuminance(rgb);
-  const ink = lum > 0.32 ? '#0a0a0a' : '#fafafa';
+  const ink = lum > 0.32 ? '#0C0B0A' : '#F5F0E8';
   const hover = mixWithWhite(rgb, 0.16);
   const soft = lum < 0.25 ? mixWithWhite(rgb, 0.45) : mixWithWhite(rgb, 0.24);
   return {
@@ -168,7 +168,7 @@ export async function generateMetadata({
 
 export function generateViewport(): Viewport {
   return {
-    themeColor: '#0a0a0a',
+    themeColor: '#0C0B0A',
   };
 }
 
@@ -207,7 +207,7 @@ export default async function LocaleLayout({
       style={htmlStyle}
       className={`${GeistSans.variable} ${GeistMono.variable} ${fraunces.variable} bg-canvas`}
     >
-      <body className="grain bg-canvas font-sans text-neutral-100 antialiased selection:bg-sand-300/30 selection:text-sand-50">
+      <body className="bg-canvas font-sans text-neutral-100 antialiased selection:bg-sand-300/30 selection:text-sand-50">
         {brandTheme && (
           <style data-brand-theme="true">{`
             .bg-sand-200 { background-color: var(--brand-accent) !important; color: var(--brand-accent-ink) !important; }

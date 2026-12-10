@@ -73,25 +73,25 @@ export async function FirstLeadToast({
       role="status"
       aria-live="polite"
       data-testid="first-lead-toast"
-      className="fixed right-4 top-4 z-50 w-[320px] rounded-2xl border border-sand-300/30 bg-canvas/95 p-4 shadow-2xl shadow-black/40 backdrop-blur"
+      className="fixed right-4 top-4 z-50 w-80 rounded-2xl border border-sand-300/30 bg-surface p-4 shadow-xl shadow-black/40"
     >
-      <p className="text-[12.5px] font-semibold text-sand-200">
+      <p className="text-xs font-semibold text-sand-200">
         {t('celebrations.firstLead.title')}
       </p>
-      <p className="mt-2 text-[13.5px] leading-snug text-neutral-100">
+      <p className="mt-2 text-sm leading-snug text-neutral-100">
         {t('celebrations.firstLead.body', { brand })}
       </p>
       <div className="mt-3 flex items-center justify-between gap-3">
         <a
           href={ctaHref}
-          className="rounded-full bg-sand-200 px-3.5 py-1.5 text-[12.5px] font-medium text-neutral-950 transition hover:bg-sand-100 active:scale-[0.98]"
+          className="inline-flex min-h-9 items-center justify-center rounded-lg bg-sand-200 px-3.5 py-1.5 text-xs font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
         >
           {t('celebrations.firstLead.cta')}
         </a>
         <form action={dismissFirstLeadToast}>
           <button
             type="submit"
-            className="text-[12.5px] font-medium text-neutral-400 transition hover:text-neutral-200"
+            className="inline-flex min-h-9 items-center rounded-lg px-2.5 text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
           >
             {t('celebrations.firstLead.dismiss')}
           </button>

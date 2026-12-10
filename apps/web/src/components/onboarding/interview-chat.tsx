@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { APP_BTN_GHOST, APP_BTN_PRIMARY, APP_INPUT } from '@/components/app-chrome';
 import type {
   InterviewErrorCode,
   InterviewInput,
@@ -304,7 +305,7 @@ export function InterviewChat({
       {/* The mobile tab bar can leave the interview mid-flow, so phones get a
           note that setup is unfinished — until it isn't. */}
       {!done && labels.unfinishedBanner && (
-        <p className="rounded-2xl border border-sand-300/20 bg-sand-300/[0.05] px-4 py-3 text-[13px] leading-relaxed text-sand-100 lg:hidden">
+        <p className="rounded-xl border border-sand-300/20 bg-sand-300/[0.06] px-4 py-3 text-sm leading-relaxed text-sand-100 lg:hidden">
           {labels.unfinishedBanner}
         </p>
       )}
@@ -323,7 +324,7 @@ export function InterviewChat({
             transition={motionTransition}
           />
         </div>
-        <p className="text-center font-mono text-[11px] uppercase tracking-[0.14em] text-neutral-400">
+        <p className="text-center font-mono text-xs tabular-nums text-neutral-400">
           {idx + 1} / {STEPS.length}
         </p>
       </div>
@@ -333,11 +334,11 @@ export function InterviewChat({
         animate={{ opacity: 1, y: 0 }}
         transition={motionTransition}
       >
-        <h1 className="font-display text-[30px] font-semibold leading-[1.05] tracking-tighter text-neutral-50 md:text-[34px]">
+        <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 md:text-4xl">
           {done ? labels.wowTitle : title}
         </h1>
         {!done && (
-          <p className="mt-2 text-[14px] leading-relaxed text-neutral-400">{labels.intro}</p>
+          <p className="mt-2 text-sm leading-relaxed text-neutral-400">{labels.intro}</p>
         )}
       </motion.div>
 
@@ -363,10 +364,10 @@ export function InterviewChat({
                     setName(e.target.value);
                     clearErrorOwnedBy('name');
                   }}
-                  className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-neutral-100"
+                  className={`${APP_INPUT} py-2.5`}
                 />
                 <label className="mt-3 grid gap-1.5">
-                  <span className="text-[12px] font-medium text-neutral-300">
+                  <span className="text-xs font-medium text-neutral-300">
                     {labels.aiName}
                   </span>
                   <input
@@ -378,9 +379,9 @@ export function InterviewChat({
                     value={aiName}
                     placeholder={labels.aiNamePlaceholder}
                     onChange={(e) => setAiName(e.target.value)}
-                    className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-neutral-100"
+                    className={`${APP_INPUT} py-2.5`}
                   />
-                  <span className="text-[12.5px] leading-snug text-neutral-400">
+                  <span className="text-xs leading-snug text-neutral-400">
                     {labels.aiNameHint}
                   </span>
                 </label>
@@ -406,13 +407,13 @@ export function InterviewChat({
                     setListingUrl(e.target.value);
                     clearErrorOwnedBy('listing');
                   }}
-                  className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-neutral-100"
+                  className={`${APP_INPUT} py-2.5`}
                 />
-                <p id="interview-listing-help" className="text-[12.5px] leading-snug text-neutral-400">
+                <p id="interview-listing-help" className="text-xs leading-snug text-neutral-400">
                   {labels.listingHelp}
                 </p>
                 {listingUrlInvalid && (
-                  <p id="interview-listing-error" role="alert" className="text-[13px] text-red-400">
+                  <p id="interview-listing-error" role="alert" className="text-sm text-rose-300">
                     {labels.errorInvalidListing}
                   </p>
                 )}
@@ -424,7 +425,7 @@ export function InterviewChat({
                       setListingUrl('');
                       go(nextStep('listing'));
                     }}
-                    className="inline-flex min-h-10 items-center text-[13px] text-neutral-400 underline underline-offset-4"
+                    className={`${APP_BTN_GHOST} underline underline-offset-4`}
                   >
                     {labels.listingSkip}
                   </button>
@@ -446,23 +447,23 @@ export function InterviewChat({
                       type="button"
                       aria-pressed={focus === f}
                       onClick={() => setFocus(f)}
-                      className={`min-h-10 rounded-full border px-4 py-2 text-[13px] transition ${focus === f ? 'border-sand-300/60 bg-sand-300/[0.12] text-sand-100' : 'border-white/10 text-neutral-300 hover:border-white/20'}`}
+                      className={`min-h-10 rounded-lg border px-4 py-2 text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ${focus === f ? 'border-sand-300/50 bg-sand-300/[0.12] text-sand-100' : 'border-white/[0.08] bg-surface-elevated text-neutral-300 hover:border-white/[0.16] hover:bg-surface-hover'}`}
                     >
                       {f === 'buyer_side' ? labels.focusBuyer : f === 'listing_side' ? labels.focusListing : labels.focusBoth}
                     </button>
                   ))}
                 </div>
                 <label className="mt-3 grid gap-1.5">
-                  <span className="text-[12px] font-medium text-neutral-300">
+                  <span className="text-xs font-medium text-neutral-300">
                     {labels.specialtyLabel}
                   </span>
                   <input
                     value={specialty}
                     placeholder={labels.specialtyPlaceholder}
                     onChange={(e) => setSpecialty(e.target.value)}
-                    className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-neutral-100"
+                    className={`${APP_INPUT} py-2.5`}
                   />
-                  <span className="text-[12.5px] leading-snug text-neutral-400">
+                  <span className="text-xs leading-snug text-neutral-400">
                     {labels.specialtyHelp}
                   </span>
                 </label>
@@ -484,7 +485,7 @@ export function InterviewChat({
                     setCity(e.target.value);
                     clearErrorOwnedBy('where');
                   }}
-                  className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-neutral-100"
+                  className={`${APP_INPUT} py-2.5`}
                 />
                 <Row>
                   <BackBtn label={labels.back} onClick={() => go(prevStep('where'))} />
@@ -495,7 +496,7 @@ export function InterviewChat({
 
             {step === 'lang' && (
               <Question prompt={labels.langQ}>
-                <p className="rounded-xl border border-sand-300/20 bg-sand-300/[0.06] px-4 py-3 text-[13px] leading-relaxed text-sand-100">
+                <p className="rounded-xl border border-sand-300/20 bg-sand-300/[0.06] px-4 py-3 text-sm leading-relaxed text-sand-100">
                   {marketDetectedText}
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -507,7 +508,7 @@ export function InterviewChat({
                         type="button"
                         aria-pressed={on}
                         onClick={() => setLanguages((prev) => (on ? prev.filter((c) => c !== code) : [...prev, code]))}
-                        className={`min-h-10 rounded-full border px-4 py-2 text-[13px] transition ${on ? 'border-sand-300/60 bg-sand-300/[0.12] text-sand-100' : 'border-white/10 text-neutral-300 hover:border-white/20'}`}
+                        className={`min-h-10 rounded-lg border px-4 py-2 text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ${on ? 'border-sand-300/50 bg-sand-300/[0.12] text-sand-100' : 'border-white/[0.08] bg-surface-elevated text-neutral-300 hover:border-white/[0.16] hover:bg-surface-hover'}`}
                       >
                         {LANG_NAME[code]}
                       </button>
@@ -538,13 +539,13 @@ export function InterviewChat({
                     setPersonalWhatsappE164(e.target.value);
                     clearErrorOwnedBy('phone');
                   }}
-                  className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-neutral-100"
+                  className={`${APP_INPUT} py-2.5`}
                 />
-                <p id="interview-phone-help" className="text-[12.5px] leading-snug text-neutral-400">
+                <p id="interview-phone-help" className="text-xs leading-snug text-neutral-400">
                   {labels.phoneHelp}
                 </p>
                 {phoneInvalid && (
-                  <p id="interview-phone-error" role="alert" className="text-[13px] text-red-400">
+                  <p id="interview-phone-error" role="alert" className="text-sm text-rose-300">
                     {labels.errorInvalidPhone}
                   </p>
                 )}
@@ -561,7 +562,7 @@ export function InterviewChat({
 
             {step === 'wow' && (
               <div className="flex flex-col gap-4">
-                <div className="relative overflow-hidden rounded-2xl border border-white/[0.06] bg-white/[0.02] shadow-[0_24px_80px_-40px_rgba(231,204,139,0.35)]">
+                <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-surface">
                   {sampleVideoUrl ? (
                     <video
                       src={sampleVideoUrl}
@@ -572,19 +573,19 @@ export function InterviewChat({
                       className="aspect-video w-full"
                     />
                   ) : (
-                    <div className="flex aspect-video w-full items-center justify-center bg-black/40 text-[13px] text-neutral-400">
+                    <div className="flex aspect-video w-full items-center justify-center bg-canvas text-sm text-neutral-400">
                       …
                     </div>
                   )}
-                  <div className="absolute left-4 top-4 rounded-lg bg-black/60 px-3 py-2 backdrop-blur">
-                    <div className="font-mono text-[10px] uppercase tracking-widest text-sand-300">{name}</div>
-                    <div className="text-[13px] text-white/80">{city}</div>
+                  <div className="absolute left-4 top-4 rounded-lg border border-white/[0.08] bg-canvas/85 px-3 py-2 backdrop-blur-sm">
+                    <div className="text-xs font-medium text-sand-200">{name}</div>
+                    <div className="text-sm text-neutral-100">{city}</div>
                   </div>
                 </div>
-                <p className="text-[14px] leading-relaxed text-neutral-400">{labels.wowSubtitle}</p>
+                <p className="text-sm leading-relaxed text-neutral-400">{labels.wowSubtitle}</p>
                 <Link
                   href={wowCta.href}
-                  className="inline-flex w-fit rounded-full bg-sand-300 px-6 py-3 text-[14px] font-medium text-neutral-950 transition hover:bg-sand-200"
+                  className={`${APP_BTN_PRIMARY} w-fit`}
                 >
                   {wowCta.label}
                 </Link>
@@ -598,7 +599,7 @@ export function InterviewChat({
           step that owns the offending field, so the message has to survive
           that move and render wherever they land. */}
       {error && !errorStatedInline && (
-        <p role="alert" className="text-[13px] text-red-400">
+        <p role="alert" className="text-sm text-rose-300">
           {interviewErrorMessage(error, labels)}
         </p>
       )}
@@ -609,7 +610,7 @@ export function InterviewChat({
 function Question({ prompt, children }: { prompt: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-[16px] text-neutral-100">{prompt}</p>
+      <p className="text-base text-neutral-100">{prompt}</p>
       {children}
     </div>
   );
@@ -623,7 +624,7 @@ function NextBtn({ label, onClick, disabled }: { label: string; onClick: () => v
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="min-h-10 rounded-full bg-sand-300 px-5 py-2.5 text-[13px] font-medium text-neutral-950 transition hover:bg-sand-200 disabled:opacity-40"
+      className={APP_BTN_PRIMARY}
     >
       {label}
     </button>
@@ -634,7 +635,7 @@ function BackBtn({ label, onClick }: { label: string; onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex min-h-10 items-center text-[13px] text-neutral-400 underline underline-offset-4"
+      className={`${APP_BTN_GHOST} underline underline-offset-4`}
     >
       {label}
     </button>

@@ -99,28 +99,28 @@ export default async function AuthLayout({
                 className="h-8 w-8"
               />
             )}
-            <span className="font-display text-[20px] font-semibold tracking-tighter">
+            <span className="font-display text-xl font-semibold tracking-tight">
               {brand}
             </span>
           </Link>
 
           <div className="max-w-[30rem]">
-            <h2 className="font-display text-balance text-[30px] font-medium leading-[1.1] tracking-tight text-sand-100 xl:text-[36px]">
+            <h2 className="font-display text-balance text-3xl font-medium leading-tight tracking-tight text-sand-100 xl:text-4xl">
               {t('title')}
             </h2>
             <ul className="mt-8 flex flex-col gap-4">
               {points.map((p) => (
                 <li key={p} className="flex items-start gap-3">
-                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-sand-300/30 bg-sand-300/10">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-sand-300/25 bg-sand-300/[0.08]">
                     <Check weight="bold" className="h-3 w-3 text-sand-200" />
                   </span>
-                  <span className="text-[14.5px] leading-relaxed text-neutral-300">
+                  <span className="text-sm leading-relaxed text-neutral-300">
                     {t(`points.${p}` as 'points.first')}
                   </span>
                 </li>
               ))}
             </ul>
-            <p className="mt-10 text-[11.5px] font-medium uppercase tracking-[0.1em] text-neutral-400">
+            <p className="mt-10 text-xs font-medium text-neutral-400">
               {t('proofLine')}
             </p>
           </div>
@@ -152,7 +152,7 @@ export default async function AuthLayout({
               className="h-7 w-7"
             />
           )}
-          <span className="font-display text-[19px] font-semibold tracking-tighter">
+          <span className="font-display text-lg font-semibold tracking-tight">
             {t('kicker', { brand })}
           </span>
         </Link>

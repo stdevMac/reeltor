@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { APP_BTN_SECONDARY } from '@/components/app-chrome';
 import { marketingPageHref } from '@/lib/marketing/share';
 
 export function ListingPostCta({
@@ -14,7 +15,7 @@ export function ListingPostCta({
 }) {
   if (disabled) {
     return (
-      <span className="inline-flex cursor-not-allowed items-center rounded-full border border-white/10 px-4 py-2 text-[13px] text-neutral-500">
+      <span className="inline-flex min-h-10 cursor-not-allowed items-center rounded-lg border border-white/[0.08] bg-surface-elevated px-4 py-2 text-sm font-medium text-neutral-500">
         {label}
       </span>
     );
@@ -26,7 +27,7 @@ export function ListingPostCta({
   return (
     <Link
       href={href}
-      className="inline-flex items-center rounded-full border border-sand-200/40 bg-sand-200/10 px-4 py-2 text-[13px] font-medium text-sand-100 transition hover:bg-sand-200/20"
+      className={`${APP_BTN_SECONDARY} border-sand-200/35 bg-sand-200/[0.08] text-sand-100 hover:border-sand-200/50 hover:bg-sand-200/15`}
     >
       {label}
     </Link>

@@ -58,10 +58,10 @@ export function ShareVideoActions({
 
   const waHref = buildWaHref({ phoneDigits: waPhoneDigits, text: waText });
 
-  const smClasses = 'min-h-8 gap-1.5 rounded-full px-3 font-mono text-[10.5px]';
-  const mdClasses = 'min-h-9 gap-1.5 rounded-full px-3 py-1.5 font-mono text-[12px]';
+  const smClasses = 'min-h-8 gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium';
+  const mdClasses = 'min-h-9 gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium';
   const sizeClasses = size === 'sm' ? smClasses : mdClasses;
-  const iconSize = size === 'sm' ? 12 : 14;
+  const iconSize = size === 'sm' ? 13 : 14;
 
   return (
     <div className="inline-flex items-center gap-2">
@@ -71,7 +71,7 @@ export function ShareVideoActions({
         onClick={() => void handleCopy()}
         aria-label={labels.copy}
         className={
-          'inline-flex items-center uppercase tracking-[0.16em] border border-white/10 bg-white/[0.02] text-neutral-200 outline-none transition hover:border-white/20 hover:bg-white/[0.04] focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ' +
+          'inline-flex items-center border border-white/[0.08] bg-surface-elevated text-neutral-200 outline-none transition-colors duration-150 ease-out hover:border-white/[0.16] hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ' +
           sizeClasses
         }
       >
@@ -95,7 +95,7 @@ export function ShareVideoActions({
         rel="noopener noreferrer"
         aria-label={labels.whatsapp}
         className={
-          'inline-flex items-center uppercase tracking-[0.16em] border border-sand-300/40 bg-sand-300/[0.06] font-medium text-sand-100 outline-none transition hover:bg-sand-300/[0.12] focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ' +
+          'inline-flex items-center border border-sand-300/40 bg-sand-300/[0.08] text-sand-100 outline-none transition-colors duration-150 ease-out hover:border-sand-300/60 hover:bg-sand-300/[0.14] focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ' +
           sizeClasses
         }
       >

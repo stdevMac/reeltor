@@ -75,9 +75,9 @@ export function LeadContext({
       className="flex flex-col gap-5"
     >
       {/* ── Listing card ── */}
-      <section className="overflow-hidden rounded-[20px] border border-white/[0.07] bg-white/[0.015]">
+      <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-surface">
         <div className="border-b border-white/[0.06] px-4 py-2.5">
-          <span className={`${APP_EYEBROW} text-neutral-500`}>
+          <span className={`${APP_EYEBROW} text-neutral-400`}>
             {labels.listing}
           </span>
         </div>
@@ -85,21 +85,21 @@ export function LeadContext({
         {hasListing ? (
           <Link
             href={`/${locale}/app/listings/${listingId}`}
-            className="group block transition hover:bg-white/[0.02]"
+            className="group block transition-colors duration-150 ease-out hover:bg-surface-hover/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
           >
             {/* Cover thumbnail */}
-            <div className="relative aspect-video w-full overflow-hidden bg-white/[0.04]">
+            <div className="relative aspect-video w-full overflow-hidden bg-surface-elevated">
               {thumbnailUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={thumbnailUrl}
                   alt=""
-                  className="h-full w-full object-cover transition group-hover:scale-[1.015]"
+                  className="h-full w-full object-cover"
                 />
               ) : (
                 <div
                   aria-hidden="true"
-                  className="flex h-full w-full items-center justify-center text-neutral-600"
+                  className="flex h-full w-full items-center justify-center text-neutral-400"
                 >
                   <House size={28} />
                 </div>
@@ -108,7 +108,7 @@ export function LeadContext({
 
             {/* Listing meta */}
             <div className="p-4">
-              <div className="line-clamp-2 font-display text-[14.5px] font-medium leading-snug tracking-tight text-neutral-50 group-hover:text-sand-100 transition">
+              <div className="line-clamp-2 font-display text-sm font-medium leading-snug tracking-tight text-neutral-50 transition-colors duration-150 ease-out group-hover:text-sand-100">
                 {listingAddress ?? listingSlug ?? '—'}
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -122,7 +122,7 @@ export function LeadContext({
                   />
                 )}
                 {listingPriceCents != null && (
-                  <span className="font-mono text-[12.5px] text-neutral-300">
+                  <span className="font-mono text-xs tabular-nums text-neutral-300">
                     {formatPrice(listingPriceCents, listingCurrency, locale)}
                   </span>
                 )}
@@ -131,13 +131,13 @@ export function LeadContext({
           </Link>
         ) : (
           <div className="flex items-center justify-center px-4 py-10">
-            <span className="text-[13px] text-neutral-500">—</span>
+            <span className="text-sm text-neutral-400">—</span>
           </div>
         )}
 
         {/* Share row — only when a ready video exists */}
         {hasListing && (
-          <div className="border-t border-white/[0.05] px-4 py-3">
+          <div className="border-t border-white/[0.06] px-4 py-3">
             {hasVideo ? (
               <ShareVideoActions
                 publicUrl={videoPublicUrl!}
@@ -153,7 +153,7 @@ export function LeadContext({
             ) : (
               <Link
                 href={`/${locale}/app/listings/${listingId}`}
-                className="-my-1 inline-flex min-h-8 items-center font-mono text-[10px] uppercase tracking-[0.14em] text-neutral-500 transition hover:text-neutral-300"
+                className="-my-1 inline-flex min-h-8 items-center text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 rounded"
               >
                 {labels.noVideoYet}
               </Link>
@@ -163,18 +163,18 @@ export function LeadContext({
       </section>
 
       {/* ── Buyer block ── */}
-      <section className="overflow-hidden rounded-[20px] border border-white/[0.07] bg-white/[0.015]">
+      <section className="overflow-hidden rounded-2xl border border-white/[0.08] bg-surface">
         <div className="border-b border-white/[0.06] px-4 py-2.5">
-          <span className={`${APP_EYEBROW} text-neutral-500`}>
+          <span className={`${APP_EYEBROW} text-neutral-400`}>
             {labels.buyer}
           </span>
         </div>
         <div className="px-4 py-4">
-          <div className="text-[14px] font-medium text-neutral-50">
+          <div className="text-sm font-medium text-neutral-50">
             {buyerLabel}
           </div>
           {buyerLocale && (
-            <div className="mt-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em] text-neutral-400">
+            <div className="mt-1.5 text-xs text-neutral-400">
               {friendlyLocale(buyerLocale, locale)}
             </div>
           )}

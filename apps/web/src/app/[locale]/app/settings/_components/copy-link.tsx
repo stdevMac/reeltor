@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useToast } from '@/components/toast';
+import { APP_BTN_SECONDARY } from '@/components/app-chrome';
 
 async function writeClipboardText(value: string): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
@@ -91,7 +92,7 @@ export function CopyLink({
         type="button"
         onClick={() => void copy()}
         aria-label={ariaLabel}
-        className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-2.5 py-1.5 text-[12px] font-medium text-neutral-300 outline-none transition hover:border-sand-300/50 hover:text-sand-100 focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+        className={`${APP_BTN_SECONDARY} min-h-8 px-3 py-1 text-xs`}
       >
         {copied ? copiedLabel : copyLabel}
       </button>

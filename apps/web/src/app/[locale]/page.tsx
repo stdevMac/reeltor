@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
+import { ArrowRight } from '@phosphor-icons/react/dist/ssr';
 import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import { agentProfile, db, listings, needsInitialSetup } from '@reeltor/db';
 import { publicDownload } from '@reeltor/storage-notify/r2';
@@ -270,11 +271,11 @@ export default async function StorefrontRootPage({
         dangerouslySetInnerHTML={{ __html: directoryListJsonLd }}
       />
       <div className="min-h-[100dvh] bg-canvas text-neutral-100">
-        <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-canvas/90 backdrop-blur-md">
+        <header className="sticky top-0 z-20 border-b border-white/[0.08] bg-canvas/90 backdrop-blur-md">
           <div className="mx-auto flex max-w-[1160px] items-center justify-between px-6 py-4">
             <Link
               href={`/${locale}`}
-              className="flex items-center gap-3 font-display text-[19px] font-semibold tracking-tight text-neutral-50"
+              className="flex items-center gap-3 font-display text-lg font-semibold tracking-tight text-neutral-50"
             >
               {instance.logoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -290,14 +291,15 @@ export default async function StorefrontRootPage({
               {session?.user?.id ? (
                 <Link
                   href={`/${locale}/app`}
-                  className="inline-flex min-h-10 items-center rounded-full bg-sand-200 px-4 text-[13.5px] font-medium text-neutral-950 transition hover:bg-sand-100"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-sand-200 px-4 text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
                 >
-                  {tNav('home')} →
+                  <span>{tNav('home')}</span>
+                  <ArrowRight size={14} weight="bold" aria-hidden="true" />
                 </Link>
               ) : (
                 <Link
                   href={`/${locale}/sign-in`}
-                  className="inline-flex min-h-10 items-center rounded-full border border-white/15 px-4 text-[13.5px] font-medium text-neutral-200 transition hover:border-white/30 hover:text-neutral-50"
+                  className="inline-flex min-h-11 items-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-medium text-neutral-100 transition-colors duration-150 ease-out hover:border-white/[0.24] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
                 >
                   {tCommon('signIn')}
                 </Link>
@@ -308,19 +310,19 @@ export default async function StorefrontRootPage({
 
         <main className="mx-auto max-w-[1160px] px-6 py-14 md:py-20">
           <div className="max-w-2xl">
-            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-sand-300/80">
+            <p className="text-xs font-medium text-sand-300">
               {instance.companyName ? instance.productName : tSetup('storefrontDirectory.title')}
             </p>
-            <h1 className="mt-3 font-display text-[32px] font-semibold leading-[1.08] tracking-tight text-neutral-50 md:text-[42px]">
+            <h1 className="mt-3 font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 md:text-4xl">
               {brand}
             </h1>
-            <p className="mt-3 text-[15px] leading-relaxed text-neutral-400">
+            <p className="mt-3 text-base leading-relaxed text-neutral-400">
               {tSetup('storefrontDirectory.subtitle')}
             </p>
           </div>
 
           {allAgentsEmpty && (
-            <div className="mt-8 rounded-2xl border border-white/[0.08] bg-white/[0.02] px-5 py-4 text-[13.5px] text-neutral-300">
+            <div className="mt-8 rounded-2xl border border-white/[0.08] bg-surface px-5 py-4 text-sm text-neutral-300">
               {tSetup('storefrontDirectory.emptyBody')}
             </div>
           )}
@@ -338,11 +340,11 @@ export default async function StorefrontRootPage({
                 <Link
                   key={agent.slug}
                   href={`/${locale}/u/${agent.slug}`}
-                  className="group flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-white/[0.02] p-6 transition hover:border-sand-300/35 hover:bg-white/[0.04]"
+                  className="group flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-surface p-6 transition-colors duration-150 ease-out hover:border-sand-300/35 hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
                 >
                   <div>
                     <div className="flex items-center gap-3.5">
-                      <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-sand-300/15 font-display text-[15px] font-semibold text-sand-100">
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-surface-elevated font-display text-base font-semibold text-sand-100">
                         {agent.avatarUrl ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
@@ -355,28 +357,29 @@ export default async function StorefrontRootPage({
                         )}
                       </span>
                       <div className="min-w-0">
-                        <h2 className="truncate font-display text-[18px] font-medium text-neutral-50 transition group-hover:text-sand-100">
+                        <h2 className="truncate font-display text-lg font-medium text-neutral-50 transition-colors duration-150 ease-out group-hover:text-sand-100">
                           {agent.displayName}
                         </h2>
                         {subtitle && (
-                          <p className="truncate text-[13px] text-neutral-400">
+                          <p className="truncate text-sm text-neutral-400">
                             {subtitle}
                           </p>
                         )}
                       </div>
                     </div>
                     {agent.bio && (
-                      <p className="mt-4 line-clamp-3 text-[13.5px] leading-relaxed text-neutral-300">
+                      <p className="mt-4 line-clamp-3 text-sm leading-relaxed text-neutral-300">
                         {agent.bio}
                       </p>
                     )}
                   </div>
-                  <div className="mt-5 flex items-center justify-between border-t border-white/[0.06] pt-4 text-[12.5px]">
-                    <span className="font-mono text-neutral-400">
+                  <div className="mt-5 flex items-center justify-between border-t border-white/[0.06] pt-4 text-xs">
+                    <span className="font-mono tabular-nums text-neutral-400">
                       {tListings('count', { count: agent.activeListingCount })}
                     </span>
-                    <span className="font-medium text-sand-200 transition group-hover:translate-x-0.5">
-                      {tSetup('storefrontDirectory.viewListings')} →
+                    <span className="inline-flex items-center gap-1 font-medium text-sand-200">
+                      <span>{tSetup('storefrontDirectory.viewListings')}</span>
+                      <ArrowRight size={13} aria-hidden="true" />
                     </span>
                   </div>
                 </Link>
@@ -385,21 +388,24 @@ export default async function StorefrontRootPage({
           </div>
         </main>
 
-        <footer className="border-t border-white/[0.06] py-8">
-          <div className="mx-auto flex max-w-[1160px] flex-wrap items-center justify-between gap-4 px-6 text-[12.5px] text-neutral-500">
-            <span>
+        <footer className="border-t border-white/[0.08] py-8">
+          <div className="mx-auto flex max-w-[1160px] flex-wrap items-center justify-between gap-4 px-6 text-xs text-neutral-400">
+            <span className="tabular-nums">
               © {new Date().getFullYear()} {brand}
             </span>
             <div className="flex items-center gap-5">
               {instance.supportEmail && (
                 <a
                   href={`mailto:${instance.supportEmail}`}
-                  className="transition hover:text-neutral-200"
+                  className="inline-flex min-h-10 items-center transition-colors duration-150 ease-out hover:text-neutral-100"
                 >
                   {instance.supportEmail}
                 </a>
               )}
-              <Link href={`/${locale}/sign-in`} className="transition hover:text-neutral-200">
+              <Link
+                href={`/${locale}/sign-in`}
+                className="inline-flex min-h-10 items-center transition-colors duration-150 ease-out hover:text-neutral-100"
+              >
                 {tSetup('storefrontDirectory.signInCta')}
               </Link>
             </div>

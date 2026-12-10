@@ -92,7 +92,7 @@ export function ListingTabs({ tabs, ariaLabel }: { tabs: ListingTab[]; ariaLabel
                 // RESP (mobile audit #7): py-3 + min-h-[44px] makes each tab a
                 // ≥44px touch target (was pb-3 only ≈33px); focus ring for
                 // keyboard users.
-                'relative flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-sm py-3 text-[14px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sand-300/40 ' +
+                'relative flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-sm py-3 text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sand-300/40 ' +
                 (isActive
                   ? 'text-sand-100'
                   : 'text-neutral-400 hover:text-neutral-200')

@@ -1,5 +1,5 @@
 import { durationUnit, type AgentReport } from '@reeltor/db';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { APP_BADGE, APP_CARD, APP_EYEBROW } from '@/components/app-chrome';
 
 export interface AgentReportLabels {
   leadsTitle: string;
@@ -46,20 +46,34 @@ function Stat({
   title,
   value,
   hint,
+  featured = false,
 }: {
   title: string;
   value: string;
   hint?: string;
+  featured?: boolean;
 }) {
   return (
-    <div className="rounded-[20px] border border-white/[0.06] bg-white/[0.015] p-5">
-      <div className={`${APP_EYEBROW} text-sand-200`}>
+    <div
+      className={
+        APP_CARD +
+        (featured ? ' border-sand-300/25 bg-sand-300/[0.04]' : '')
+      }
+    >
+      <div className={`${APP_EYEBROW} ${featured ? 'text-sand-200' : 'text-neutral-400'}`}>
         {title}
       </div>
-      <div className="mt-2 font-display text-[28px] font-semibold tracking-tighter text-sand-100">
+      <div
+        className={
+          'mt-2 font-display text-3xl font-semibold tracking-tight tabular-nums ' +
+          (featured ? 'text-sand-100' : 'text-neutral-50')
+        }
+      >
         {value}
       </div>
-      {hint ? <p className="mt-1 text-[12.5px] text-neutral-400">{hint}</p> : null}
+      {hint ? (
+        <p className="mt-1.5 text-xs tabular-nums text-neutral-400">{hint}</p>
+      ) : null}
     </div>
   );
 }
@@ -74,11 +88,13 @@ export function AgentReportPanel({
   labels: AgentReportLabels;
   report: AgentReport;
 }) {
-  const maxSource = Math.max(1, ...report.leadsBySource.map((s) => s.leads));
+  const sortedSources = [...report.leadsBySource].sort((a, b) => b.leads - a.leads);
+  const maxSource = Math.max(1, ...sortedSources.map((s) => s.leads));
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <Stat
+          featured
           title={labels.conversionTitle}
           value={report.leadToViewingPct === null ? labels.noData : `${report.leadToViewingPct}%`}
           hint={`${fmtInt(report.viewingsBooked, locale)} / ${fmtInt(report.leadsTotal, locale)}`}
@@ -106,35 +122,58 @@ export function AgentReportPanel({
         />
       </div>
 
-      <section className="rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-6">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className="font-display text-[16px] font-semibold tracking-tight text-neutral-50">
+      <section className={APP_CARD}>
+        <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-white/[0.06] pb-4">
+          <h2 className="font-display text-base font-semibold tracking-tight text-neutral-50">
             {labels.leadsTitle}
           </h2>
-          <span className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-500">
-            {labels.leadsTotal}: {fmtInt(report.leadsTotal, locale)}
+          <span className={`${APP_BADGE} tabular-nums text-neutral-300`}>
+            <span className="text-neutral-400">{labels.leadsTotal}:</span>
+            <span className="font-mono text-neutral-100">
+              {fmtInt(report.leadsTotal, locale)}
+            </span>
           </span>
         </div>
-        {report.leadsBySource.length === 0 ? (
-          <p className="mt-4 text-[13.5px] text-neutral-400">{labels.noData}</p>
+        {sortedSources.length === 0 ? (
+          <p className="mt-4 text-sm text-neutral-400">{labels.noData}</p>
         ) : (
-          <ul className="mt-4 space-y-3">
-            {report.leadsBySource.map((s) => (
-              <li key={s.source} className="flex items-center gap-3">
-                <span className="w-32 shrink-0 truncate text-[13px] text-neutral-300">
-                  {sourceLabel(s.source, labels)}
-                </span>
-                <span
-                  className="h-2 rounded-full bg-sand-200/70"
-                  style={{ width: `${Math.round((s.leads / maxSource) * 100)}%` }}
-                  aria-hidden="true"
-                />
-                <span className="ml-auto font-display text-[15px] text-neutral-100">
-                  {fmtInt(s.leads, locale)}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <div className="relative mt-4">
+            {/* Subtle vertical quarter-grid lines behind the bar tracks */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-32 right-14 hidden grid-cols-4 sm:grid"
+            >
+              <span className="border-l border-white/[0.04]" />
+              <span className="border-l border-white/[0.04]" />
+              <span className="border-l border-white/[0.04]" />
+              <span className="border-l border-r border-white/[0.04]" />
+            </div>
+            <ul className="relative space-y-3">
+              {sortedSources.map((s, idx) => {
+                const widthPct = Math.max(4, Math.round((s.leads / maxSource) * 100));
+                return (
+                  <li key={s.source} className="flex items-center gap-3">
+                    <span className="w-28 shrink-0 truncate text-sm text-neutral-200 sm:w-32">
+                      {sourceLabel(s.source, labels)}
+                    </span>
+                    <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-surface-elevated">
+                      <div
+                        className={
+                          'h-full rounded-full ' +
+                          (idx === 0 ? 'bg-sand-300' : 'bg-sand-200/50')
+                        }
+                        style={{ width: `${widthPct}%` }}
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <span className="w-11 shrink-0 text-right font-mono text-sm font-medium tabular-nums text-neutral-100">
+                      {fmtInt(s.leads, locale)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         )}
       </section>
     </div>

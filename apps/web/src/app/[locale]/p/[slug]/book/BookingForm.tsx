@@ -248,18 +248,18 @@ export function BookingForm(props: {
     return (
       <div
         data-cookie-consent-avoid-bottom="true"
-        className="min-h-screen bg-neutral-950 px-5 pb-56 pt-10 text-neutral-100"
+        className="min-h-screen bg-canvas px-5 pb-56 pt-10 text-neutral-100"
       >
-        <div className="mx-auto max-w-md space-y-3">
+        <div className="mx-auto max-w-md space-y-3 rounded-2xl border border-white/[0.08] bg-surface p-6">
           <h1
             ref={confirmHeadingRef}
             tabIndex={-1}
             aria-describedby="booking-confirm-body"
-            className="text-lg font-semibold text-neutral-50 outline-none"
+            className="font-display text-xl font-semibold text-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
           >
             {labels.requestedTitle}
           </h1>
-          <p id="booking-confirm-body" className="text-[15px] text-neutral-300 leading-relaxed">
+          <p id="booking-confirm-body" className="text-sm leading-relaxed text-neutral-300 sm:text-base">
             {heldUntil
               ? labels.heldBodyUntil.replace('{time}', fmt(heldUntil))
               : labels.heldBody}
@@ -272,15 +272,15 @@ export function BookingForm(props: {
   return (
     <div
       data-cookie-consent-avoid-bottom="true"
-      className="min-h-screen bg-neutral-950 px-5 pb-56 pt-10 text-neutral-100"
+      className="min-h-screen bg-canvas px-5 pb-56 pt-10 text-neutral-100"
     >
-      <div className="mx-auto max-w-md space-y-5">
-        <h1 className="text-[22px] font-semibold tracking-tight text-neutral-50">
+      <div className="mx-auto max-w-md space-y-6">
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-neutral-50">
           {labels.heading}
         </h1>
 
         {state === 'taken' && (
-          <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[14px] text-amber-400">
+          <p className="rounded-xl border surface-warning px-4 py-3 text-sm">
             {labels.takenWarning}
           </p>
         )}
@@ -289,10 +289,10 @@ export function BookingForm(props: {
             announces both the purpose and which time is selected (border colour
             alone conveyed neither). */}
         {slots.length === 0 ? (
-          <div className="space-y-2">
-            <p className="text-[14px] text-neutral-200">{labels.noSlots}</p>
+          <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-surface p-5">
+            <p className="text-sm font-medium text-neutral-200">{labels.noSlots}</p>
             {labels.noSlotsHint && (
-              <p className="text-[13.5px] leading-relaxed text-neutral-400">
+              <p className="text-sm leading-relaxed text-neutral-400">
                 {labels.noSlotsHint}
               </p>
             )}
@@ -314,8 +314,8 @@ export function BookingForm(props: {
                       onClick={() => pickSlot(s.startAt)}
                       className={
                         picked === s.startAt
-                          ? 'inline-flex min-h-[44px] items-center justify-center rounded-xl border-2 border-sand-200 bg-white/[0.08] px-3 py-2.5 text-[13px] font-semibold text-sand-200 transition'
-                          : 'inline-flex min-h-[44px] items-center justify-center rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-[13px] text-neutral-200 transition hover:border-white/25 hover:bg-white/[0.06]'
+                          ? 'inline-flex min-h-11 items-center justify-center rounded-xl border-2 border-sand-200 bg-surface-hover px-3 py-2.5 font-mono text-sm font-semibold tabular-nums text-sand-200 transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50'
+                          : 'inline-flex min-h-11 items-center justify-center rounded-xl border border-white/[0.08] bg-surface-elevated px-3 py-2.5 font-mono text-sm tabular-nums text-neutral-200 transition-colors duration-150 ease-out hover:border-white/[0.18] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50'
                       }
                     >
                       {fmtTime(s.startAt)}
@@ -328,7 +328,7 @@ export function BookingForm(props: {
               <button
                 type="button"
                 onClick={() => setShowAllSlots((v) => !v)}
-                className="w-full rounded-xl border border-white/10 bg-white/[0.02] px-4 py-2.5 text-[13px] font-medium text-neutral-200 transition hover:border-white/20 hover:bg-white/[0.05]"
+                className="min-h-11 w-full rounded-xl border border-white/[0.08] bg-surface px-4 py-2.5 text-sm font-medium text-neutral-200 transition-colors duration-150 ease-out hover:border-white/[0.16] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
               >
                 {showAllSlots
                   ? labels.showFewerSlots
@@ -344,7 +344,7 @@ export function BookingForm(props: {
         <div ref={contactRef} className="space-y-4 scroll-mt-6">
           {/* Name */}
           <div className="grid gap-1.5">
-            <label htmlFor="booking-name" className="text-[12px] font-medium text-neutral-300">
+            <label htmlFor="booking-name" className="text-xs font-medium text-neutral-300">
               {labels.nameLabel}
             </label>
             <input
@@ -354,13 +354,13 @@ export function BookingForm(props: {
               placeholder={labels.namePlaceholder}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-[14px] text-neutral-100 placeholder:text-neutral-500 focus-visible:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+              className="min-h-11 w-full rounded-xl border border-white/[0.08] bg-surface-elevated px-4 py-3 text-sm text-neutral-100 placeholder:text-neutral-500 transition-colors duration-150 ease-out focus:border-sand-300/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             />
           </div>
 
           {/* WhatsApp */}
           <div className="grid gap-1.5">
-            <label htmlFor="booking-whatsapp" className="text-[12px] font-medium text-neutral-300">
+            <label htmlFor="booking-whatsapp" className="text-xs font-medium text-neutral-300">
               {labels.whatsappLabel}
             </label>
             <input
@@ -377,15 +377,15 @@ export function BookingForm(props: {
               placeholder={labels.whatsappPlaceholder}
               value={whatsapp}
               onChange={(e) => setWhatsapp(e.target.value)}
-              className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-[14px] text-neutral-100 placeholder:text-neutral-500 focus-visible:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+              className="min-h-11 w-full rounded-xl border border-white/[0.08] bg-surface-elevated px-4 py-3 text-sm text-neutral-100 placeholder:text-neutral-500 transition-colors duration-150 ease-out focus:border-sand-300/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             />
             {!validPhone && whatsapp.length > 0 && (
-              <p id="booking-whatsapp-error" className="text-[12px] text-red-400">
+              <p id="booking-whatsapp-error" className="text-xs text-rose-300">
                 {labels.phoneError}
               </p>
             )}
             {(validPhone || whatsapp.length === 0) && (
-              <span id="booking-whatsapp-help" className="text-[12px] leading-snug text-neutral-500">
+              <span id="booking-whatsapp-help" className="text-xs leading-snug text-neutral-400">
                 {labels.phoneHelp}
               </span>
             )}
@@ -401,23 +401,23 @@ export function BookingForm(props: {
           <div className="space-y-2">
             {needsToken && !turnstileFailed && (
               <div className="space-y-1">
-                <p className="text-[12.5px] leading-relaxed text-neutral-400" role="status">
+                <p className="text-xs leading-relaxed text-neutral-400" role="status">
                   {labels.verifying}
                 </p>
-                <p className="text-[12px] leading-relaxed text-neutral-500">
+                <p className="text-xs leading-relaxed text-neutral-400">
                   {labels.verificationHelp}
                 </p>
               </div>
             )}
             {turnstileFailed && (
               <div className="space-y-1.5" role="alert">
-                <p className="text-[12.5px] leading-relaxed text-red-400">
+                <p className="text-xs leading-relaxed text-rose-300">
                   {labels.verificationFailed}
                 </p>
                 <button
                   type="button"
                   onClick={retryTurnstile}
-                  className="text-[12.5px] font-medium text-sand-200 underline-offset-2 outline-none transition hover:text-sand-100 hover:underline focus-visible:ring-2 focus-visible:ring-sand-300/40"
+                  className="text-xs font-medium text-sand-200 underline-offset-4 transition-colors duration-150 ease-out hover:text-sand-100 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
                 >
                   {labels.verificationRetry}
                 </button>
@@ -437,17 +437,17 @@ export function BookingForm(props: {
         <button
           disabled={!picked || !validPhone || name.trim() === '' || state === 'submitting' || needsToken}
           onClick={submit}
-          className="w-full rounded-full bg-sand-200 px-4 py-3 text-[15px] font-semibold text-neutral-950 transition hover:bg-sand-100 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-white/[0.08] disabled:text-neutral-400"
+          className="min-h-11 w-full rounded-full bg-sand-200 px-4 py-3 text-base font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:bg-surface-elevated disabled:text-neutral-400"
         >
           {state === 'submitting' ? labels.submitting : labels.submit}
         </button>
         )}
 
         {state === 'error' && (
-          <p role="alert" className="text-[13px] text-red-400">{labels.genericError}</p>
+          <p role="alert" className="text-sm text-rose-300">{labels.genericError}</p>
         )}
         {state === 'rate_limited' && (
-          <p role="alert" className="text-[13px] text-red-400">
+          <p role="alert" className="text-sm text-rose-300">
             {rateLimitedMessage}
           </p>
         )}

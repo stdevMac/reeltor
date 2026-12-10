@@ -4,6 +4,7 @@ import { signIn } from '@/auth';
 import { sanitizeCallbackUrl } from '@/lib/callback-url';
 import { getInstanceConfig } from '@/lib/instance-config';
 import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
+import { APP_BTN_SECONDARY, APP_INPUT } from '@/components/app-chrome';
 import { SubmitButton } from './submit-button';
 import {
   CredentialsRegisterForm,
@@ -92,10 +93,10 @@ export async function AuthForm({
   return (
     <div className="fade-up flex w-full max-w-[400px] flex-col gap-6">
       <header className="flex flex-col gap-2">
-        <h1 className="font-display text-[28px] font-medium leading-tight tracking-tight text-neutral-50 md:text-[32px]">
+        <h1 className="font-display text-2xl font-medium leading-tight tracking-tight text-neutral-50 md:text-3xl">
           {t(`${ns}.title` as 'signUp.title')}
         </h1>
-        <p className="text-[15px] leading-relaxed text-neutral-400">
+        <p className="text-base leading-relaxed text-neutral-400">
           {t(`${ns}.subtitle` as 'signUp.subtitle')}
         </p>
       </header>
@@ -103,7 +104,7 @@ export async function AuthForm({
       {errorKey && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-300/25 bg-rose-400/[0.08] px-4 py-3 text-[13.5px] leading-relaxed text-rose-100"
+          className="rounded-xl border border-rose-300/25 bg-rose-400/[0.08] px-4 py-3 text-sm leading-relaxed text-rose-100"
         >
           {t(`error.${errorKey}` as 'error.Default')}
         </div>
@@ -123,10 +124,10 @@ export async function AuthForm({
 
       {showAltProviders && (
         <>
-          <div className="flex items-center gap-4 text-[12px] font-medium uppercase tracking-[0.15em] text-neutral-400">
-            <span className="h-px flex-1 bg-white/10" />
+          <div className="flex items-center gap-4 text-xs font-medium text-neutral-400">
+            <span className="h-px flex-1 bg-white/[0.08]" />
             {t('dividerOr')}
-            <span className="h-px flex-1 bg-white/10" />
+            <span className="h-px flex-1 bg-white/[0.08]" />
           </div>
 
           {showGoogle && (
@@ -138,7 +139,7 @@ export async function AuthForm({
             >
               <SubmitButton
                 pendingLabel={t('googlePending')}
-                className="group inline-flex w-full items-center justify-center gap-3 rounded-xl bg-white px-4 py-3 text-[15px] font-medium text-neutral-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] transition hover:bg-neutral-100 active:scale-[0.98] disabled:opacity-60"
+                className="inline-flex min-h-11 w-full items-center justify-center gap-3 rounded-lg bg-white px-4 py-2.5 text-sm font-medium text-neutral-900 transition-colors duration-150 ease-out hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <GoogleMark />
                 {t('googleCta')}
@@ -165,7 +166,7 @@ export async function AuthForm({
               <input type="hidden" name="redirectTo" value={callbackTarget} />
               <label
                 htmlFor="magic-email"
-                className="text-[13px] font-medium text-neutral-300"
+                className="text-sm font-medium text-neutral-300"
               >
                 {t('emailLabel')}
               </label>
@@ -176,11 +177,11 @@ export async function AuthForm({
                 required
                 autoComplete="email"
                 placeholder={t('emailPlaceholder')}
-                className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-[15px] text-neutral-50 placeholder:text-neutral-500 outline-none transition focus:border-sand-300/40 focus:bg-white/[0.05]"
+                className={`${APP_INPUT} py-2.5`}
               />
               <SubmitButton
                 pendingLabel={t('magicPending')}
-                className="inline-flex w-full items-center justify-center rounded-xl border border-white/15 bg-white/[0.03] px-4 py-2.5 text-[14.5px] font-medium text-neutral-50 transition hover:border-white/25 hover:bg-white/[0.06] active:scale-[0.98] disabled:opacity-60"
+                className={`${APP_BTN_SECONDARY} w-full min-h-11`}
               >
                 {t('magicCta')}
               </SubmitButton>
@@ -189,11 +190,11 @@ export async function AuthForm({
         </>
       )}
 
-      <p className="border-t border-white/[0.06] pt-5 text-[14px] text-neutral-400">
+      <p className="border-t border-white/[0.06] pt-5 text-sm text-neutral-400">
         {t(`${ns}.altPrompt` as 'signUp.altPrompt', { brand })}{' '}
         <Link
           href={altHref}
-          className="inline-flex min-h-10 items-center font-medium text-sand-200 transition hover:text-sand-100"
+          className="inline-flex min-h-10 items-center font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100"
         >
           {t(`${ns}.altCta` as 'signUp.altCta')}
         </Link>

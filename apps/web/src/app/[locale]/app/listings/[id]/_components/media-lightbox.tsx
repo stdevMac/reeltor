@@ -61,9 +61,9 @@ export function MediaLightbox({
         type="button"
         onClick={onClose}
         aria-label={closeLabel}
-        className="absolute top-4 right-4 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-neutral-100 transition hover:bg-white/20"
+        className="absolute top-4 right-4 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-white/10 text-neutral-100 transition-colors duration-150 ease-out hover:bg-white/20"
       >
-        <X size={18} weight="bold" />
+        <X size={18} weight="bold" aria-hidden="true" />
       </button>
       {photos.length > 1 && (
         <>
@@ -71,17 +71,17 @@ export function MediaLightbox({
             type="button"
             onClick={(e) => { e.stopPropagation(); go(-1); }}
             aria-label={prevLabel ?? 'Previous photo'}
-            className="absolute left-3 inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-neutral-100 transition hover:bg-white/20 md:left-6"
+            className="absolute left-3 inline-flex h-11 w-11 items-center justify-center rounded-lg bg-white/10 text-neutral-100 transition-colors duration-150 ease-out hover:bg-white/20 md:left-6"
           >
-            <CaretLeft size={20} weight="bold" />
+            <CaretLeft size={20} weight="bold" aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); go(1); }}
             aria-label={nextLabel ?? 'Next photo'}
-            className="absolute right-3 inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-neutral-100 transition hover:bg-white/20 md:right-6"
+            className="absolute right-3 inline-flex h-11 w-11 items-center justify-center rounded-lg bg-white/10 text-neutral-100 transition-colors duration-150 ease-out hover:bg-white/20 md:right-6"
           >
-            <CaretRight size={20} weight="bold" />
+            <CaretRight size={20} weight="bold" aria-hidden="true" />
           </button>
         </>
       )}
@@ -90,9 +90,9 @@ export function MediaLightbox({
         src={src}
         alt={photo.caption ?? ''}
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[88vh] max-w-[92vw] rounded-lg object-contain shadow-2xl"
+        className="max-h-[88vh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
       />
-      <span className="absolute bottom-5 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 font-mono text-[11px] text-neutral-300">
+      <span className="absolute bottom-5 left-1/2 -translate-x-1/2 rounded-md bg-canvas/80 px-3 py-1 font-mono text-xs tabular-nums text-neutral-300 backdrop-blur-md">
         {index + 1} / {photos.length}
       </span>
     </div>

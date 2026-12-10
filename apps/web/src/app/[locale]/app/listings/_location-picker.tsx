@@ -12,7 +12,7 @@ import {
   MAP_PIN_SIZE,
   MAP_PIN_ANCHOR,
 } from '@/lib/map-tiles';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { APP_BTN_SECONDARY, APP_EYEBROW, APP_INPUT } from '@/components/app-chrome';
 
 export interface LocationPickerLabels {
   /** Section heading, e.g. "Ubicación en el mapa". */
@@ -267,7 +267,7 @@ export function LocationPicker({
           type="button"
           onClick={locateFromAddress}
           disabled={status === 'locating'}
-          className="rounded-md border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[12.5px] text-neutral-200 outline-none transition hover:border-sand-300/60 hover:bg-white/[0.06] focus-visible:ring-2 focus-visible:ring-sand-300/60 disabled:opacity-60"
+          className={`${APP_BTN_SECONDARY} min-h-9 px-3 py-1.5 text-xs`}
         >
           {status === 'locating' ? labels.locating : labels.locate}
         </button>
@@ -275,7 +275,7 @@ export function LocationPicker({
           <button
             type="button"
             onClick={clearPin}
-            className="rounded-md border border-white/10 px-3 py-1.5 text-[12.5px] text-neutral-400 outline-none transition hover:border-white/30 hover:text-neutral-200 focus-visible:ring-2 focus-visible:ring-sand-300/60"
+            className={`${APP_BTN_SECONDARY} min-h-9 px-3 py-1.5 text-xs text-neutral-300`}
           >
             {labels.clearPin}
           </button>
@@ -288,14 +288,14 @@ export function LocationPicker({
 
       <div
         ref={mapElRef}
-        className="h-[300px] w-full overflow-hidden rounded-xl border border-white/10 bg-white/[0.02]"
+        className="h-[300px] w-full overflow-hidden rounded-xl border border-white/[0.08] bg-surface-elevated"
         // Leaflet panes set their own z-index; keep them under app chrome.
         style={{ zIndex: 0 }}
       />
 
-      <p className="mt-2 text-[12px] text-neutral-500">{labels.mapHint}</p>
+      <p className="mt-2 text-xs text-neutral-400">{labels.mapHint}</p>
       {statusMessage && (
-        <p role="status" className="mt-1 text-[12px] text-amber-300/90">
+        <p role="status" className="mt-1 text-xs text-amber-300/90">
           {statusMessage}
         </p>
       )}
@@ -304,7 +304,7 @@ export function LocationPicker({
         type="button"
         onClick={() => setShowAdvanced((s) => !s)}
         aria-expanded={showAdvanced}
-        className="mt-3 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-500 underline-offset-4 outline-none transition hover:text-neutral-300 focus-visible:underline"
+        className="mt-3 rounded text-xs font-medium text-neutral-400 underline-offset-4 transition-colors duration-150 ease-out hover:text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
       >
         {labels.advanced}
       </button>
@@ -324,7 +324,7 @@ export function LocationPicker({
               placeholder="-34.5879"
               value={lat ?? ''}
               onChange={(e) => onAdvancedChange('lat', e.target.value)}
-              className="w-full rounded-md border border-white/10 bg-white/[0.02] px-3 py-2 text-[14.5px] text-neutral-100 placeholder:text-neutral-500 outline-none transition focus:border-sand-300/60 focus:bg-white/[0.04]"
+              className={APP_INPUT}
             />
           </label>
           <label htmlFor="lng-manual" className="grid grid-cols-1 gap-1.5">
@@ -341,7 +341,7 @@ export function LocationPicker({
               placeholder="-58.4192"
               value={lng ?? ''}
               onChange={(e) => onAdvancedChange('lng', e.target.value)}
-              className="w-full rounded-md border border-white/10 bg-white/[0.02] px-3 py-2 text-[14.5px] text-neutral-100 placeholder:text-neutral-500 outline-none transition focus:border-sand-300/60 focus:bg-white/[0.04]"
+              className={APP_INPUT}
             />
           </label>
         </div>

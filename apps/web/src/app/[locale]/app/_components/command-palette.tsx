@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { MagnifyingGlass } from '@phosphor-icons/react';
+import { APP_KEYCAP } from '@/components/app-chrome';
 
 // Linear/Vercel/Stripe all surface a global ⌘K palette. With Realtor's
 // graph (listings ↔ inbox ↔ leads), a single hotkey to jump anywhere is
@@ -191,9 +193,11 @@ export function CommandPalette({
         // Upper-right placement keeps the desktop trigger outside the cookie
         // consent panel and locale switcher zones. The trigger is hidden below
         // md anyway, so mobile bottom chrome is unaffected.
-        className="fixed right-4 top-4 z-40 hidden items-center gap-2 rounded-full border border-white/[0.08] bg-canvas/95 px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-300 shadow-lg backdrop-blur-md transition hover:border-white/15 hover:text-neutral-50 md:inline-flex"
+        className="fixed right-4 top-4 z-40 hidden items-center gap-2 rounded-lg border border-white/[0.08] bg-surface/95 px-3 py-1.5 text-xs font-medium text-neutral-300 shadow-lg backdrop-blur-md transition-colors duration-150 ease-out hover:border-white/[0.16] hover:bg-surface-hover hover:text-neutral-50 md:inline-flex"
       >
-        <span aria-hidden="true">{modKey}&thinsp;K</span>
+        <kbd aria-hidden="true" className={APP_KEYCAP}>
+          {modKey}&thinsp;K
+        </kbd>
         <span>{labels.openLabel}</span>
       </button>
 
@@ -208,14 +212,14 @@ export function CommandPalette({
           }}
           data-testid="command-palette-overlay"
         >
-          <div className="w-full max-w-[560px] overflow-hidden rounded-[20px] border border-white/[0.08] bg-canvas shadow-2xl">
-            <div className="flex items-center gap-3 border-b border-white/[0.06] px-4 py-3">
-              <span
+          <div className="w-full max-w-[560px] overflow-hidden rounded-2xl border border-white/[0.08] bg-surface shadow-2xl shadow-black/60">
+            <div className="flex items-center gap-3 border-b border-white/[0.08] px-4 py-3">
+              <MagnifyingGlass
+                size={16}
+                weight="regular"
                 aria-hidden="true"
-                className="font-mono text-[12px] text-neutral-400"
-              >
-                {modKey === '⌘' ? '⌘' : '›'}
-              </span>
+                className="shrink-0 text-neutral-400"
+              />
               <input
                 ref={inputRef}
                 type="search"
@@ -245,18 +249,18 @@ export function CommandPalette({
                   }
                 }}
                 placeholder={labels.placeholder}
-                className="flex-1 bg-transparent text-[14px] text-neutral-100 outline-none placeholder:text-neutral-500"
+                className="flex-1 bg-transparent text-sm text-neutral-100 outline-none placeholder:text-neutral-500"
               />
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="rounded-full border border-white/[0.08] px-2 py-0.5 font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-400 transition hover:border-white/15 hover:text-neutral-100"
+                className="inline-flex items-center justify-center rounded-md border border-white/[0.10] bg-surface-elevated px-2 py-1 font-mono text-[11px] font-medium leading-none text-neutral-300 transition-colors duration-150 ease-out hover:border-white/[0.16] hover:bg-surface-hover hover:text-neutral-100"
               >
                 {labels.closeLabel}
               </button>
             </div>
             {filtered.length === 0 ? (
-              <p className="px-5 py-6 text-center text-[13.5px] text-neutral-400">
+              <p className="px-5 py-6 text-center text-sm text-neutral-400">
                 {labels.noResults}
               </p>
             ) : (
@@ -276,15 +280,15 @@ export function CommandPalette({
                       onMouseEnter={() => setActive(i)}
                       onClick={() => onSelect(it)}
                       className={
-                        'flex w-full items-center justify-between gap-4 px-5 py-2.5 text-left transition ' +
+                        'flex w-full items-center justify-between gap-4 px-5 py-2.5 text-left transition-colors duration-150 ease-out ' +
                         (i === active
-                          ? 'bg-white/[0.04] text-neutral-50'
-                          : 'text-neutral-200 hover:bg-white/[0.025]')
+                          ? 'bg-surface-elevated text-neutral-50'
+                          : 'text-neutral-300 hover:bg-surface-hover hover:text-neutral-100')
                       }
                     >
-                      <span className="text-[14px]">{it.label}</span>
+                      <span className="text-sm">{it.label}</span>
                       {it.hint && (
-                        <span className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-400">
+                        <span className={APP_KEYCAP}>
                           {it.hint}
                         </span>
                       )}

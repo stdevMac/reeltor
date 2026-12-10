@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { queryUserDetail } from '@reeltor/db';
 import { requireAdmin } from '@/lib/admin';
 import { UserActions } from './_components/user-actions';
+import { APP_CARD, APP_EYEBROW } from '@/components/app-chrome';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,14 +18,14 @@ export async function generateMetadata({
 
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-5">
-      <h2 className="mb-3 text-[13px] font-semibold uppercase tracking-wide text-neutral-400">{title}</h2>
+    <section className={APP_CARD + ' p-5'}>
+      <h2 className={`mb-3 ${APP_EYEBROW} text-neutral-400`}>{title}</h2>
       {children}
     </section>
   );
 }
 const Row = ({ k, v }: { k: string; v: string }) => (
-  <div className="flex justify-between py-1 text-[13px]">
+  <div className="flex justify-between py-1 text-sm">
     <span className="text-neutral-500">{k}</span>
     <span className="tabular-nums text-neutral-200">{v}</span>
   </div>
@@ -43,9 +44,9 @@ export default async function AdminUserDetailPage({
 
   return (
     <div>
-      <h1 className="mb-1 text-[20px] font-semibold text-neutral-50">{d.email}</h1>
-      <p className="mb-6 text-[12px] text-neutral-500">
-        Role: {d.role} · Joined {fmt(d.createdAt)} · {d.id}
+      <h1 className="mb-1 font-display text-xl font-semibold tracking-tight text-neutral-50">{d.email}</h1>
+      <p className="mb-6 text-xs tabular-nums text-neutral-400">
+        Role: {d.role} · Joined {fmt(d.createdAt)} · <span className="font-mono">{d.id}</span>
       </p>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -55,11 +56,11 @@ export default async function AdminUserDetailPage({
               <div className="mb-2">
                 <Link
                   href={`/${locale}/app/admin/organizations/${d.organization.id}`}
-                  className="text-[13px] font-medium text-neutral-100 hover:underline"
+                  className="text-sm font-medium text-neutral-100 hover:underline"
                 >
                   {d.organization.name}
                 </Link>
-                <p className="mt-0.5 text-[12px] text-neutral-500">/{d.organization.slug}</p>
+                <p className="mt-0.5 text-xs text-neutral-500">/{d.organization.slug}</p>
               </div>
               <Row k="Role" v={d.organization.role} />
               <Row k="Membership" v={d.organization.membershipStatus} />
@@ -68,12 +69,12 @@ export default async function AdminUserDetailPage({
               <Row k="Active members" v={String(d.organization.activeMemberCount)} />
             </>
           ) : (
-            <p className="text-[13px] text-neutral-500">No active team membership.</p>
+            <p className="text-sm text-neutral-400">No active team membership.</p>
           )}
         </Panel>
 
         <Panel title="Activity">
-          <div className="mb-2 text-[12px] uppercase tracking-wide text-neutral-500">All scopes</div>
+          <div className={`mb-2 ${APP_EYEBROW} text-neutral-400`}>All scopes</div>
           <Row k="Listings" v={String(d.counts.listings)} />
           <Row k="Videos" v={String(d.counts.videos)} />
           <Row k="Failed videos" v={String(d.counts.failedVideos)} />
@@ -84,14 +85,14 @@ export default async function AdminUserDetailPage({
           <Row k="Viewings" v={String(d.counts.viewings)} />
           <Row k="Pending viewings" v={String(d.counts.pendingViewings)} />
           <Row k="WhatsApp" v={d.whatsapp ? (d.whatsapp.connected ? 'connected' : `disconnected (${d.whatsapp.lastDisconnectReason ?? 'unknown'})`) : 'not paired'} />
-          <div className="mt-3 border-t border-white/[0.05] pt-2 text-[12px] uppercase tracking-wide text-neutral-500">
+          <div className={`mt-3 border-t border-white/[0.06] pt-2 ${APP_EYEBROW} text-neutral-400`}>
             Personal scope
           </div>
           <Row k="Personal listings" v={String(d.personalActivity.listings)} />
           <Row k="Personal videos" v={String(d.personalActivity.videos)} />
           {d.organization && (
             <>
-              <div className="mt-3 border-t border-white/[0.05] pt-2 text-[12px] uppercase tracking-wide text-neutral-500">
+              <div className={`mt-3 border-t border-white/[0.06] pt-2 ${APP_EYEBROW} text-neutral-400`}>
                 Team scope (this member)
               </div>
               <Row k="Team listings" v={String(d.organization.activity.listings)} />
@@ -103,19 +104,19 @@ export default async function AdminUserDetailPage({
         <Panel title="Recent videos">
           <div className="space-y-2">
             {d.recentVideos.map((v) => (
-              <div key={v.id} className="rounded-md border border-white/[0.05] px-3 py-2 text-[12px]">
+              <div key={v.id} className="rounded-lg border border-white/[0.06] bg-surface-elevated px-3 py-2 text-xs">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="font-mono text-neutral-500">{v.id.slice(0, 8)}</span>
+                  <span className="font-mono text-neutral-400">{v.id.slice(0, 8)}</span>
                   <span className={v.status === 'failed' ? 'text-rose-300' : 'text-neutral-300'}>{v.status}</span>
                 </div>
-                <div className="mt-1 text-neutral-500">
+                <div className="mt-1 tabular-nums text-neutral-500">
                   {fmt(v.createdAt)}
                   {v.error ? ` · ${v.error}` : ''}
                 </div>
               </div>
             ))}
             {d.recentVideos.length === 0 && (
-              <p className="text-[13px] text-neutral-500">No videos yet.</p>
+              <p className="text-sm text-neutral-400">No videos yet.</p>
             )}
           </div>
         </Panel>
@@ -123,13 +124,13 @@ export default async function AdminUserDetailPage({
         <Panel title="Recent admin actions">
           <div className="space-y-2">
             {d.recentAudit.map((a, i) => (
-              <div key={`${a.action}-${i}`} className="flex justify-between gap-3 py-1 text-[12px]">
+              <div key={`${a.action}-${i}`} className="flex justify-between gap-3 py-1 text-xs">
                 <span className="text-neutral-300">{a.action}</span>
-                <span className="text-right text-neutral-500">{a.actorEmail} · {fmt(a.createdAt)}</span>
+                <span className="text-right tabular-nums text-neutral-500">{a.actorEmail} · {fmt(a.createdAt)}</span>
               </div>
             ))}
             {d.recentAudit.length === 0 && (
-              <p className="text-[13px] text-neutral-500">No admin actions recorded.</p>
+              <p className="text-sm text-neutral-400">No admin actions recorded.</p>
             )}
           </div>
         </Panel>

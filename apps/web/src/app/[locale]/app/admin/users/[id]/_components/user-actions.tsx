@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { APP_BTN_SECONDARY, APP_INPUT } from '@/components/app-chrome';
 
 async function post(url: string, body: unknown, method = 'POST'): Promise<string | null> {
   try {
@@ -20,8 +21,7 @@ async function post(url: string, body: unknown, method = 'POST'): Promise<string
   }
 }
 
-const box = 'rounded-md border border-white/[0.08] bg-white/[0.02] px-2 py-1 text-[13px] text-neutral-100';
-const btn = 'rounded-md bg-sand-200 px-3 py-1 text-[12px] font-medium text-neutral-950 disabled:opacity-50';
+const box = APP_INPUT;
 
 export function UserActions({
   userId,
@@ -58,13 +58,14 @@ export function UserActions({
   }
 
   return (
-    <div className="space-y-4 text-[13px]">
+    <div className="space-y-4 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-neutral-500">Resend</span>
         {(['welcome', 'create_first_video', 'connect_whatsapp'] as const).map((k) => (
           <button
             key={k}
-            className="rounded-md border border-white/[0.08] px-2 py-1 text-[12px] text-neutral-200 disabled:opacity-50"
+            type="button"
+            className={`${APP_BTN_SECONDARY} min-h-8 px-2.5 py-1 text-xs`}
             disabled={busy}
             onClick={() => run(() => post(`${base}/resend`, { kind: k }), `Sent ${k}`)}
           >
@@ -73,16 +74,17 @@ export function UserActions({
         ))}
       </div>
 
-      <div className="rounded-md border border-rose-400/30 p-3">
-        <div className="mb-2 text-[12px] text-rose-200">Danger: delete account</div>
+      <div className="rounded-xl border border-rose-400/30 bg-rose-500/[0.04] p-3">
+        <div className="mb-2 text-xs font-medium text-rose-200">Danger: delete account</div>
         <input
-          className={`${box} w-full`}
+          className={box}
           placeholder={`Type: DELETE ${email}`}
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
         />
         <button
-          className="mt-2 rounded-md bg-rose-500/80 px-3 py-1 text-[12px] font-medium text-white disabled:opacity-40"
+          type="button"
+          className="mt-2 inline-flex min-h-9 items-center justify-center rounded-lg bg-rose-500/90 px-3 py-1.5 text-xs font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/50 disabled:cursor-not-allowed disabled:opacity-40"
           disabled={busy || confirm !== `DELETE ${email}`}
           onClick={() =>
             run(
@@ -96,7 +98,7 @@ export function UserActions({
         </button>
       </div>
 
-      {msg && <p className="text-[12px] text-neutral-400">{msg}</p>}
+      {msg && <p className="text-xs text-neutral-400">{msg}</p>}
     </div>
   );
 }

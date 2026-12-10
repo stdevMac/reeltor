@@ -4,7 +4,7 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { ensureUserCached as ensureUser } from '@/lib/ensure-user';
 import { assertNotViewer } from '@/lib/org-context';
 import { importLeadsAction } from './_actions';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { APP_BTN_PRIMARY, APP_CARD, APP_EYEBROW } from '@/components/app-chrome';
 
 export async function generateMetadata({
   params,
@@ -61,19 +61,19 @@ export default async function LeadImportPage({
     <section className="mx-auto max-w-[640px]">
       <Link
         href={`/${locale}/app/leads`}
-        className="-my-2 inline-flex min-h-9 items-center font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-400 transition hover:text-sand-200"
+        className="-my-2 inline-flex min-h-9 items-center rounded-lg text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-sand-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
       >
         {t('detail.backToLeads')}
       </Link>
-      <h1 className="mt-4 font-display text-[34px] font-semibold leading-[1.05] tracking-tighter text-neutral-50">
+      <h1 className="mt-4 font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50">
         {t('import.title')}
       </h1>
-      <p className="mt-2 text-[14px] text-neutral-400">{t('import.subtitle')}</p>
+      <p className="mt-2 text-sm text-neutral-400">{t('import.subtitle')}</p>
 
       {importError && (
         <div
           role="alert"
-          className="mt-6 rounded-2xl border border-rose-400/20 bg-rose-400/[0.06] px-4 py-3 text-[13.5px] text-rose-100"
+          className="mt-6 rounded-xl border border-rose-400/25 bg-rose-400/[0.06] px-4 py-3 text-sm text-rose-100"
         >
           {importError}
         </div>
@@ -82,7 +82,7 @@ export default async function LeadImportPage({
       {showResult && (
         <div
           role="status"
-          className="mt-6 rounded-2xl border border-emerald-400/20 bg-emerald-400/[0.06] px-4 py-3 text-[13.5px] text-neutral-200"
+          className="mt-6 rounded-xl border border-emerald-400/25 bg-emerald-400/[0.06] px-4 py-3 text-sm tabular-nums text-neutral-200"
           data-testid="import-result"
         >
           {t('import.result', {
@@ -95,11 +95,11 @@ export default async function LeadImportPage({
 
       <form
         action={action}
-        className="mt-8 space-y-4 rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-6"
+        className={`mt-8 space-y-4 ${APP_CARD}`}
         data-testid="lead-import-form"
       >
         <label className="flex flex-col gap-2">
-          <span className={`${APP_EYEBROW} text-neutral-500`}>
+          <span className={`${APP_EYEBROW} text-neutral-400`}>
             {t('import.fileLabel')}
           </span>
           <input
@@ -107,13 +107,13 @@ export default async function LeadImportPage({
             name="file"
             accept=".csv,.vcf,text/csv,text/vcard,text/x-vcard"
             required
-            className="text-[13px] text-neutral-200 file:mr-3 file:rounded-full file:border-0 file:bg-sand-200 file:px-3 file:py-1.5 file:text-[12px] file:font-medium file:text-neutral-950"
+            className="text-sm text-neutral-200 file:mr-3 file:rounded-lg file:border-0 file:bg-sand-200 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-neutral-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 rounded-lg"
           />
         </label>
-        <p className="text-[12.5px] text-neutral-500">{t('import.hint')}</p>
+        <p className="text-xs text-neutral-400">{t('import.hint')}</p>
         <button
           type="submit"
-          className="rounded-full bg-sand-200 px-4 py-1.5 text-[12.5px] font-medium text-neutral-950 transition hover:bg-sand-100"
+          className={APP_BTN_PRIMARY}
         >
           {t('import.submit')}
         </button>

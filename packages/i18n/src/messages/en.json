@@ -364,7 +364,7 @@
       },
       "copy": {
         "copy": "Copy link",
-        "copied": "Copied!",
+        "copied": "Copied",
         "preview": "Preview",
         "copyAria": "Copy your public page link"
       },
@@ -1842,7 +1842,7 @@
     "retryFree": "Retry (free)",
     "refunded": "No quota was consumed. You can retry anytime.",
     "tryAgain": "Try Again",
-    "firstVideoTitle": "Your first {brand} video is ready!",
+    "firstVideoTitle": "Your first {brand} video is ready",
     "firstVideoSubtitle": "Share it everywhere: LinkedIn, Instagram, WhatsApp.",
     "statusUnavailable": "We can't reach the server to check progress, but your video is most likely still generating in the background. We'll keep checking automatically, or refresh to check now.",
     "refresh": "Refresh",

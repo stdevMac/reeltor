@@ -31,10 +31,10 @@ export default async function BulkImportPage({
   return (
     <div className="mx-auto w-full max-w-3xl space-y-8 px-4 py-8">
       <header className="space-y-2">
-        <h1 className="text-[22px] font-medium text-neutral-100">
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-neutral-50 sm:text-3xl">
           {t('title')}
         </h1>
-        <p className="text-[14px] text-neutral-400">{t('description')}</p>
+        <p className="text-sm text-neutral-400">{t('description')}</p>
       </header>
 
       <BulkImportForm
@@ -85,8 +85,8 @@ export default async function BulkImportPage({
         }}
       />
 
-      <section className="space-y-3 border-t border-neutral-900 pt-6">
-        <h2 className="text-[15px] font-medium text-neutral-200">
+      <section className="space-y-3 border-t border-white/[0.08] pt-6">
+        <h2 className="text-sm font-medium text-neutral-200">
           {t('singleTitle')}
         </h2>
         {/* The one paste card from Task 5. Never fork it. */}

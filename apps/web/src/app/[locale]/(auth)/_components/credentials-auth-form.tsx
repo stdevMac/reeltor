@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { signIn } from 'next-auth/react';
 import { useTranslations } from 'next-intl';
 import { Check, Circle, Lock } from '@phosphor-icons/react';
+import { APP_BTN_PRIMARY, APP_CARD, APP_INPUT } from '@/components/app-chrome';
 import type { RegistrationMode } from '@/lib/instance-config';
 
 function checkPasswordRules(pw: string) {
@@ -57,13 +58,13 @@ export function CredentialsSignInForm({
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-300/25 bg-rose-400/[0.08] px-4 py-3 text-[13px] leading-relaxed text-rose-100"
+          className="rounded-xl border border-rose-300/25 bg-rose-400/[0.08] px-4 py-3 text-sm leading-relaxed text-rose-100"
         >
           {error}
         </div>
       )}
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="cred-email" className="text-[13px] font-medium text-neutral-300">
+        <label htmlFor="cred-email" className="text-sm font-medium text-neutral-300">
           {t('emailLabel')}
         </label>
         <input
@@ -75,11 +76,11 @@ export function CredentialsSignInForm({
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder={t('emailPlaceholder')}
-          className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-[15px] text-neutral-50 placeholder:text-neutral-500 outline-none transition focus:border-sand-300/40 focus:bg-white/[0.05] focus:ring-2 focus:ring-sand-300/30"
+          className={`${APP_INPUT} py-2.5`}
         />
       </div>
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="cred-password" className="text-[13px] font-medium text-neutral-300">
+        <label htmlFor="cred-password" className="text-sm font-medium text-neutral-300">
           {t('passwordLabel')}
         </label>
         <input
@@ -91,13 +92,13 @@ export function CredentialsSignInForm({
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder={t('passwordPlaceholder')}
-          className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-[15px] text-neutral-50 placeholder:text-neutral-500 outline-none transition focus:border-sand-300/40 focus:bg-white/[0.05] focus:ring-2 focus:ring-sand-300/30"
+          className={`${APP_INPUT} py-2.5`}
         />
       </div>
       <button
         type="submit"
         disabled={pending}
-        className="mt-1 inline-flex w-full items-center justify-center rounded-xl bg-sand-200 px-4 py-3 text-[15px] font-semibold text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] transition hover:bg-sand-100 active:scale-[0.98] disabled:opacity-60"
+        className={`${APP_BTN_PRIMARY} mt-1 min-h-11 w-full`}
       >
         {pending ? t('signingIn') : t('passwordSignInCta')}
       </button>
@@ -127,19 +128,19 @@ export function CredentialsRegisterForm({
 
   if (registrationMode === 'closed') {
     return (
-      <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-6 text-center">
-        <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-neutral-300">
+      <div className={`${APP_CARD} text-center`}>
+        <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg border border-white/[0.08] bg-surface-elevated text-neutral-300">
           <Lock size={20} />
         </div>
-        <h2 className="mt-3 font-display text-[19px] font-medium text-neutral-100">
+        <h2 className="mt-3 font-display text-lg font-medium text-neutral-100">
           {t('registrationClosedTitle')}
         </h2>
-        <p className="mt-2 text-[13.5px] leading-relaxed text-neutral-400">
+        <p className="mt-2 text-sm leading-relaxed text-neutral-400">
           {t('registrationClosedBody')}
         </p>
         <Link
           href={`/${locale}/sign-in`}
-          className="mt-5 inline-flex items-center justify-center rounded-full bg-sand-200 px-5 py-2 text-[13.5px] font-medium text-neutral-950 transition hover:bg-sand-100"
+          className={`${APP_BTN_PRIMARY} mt-5`}
         >
           {t('credentials.backToSignIn')}
         </Link>
@@ -225,7 +226,7 @@ export function CredentialsRegisterForm({
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-3.5">
       {needsInvite && (
-        <div className="rounded-xl border border-sand-300/20 bg-sand-300/[0.05] px-3.5 py-2.5 text-[12.5px] text-sand-100">
+        <div className="rounded-xl border border-sand-300/20 bg-sand-300/[0.05] px-3.5 py-2.5 text-xs text-sand-100">
           {t('inviteCodeHint')}
         </div>
       )}
@@ -233,7 +234,7 @@ export function CredentialsRegisterForm({
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-300/25 bg-rose-400/[0.08] px-4 py-3 text-[13px] leading-relaxed text-rose-100"
+          className="rounded-xl border border-rose-300/25 bg-rose-400/[0.08] px-4 py-3 text-sm leading-relaxed text-rose-100"
         >
           {error}
         </div>
@@ -241,7 +242,7 @@ export function CredentialsRegisterForm({
 
       {needsInvite && (
         <div className="flex flex-col gap-1.5">
-          <label htmlFor="reg-invite" className="text-[13px] font-medium text-neutral-300">
+          <label htmlFor="reg-invite" className="text-sm font-medium text-neutral-300">
             {t('inviteCodeLabel')}
           </label>
           <input
@@ -252,13 +253,13 @@ export function CredentialsRegisterForm({
             value={inviteCode}
             onChange={(e) => setInviteCode(e.target.value)}
             placeholder={t('inviteCodePlaceholder')}
-            className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 font-mono text-[14px] text-neutral-50 placeholder:text-neutral-500 outline-none focus:border-sand-300/40"
+            className={`${APP_INPUT} py-2.5 font-mono`}
           />
         </div>
       )}
 
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="reg-name" className="text-[13px] font-medium text-neutral-300">
+        <label htmlFor="reg-name" className="text-sm font-medium text-neutral-300">
           {t('nameLabel')}
         </label>
         <input
@@ -269,12 +270,12 @@ export function CredentialsRegisterForm({
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder={t('namePlaceholder')}
-          className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-[15px] text-neutral-50 placeholder:text-neutral-500 outline-none focus:border-sand-300/40"
+          className={`${APP_INPUT} py-2.5`}
         />
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="reg-email" className="text-[13px] font-medium text-neutral-300">
+        <label htmlFor="reg-email" className="text-sm font-medium text-neutral-300">
           {t('emailLabel')}
         </label>
         <input
@@ -286,12 +287,12 @@ export function CredentialsRegisterForm({
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder={t('emailPlaceholder')}
-          className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-[15px] text-neutral-50 placeholder:text-neutral-500 outline-none focus:border-sand-300/40"
+          className={`${APP_INPUT} py-2.5`}
         />
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="reg-password" className="text-[13px] font-medium text-neutral-300">
+        <label htmlFor="reg-password" className="text-sm font-medium text-neutral-300">
           {t('passwordLabel')}
         </label>
         <input
@@ -303,9 +304,9 @@ export function CredentialsRegisterForm({
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder={t('newPasswordPlaceholder')}
-          className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-[15px] text-neutral-50 placeholder:text-neutral-500 outline-none focus:border-sand-300/40"
+          className={`${APP_INPUT} py-2.5`}
         />
-        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs">
           <span
             className={`inline-flex items-center gap-1 ${pwRules.lenOk ? 'text-emerald-300' : 'text-neutral-400'}`}
           >
@@ -324,7 +325,7 @@ export function CredentialsRegisterForm({
       <button
         type="submit"
         disabled={pending || !pwRules.allOk || (needsInvite && !inviteCode.trim())}
-        className="mt-1 inline-flex w-full items-center justify-center rounded-xl bg-sand-200 px-4 py-3 text-[15px] font-semibold text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] transition hover:bg-sand-100 active:scale-[0.98] disabled:opacity-50"
+        className={`${APP_BTN_PRIMARY} mt-1 min-h-11 w-full`}
       >
         {pending ? t('creatingAccount') : t('passwordSignUpCta')}
       </button>

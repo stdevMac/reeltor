@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import { APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_PANEL } from '@/components/app-chrome';
 
 interface ViewingDTO {
   id: string;
@@ -82,39 +83,39 @@ export function ViewingCard(props: { viewing: ViewingDTO; timezone: string }) {
   }
 
   return (
-    <div className="my-2 rounded-lg border border-white/[0.08] bg-white/[0.03] p-3">
+    <div className={`my-2 ${APP_PANEL} p-3`}>
       <div className="text-sm font-medium text-neutral-100">
         {t('request')}
         {props.viewing.buyerName ? ` · ${props.viewing.buyerName}` : ''}
       </div>
-      <div className="text-sm text-neutral-400">{fmt(props.viewing.startAt)}</div>
+      <div className="text-sm tabular-nums text-neutral-400">{fmt(props.viewing.startAt)}</div>
       {status === 'pending' ? (
         <div className="mt-2 flex gap-2">
           <button
             disabled={busy}
             onClick={() => act('approve')}
-            className="inline-flex min-h-[44px] items-center justify-center rounded bg-sand-200 px-3 py-1 text-sm font-medium text-neutral-950 transition hover:bg-sand-100 disabled:opacity-40"
+            className={`${APP_BTN_PRIMARY} min-h-11 px-3 py-1`}
           >
             {t('approve')}
           </button>
           <button
             disabled={busy}
             onClick={() => act('decline')}
-            className="inline-flex min-h-[44px] items-center justify-center rounded border border-white/15 px-3 py-1 text-sm text-neutral-200 transition hover:bg-white/[0.05] disabled:opacity-40"
+            className={`${APP_BTN_SECONDARY} min-h-11 px-3 py-1`}
           >
             {t('decline')}
           </button>
         </div>
       ) : (
         <div className="mt-1 flex flex-wrap items-center gap-3">
-          <span className="text-xs uppercase tracking-wide text-neutral-400">
+          <span className="text-xs font-medium text-neutral-400">
             {t(`status.${status}` as 'status.pending')}
           </span>
           {status === 'confirmed' && (
             <button
               disabled={busy}
               onClick={() => act('cancel')}
-              className="inline-flex min-h-[44px] items-center justify-center rounded border border-white/15 px-3 py-1 text-sm text-neutral-200 transition hover:bg-white/[0.05] disabled:opacity-40"
+              className={`${APP_BTN_SECONDARY} min-h-11 px-3 py-1`}
             >
               {t('cancel')}
             </button>
@@ -123,30 +124,30 @@ export function ViewingCard(props: { viewing: ViewingDTO; timezone: string }) {
       )}
       {status === 'confirmed' && isPast && !outcome && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <span className="text-[12.5px] text-neutral-400">{t('outcomeQuestion')}</span>
+          <span className="text-xs text-neutral-400">{t('outcomeQuestion')}</span>
           <button
             disabled={busy}
             onClick={() => logOutcome('attended')}
-            className="inline-flex min-h-[44px] items-center justify-center rounded border border-white/15 px-3 py-1 text-sm text-neutral-200 transition hover:bg-white/[0.05] disabled:opacity-40"
+            className={`${APP_BTN_SECONDARY} min-h-11 px-3 py-1`}
           >
             {t('outcomeAttended')}
           </button>
           <button
             disabled={busy}
             onClick={() => logOutcome('no_show')}
-            className="inline-flex min-h-[44px] items-center justify-center rounded border border-white/15 px-3 py-1 text-sm text-neutral-200 transition hover:bg-white/[0.05] disabled:opacity-40"
+            className={`${APP_BTN_SECONDARY} min-h-11 px-3 py-1`}
           >
             {t('outcomeNoShow')}
           </button>
         </div>
       )}
       {outcome && (
-        <div className="mt-1 text-xs uppercase tracking-wide text-neutral-400">
+        <div className="mt-1 text-xs font-medium text-neutral-400">
           {t(`outcome.${outcome}` as 'outcome.attended')}
         </div>
       )}
       {error && (
-        <p role="alert" className="mt-2 text-xs text-red-400">
+        <p role="alert" className="mt-2 text-xs text-rose-300">
           {t('error')}
         </p>
       )}

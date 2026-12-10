@@ -6,6 +6,7 @@ import {
   Fire,
 } from '@phosphor-icons/react/dist/ssr';
 import type { Icon } from '@phosphor-icons/react';
+import { APP_EYEBROW } from '@/components/app-chrome';
 
 export interface NeedsYouLabels {
   title: string;
@@ -39,12 +40,12 @@ export function NeedsYouStrip({
   return (
     <section aria-label={labels.title}>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-neutral-400">
+        <h2 className={`${APP_EYEBROW} text-neutral-400`}>
           {labels.title}
         </h2>
         {allClear && (
           <p
-            className="text-[12.5px] text-neutral-500"
+            className="text-xs text-neutral-400"
             data-testid="needs-you-all-clear"
           >
             {labels.allClear}
@@ -87,32 +88,32 @@ export function NeedsYouStrip({
 const TONE: Record<Tone, { shell: string; icon: string; value: string }> = {
   attention: {
     shell:
-      'border-sand-300/40 bg-sand-300/[0.07] hover:border-sand-300/60 hover:bg-sand-300/[0.11]',
+      'border-sand-300/35 bg-surface hover:border-sand-300/55 hover:bg-surface-elevated',
     icon: 'bg-sand-300/15 text-sand-100',
     value: 'text-sand-50',
   },
   success: {
     shell:
-      'border-emerald-400/30 bg-emerald-400/[0.05] hover:border-emerald-400/45 hover:bg-emerald-400/[0.08]',
+      'border-emerald-400/30 bg-surface hover:border-emerald-400/45 hover:bg-surface-elevated',
     icon: 'bg-emerald-400/15 text-emerald-100',
     value: 'text-emerald-50',
   },
   warn: {
     shell:
-      'border-amber-400/30 bg-amber-500/[0.05] hover:border-amber-400/45 hover:bg-amber-500/[0.08]',
+      'border-amber-400/30 bg-surface hover:border-amber-400/45 hover:bg-surface-elevated',
     icon: 'bg-amber-400/15 text-amber-100',
     value: 'text-amber-50',
   },
   danger: {
     shell:
-      'border-rose-400/35 bg-rose-500/[0.06] hover:border-rose-400/50 hover:bg-rose-500/[0.10]',
+      'border-rose-400/35 bg-surface hover:border-rose-400/50 hover:bg-surface-elevated',
     icon: 'bg-rose-400/15 text-rose-100',
     value: 'text-rose-50',
   },
   neutral: {
     shell:
-      'border-white/[0.06] bg-white/[0.015] hover:border-white/[0.14] hover:bg-white/[0.03]',
-    icon: 'bg-white/[0.05] text-neutral-300',
+      'border-white/[0.08] bg-surface hover:border-white/[0.16] hover:bg-surface-elevated',
+    icon: 'bg-surface-elevated text-neutral-300',
     value: 'text-neutral-50',
   },
 };
@@ -146,11 +147,11 @@ function Card({
     <Link
       href={href}
       data-tone={tone}
-      className={`group relative flex flex-col rounded-[20px] border px-4 py-4 outline-none transition focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas md:px-5 md:py-5 ${t.shell}`}
+      className={`group relative flex flex-col rounded-2xl border p-4 outline-none transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas md:p-5 ${t.shell}`}
     >
       <div className="flex items-center justify-between">
         <span
-          className={`inline-flex h-8 w-8 items-center justify-center rounded-full ${t.icon}`}
+          className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${t.icon}`}
         >
           <IconCmp size={16} weight="fill" aria-hidden="true" />
         </span>
@@ -158,18 +159,18 @@ function Card({
           size={14}
           weight="bold"
           aria-hidden="true"
-          className="text-neutral-500 transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-neutral-200"
+          className="text-neutral-400 transition-transform duration-150 ease-out group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-neutral-200"
         />
       </div>
       <div
-        className={`mt-4 font-display text-[30px] font-semibold leading-none tracking-tighter tabular-nums md:text-[36px] ${t.value}`}
+        className={`mt-4 font-display text-3xl font-semibold leading-none tracking-tighter tabular-nums md:text-4xl ${t.value}`}
       >
         {formatted}
       </div>
-      <div className="mt-2 text-[13px] font-medium leading-snug text-neutral-200">
+      <div className="mt-2 text-sm font-medium leading-snug text-neutral-200">
         {label}
       </div>
-      <div className="mt-0.5 text-[11.5px] text-neutral-500">{hint}</div>
+      <div className="mt-0.5 text-xs text-neutral-400">{hint}</div>
     </Link>
   );
 }

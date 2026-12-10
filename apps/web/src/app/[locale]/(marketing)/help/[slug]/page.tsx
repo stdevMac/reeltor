@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
+import { ArrowLeft, ArrowRight } from '@phosphor-icons/react/dist/ssr';
+import { APP_CARD } from '@/components/app-chrome';
 import { MarketingShellNav } from '../../_components/marketing-shell-nav';
 import { MarketingFooter } from '../../_components/marketing-footer';
 import { buildLocaleAlternates, publicHostName } from '@/lib/public-url';
@@ -89,7 +91,7 @@ export default async function HelpArticlePage({
   );
 
   return (
-    <main id="main-content" tabIndex={-1} className="relative outline-none">
+    <main id="main-content" tabIndex={-1} className="relative focus-visible:outline-none">
       <script
         type="application/ld+json"
         // eslint-disable-next-line react/no-danger
@@ -105,24 +107,24 @@ export default async function HelpArticlePage({
       <article className="mx-auto max-w-[760px] px-6 py-24">
         <Link
           href={`/${locale}/help`}
-          className="-my-2 inline-flex min-h-9 items-center gap-1.5 text-[12px] font-medium uppercase tracking-[0.1em] text-neutral-400 hover:text-neutral-100"
+          className="-my-2 inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-100"
         >
-          <span aria-hidden="true">←</span>
+          <ArrowLeft size={14} weight="bold" aria-hidden="true" />
           {t('backToIndex')}
         </Link>
-        <h1 className="mt-6 font-display text-[34px] font-semibold leading-[1.06] tracking-tighter text-neutral-50">
+        <h1 className="mt-6 font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50">
           {article.title}
         </h1>
-        <p className="mt-4 text-[16px] leading-relaxed text-neutral-400">
+        <p className="mt-4 text-base leading-relaxed text-neutral-400">
           {article.summary}
         </p>
 
         {article.sections.map((section) => (
           <section key={section.heading} className="mt-10">
-            <h2 className="font-display text-[22px] font-semibold tracking-tight text-neutral-100">
+            <h2 className="font-display text-xl font-semibold tracking-tight text-neutral-100">
               {section.heading}
             </h2>
-            <p className="mt-3 text-[15px] leading-relaxed text-neutral-300">
+            <p className="mt-3 text-base leading-relaxed text-neutral-300">
               {section.body}
             </p>
           </section>
@@ -130,7 +132,7 @@ export default async function HelpArticlePage({
 
         {article.related.length > 0 && (
           <section className="mt-14 border-t border-white/[0.06] pt-8">
-            <h2 className="text-[12px] font-medium uppercase tracking-[0.1em] text-neutral-400">
+            <h2 className="text-xs font-medium text-neutral-400">
               {t('related')}
             </h2>
             <ul className="mt-3 grid gap-1">
@@ -138,7 +140,7 @@ export default async function HelpArticlePage({
                 <li key={related}>
                   <Link
                     href={helpHref(locale, related)}
-                    className="inline-flex min-h-9 items-center text-[15px] text-sand-100 underline decoration-white/20 underline-offset-[5px] hover:decoration-sand-300/60"
+                    className="inline-flex min-h-9 items-center text-base text-sand-100 underline decoration-white/20 underline-offset-4 hover:decoration-sand-300/60"
                   >
                     {catalog[related].title}
                   </Link>
@@ -148,19 +150,20 @@ export default async function HelpArticlePage({
           </section>
         )}
 
-        <section className="mt-14 rounded-2xl border border-white/[0.06] bg-white/[0.015] p-6">
-          <h2 className="text-[16px] font-medium text-neutral-100">
+        <section className={`${APP_CARD} mt-14`}>
+          <h2 className="text-base font-medium text-neutral-100">
             {t('stillStuckTitle')}
           </h2>
-          <p className="mt-2 text-[14px] leading-relaxed text-neutral-400">
+          <p className="mt-2 text-sm leading-relaxed text-neutral-400">
             {t('stillStuckBody')}
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
             <Link
               href={`/${locale}/help`}
-              className="inline-flex min-h-9 items-center text-[13.5px] font-medium text-sand-200 hover:text-sand-100"
+              className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100"
             >
-              {t('backToIndex')} →
+              {t('backToIndex')}
+              <ArrowRight size={14} weight="bold" aria-hidden="true" />
             </Link>
           </div>
         </section>

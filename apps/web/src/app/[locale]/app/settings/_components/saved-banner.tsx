@@ -28,7 +28,7 @@ export function SavedBanner({ children }: { children: React.ReactNode }) {
 
   if (!visible) return null;
   return (
-    <div role="status" className="mt-8 rounded-md border px-3 py-2 text-[13.5px] surface-info">
+    <div role="status" className="mt-8 rounded-lg border px-3 py-2 text-sm surface-info">
       {children}
     </div>
   );

@@ -174,11 +174,11 @@ export async function Sidebar({
       expandLabel={labels.expand}
       collapseLabel={labels.collapse}
     >
-      <div className="flex min-h-[60px] items-center justify-center gap-2 border-b border-white/[0.05] px-2 py-2 lg:justify-between lg:px-6 lg:group-data-[collapsed=true]/sidebar:flex-col lg:group-data-[collapsed=true]/sidebar:justify-center lg:group-data-[collapsed=true]/sidebar:gap-2.5 lg:group-data-[collapsed=true]/sidebar:px-2 lg:group-data-[collapsed=true]/sidebar:py-3">
+      <div className="flex min-h-16 items-center justify-center gap-2 border-b border-white/[0.08] px-2 py-2 lg:justify-between lg:px-6 lg:group-data-[collapsed=true]/sidebar:flex-col lg:group-data-[collapsed=true]/sidebar:justify-center lg:group-data-[collapsed=true]/sidebar:gap-2 lg:group-data-[collapsed=true]/sidebar:px-2 lg:group-data-[collapsed=true]/sidebar:py-3">
         <Link
           href={`/${locale}/app`}
           aria-label={labels.brand}
-          className="flex items-center gap-2.5 font-display text-[17px] font-semibold tracking-tight text-neutral-50 transition hover:text-neutral-100"
+          className="flex items-center gap-2.5 font-display text-lg font-semibold tracking-tight text-neutral-50 transition-colors duration-150 ease-out hover:text-neutral-200"
         >
           <SidebarMark logoUrl={instance.logoUrl} />
           <span className="hidden lg:inline lg:group-data-[collapsed=true]/sidebar:hidden">
@@ -198,7 +198,7 @@ export async function Sidebar({
       {orgSwitcher ? (
         <div
           data-testid="sidebar-workspace-switcher"
-          className="border-b border-white/[0.05] px-2 py-2 lg:px-3 lg:group-data-[collapsed=true]/sidebar:px-1.5"
+          className="border-b border-white/[0.08] px-2 py-2 lg:px-3 lg:group-data-[collapsed=true]/sidebar:px-2"
         >
           {orgSwitcher}
         </div>
@@ -206,7 +206,7 @@ export async function Sidebar({
 
       <nav
         aria-label={labels.ariaLabel}
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 py-2 lg:px-3 lg:group-data-[collapsed=true]/sidebar:px-1.5"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-3 lg:px-3 lg:group-data-[collapsed=true]/sidebar:px-2"
       >
         <SidebarSection title={labels.sectionPrimary}>
           <SidebarNavItems items={primary} />
@@ -247,9 +247,9 @@ function SidebarSection({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className="mt-5 flex flex-col gap-0.5 first:mt-0">
       <p
-        className={`hidden px-3 pb-1 ${APP_EYEBROW} text-neutral-500 lg:block lg:group-data-[collapsed=true]/sidebar:hidden`}
+        className={`mb-1.5 hidden px-3 ${APP_EYEBROW} text-neutral-500 lg:block lg:group-data-[collapsed=true]/sidebar:hidden`}
       >
         {title}
       </p>

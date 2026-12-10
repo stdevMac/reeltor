@@ -2,77 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-
-function SendIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <path d="m22 2-7 20-4-9-9-4Z" />
-      <path d="M22 2 11 13" />
-    </svg>
-  );
-}
-
-function PaperclipIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-    </svg>
-  );
-}
-
-function MicIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-      <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-      <line x1="12" x2="12" y1="19" y2="22" />
-    </svg>
-  );
-}
-
-function StopIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      className={className}
-      aria-hidden="true"
-    >
-      <rect x="6" y="6" width="12" height="12" rx="2" />
-    </svg>
-  );
-}
+import {
+  Microphone,
+  PaperPlaneTilt,
+  Paperclip,
+  Stop,
+  X,
+} from '@phosphor-icons/react';
 
 export interface ComposeBarLabels {
   placeholder: string;
@@ -391,20 +327,20 @@ export function ComposeBar({
   // Disabled states
   if (isOptedOut) {
     return (
-      <div className="mt-8 rounded-[18px] border border-white/[0.06] bg-surface px-5 py-4">
-        <p className="text-[13px] text-neutral-400">{labels.optedOut}</p>
+      <div className="mt-8 rounded-2xl border border-white/[0.08] bg-surface px-5 py-4">
+        <p className="text-sm text-neutral-400">{labels.optedOut}</p>
       </div>
     );
   }
 
   if (effectiveChannel === 'whatsapp' && !isPaired) {
     return (
-      <div className="mt-8 rounded-[18px] border border-white/[0.06] bg-surface px-5 py-4">
-        <p className="text-[13px] text-neutral-400">
+      <div className="mt-8 rounded-2xl border border-white/[0.08] bg-surface px-5 py-4">
+        <p className="text-sm text-neutral-400">
           {labels.notPaired}{' '}
           <a
             href={`/${locale}/app/whatsapp`}
-            className="-my-1 inline-flex min-h-8 items-center text-sand-200 underline underline-offset-2 transition hover:text-sand-100"
+            className="-my-1 inline-flex min-h-8 items-center text-sand-200 underline underline-offset-4 transition-colors duration-150 ease-out hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 rounded"
           >
             {labels.notPairedLink}
           </a>
@@ -419,12 +355,12 @@ export function ComposeBar({
   return (
     <div className="mt-8">
       {effectiveChannel === 'web' && (
-        <p className="mb-2 font-mono text-[11px] uppercase tracking-[0.14em] text-sand-200/80">
+        <p className="mb-2 text-xs font-medium text-sand-200/90">
           {labels.webChatBanner ?? '2-way Web Chat · Replies stream live to the buyer'}
         </p>
       )}
       {effectiveChannel === 'telegram' && (
-        <p className="mb-2 font-mono text-[11px] uppercase tracking-[0.14em] text-sky-300/85">
+        <p className="mb-2 text-xs font-medium text-sky-300/90">
           {labels.telegramBanner ?? 'Replying via Telegram Bot'}
         </p>
       )}
@@ -432,7 +368,7 @@ export function ComposeBar({
       {error && (
         <p
           role="alert"
-          className="mb-2 rounded-md border border-red-500/20 bg-red-500/[0.06] px-3 py-2 text-[13px] text-red-300"
+          className="mb-2 rounded-lg border border-rose-400/25 bg-rose-400/[0.06] px-3 py-2 text-sm text-rose-200"
         >
           {error}
         </p>
@@ -441,25 +377,26 @@ export function ComposeBar({
       {showAiPaused && (
         <p
           role="status"
-          className="mb-2 rounded-md border border-white/10 bg-white/[0.03] px-3 py-2 text-[13px] text-neutral-300"
+          className="mb-2 rounded-lg border border-white/[0.08] bg-surface-elevated px-3 py-2 text-sm text-neutral-300"
         >
           {labels.aiPausedToast}
         </p>
       )}
 
       {pending && (
-        <div className="mb-2 flex items-center gap-3 rounded-[14px] border border-white/[0.06] bg-surface px-3 py-2">
+        <div className="mb-2 flex items-center gap-3 rounded-xl border border-white/[0.08] bg-surface px-3 py-2">
           {pending.kind === 'image' ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={pending.previewUrl}
               alt={pending.name}
-              className="h-12 w-12 rounded-[8px] object-cover"
+              className="h-12 w-12 rounded-lg object-cover"
             />
           ) : (
             <div className="flex flex-1 items-center gap-2">
-              <span className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-400">
-                🎤 {labels.voiceNote}
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-300">
+                <Microphone size={14} aria-hidden="true" />
+                {labels.voiceNote}
               </span>
               {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
               <audio
@@ -475,16 +412,14 @@ export function ComposeBar({
             onClick={clearPending}
             disabled={sending}
             aria-label={labels.removeAttachment}
-            className="ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-full text-neutral-400 transition hover:bg-white/[0.06] hover:text-neutral-100 disabled:opacity-40"
+            className="ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-lg text-neutral-400 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 disabled:opacity-40"
           >
-            <span aria-hidden="true" className="text-[16px] leading-none">
-              ×
-            </span>
+            <X size={16} weight="bold" aria-hidden="true" />
           </button>
         </div>
       )}
 
-      <div className="flex items-end gap-2 rounded-[18px] border border-white/[0.06] bg-surface p-3 glass-edge">
+      <div className="flex items-end gap-2 rounded-2xl border border-white/[0.08] bg-surface p-3 transition-colors duration-150 ease-out focus-within:border-sand-300/40">
         <input
           ref={fileInputRef}
           type="file"
@@ -498,9 +433,9 @@ export function ComposeBar({
           disabled={controlsBusy || recording}
           aria-label={labels.attach}
           title={labels.attach}
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-neutral-400 transition hover:bg-white/[0.06] hover:text-neutral-100 disabled:opacity-40 disabled:cursor-not-allowed"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-neutral-400 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          <PaperclipIcon className="h-[18px] w-[18px]" />
+          <Paperclip size={18} aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -509,16 +444,16 @@ export function ComposeBar({
           aria-label={recording ? labels.stopRecording : labels.record}
           title={recording ? labels.stopRecording : labels.record}
           className={
-            'grid h-11 w-11 shrink-0 place-items-center rounded-full transition disabled:opacity-40 disabled:cursor-not-allowed ' +
+            'grid h-11 w-11 shrink-0 place-items-center rounded-lg transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 disabled:cursor-not-allowed disabled:opacity-40 ' +
             (recording
-              ? 'bg-red-500/20 text-red-300 hover:bg-red-500/30'
-              : 'text-neutral-400 hover:bg-white/[0.06] hover:text-neutral-100')
+              ? 'bg-rose-500/20 text-rose-300 hover:bg-rose-500/30'
+              : 'text-neutral-400 hover:bg-surface-hover hover:text-neutral-100')
           }
         >
           {recording ? (
-            <StopIcon className="h-[16px] w-[16px]" />
+            <Stop size={16} weight="fill" aria-hidden="true" />
           ) : (
-            <MicIcon className="h-[18px] w-[18px]" />
+            <Microphone size={18} aria-hidden="true" />
           )}
         </button>
 
@@ -531,11 +466,11 @@ export function ComposeBar({
           placeholder={recording ? labels.recording : labels.placeholder}
           rows={1}
           disabled={sending || recording}
-          className="min-h-[40px] max-h-[120px] flex-1 resize-none bg-transparent px-2 py-1.5 text-[14px] text-neutral-100 placeholder:text-neutral-500 outline-none"
+          className="min-h-10 max-h-32 flex-1 resize-none rounded-lg bg-transparent px-2 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
         />
 
         {(recording || uploading) && (
-          <span className="self-center font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-400">
+          <span className="self-center text-xs font-medium text-neutral-400">
             {recording ? labels.recording : labels.sending}
           </span>
         )}
@@ -544,10 +479,10 @@ export function ComposeBar({
           type="button"
           onClick={() => void handleSend()}
           disabled={!canSend}
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-sand-200 text-neutral-950 transition hover:bg-sand-100 active:scale-[0.95] disabled:opacity-40 disabled:cursor-not-allowed"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-sand-200 text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:cursor-not-allowed disabled:opacity-40"
           aria-label={sending ? labels.sending : labels.send}
         >
-          <SendIcon className="h-4 w-4" />
+          <PaperPlaneTilt size={16} weight="fill" aria-hidden="true" />
         </button>
       </div>
     </div>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
+import { CaretLeft, CaretRight } from '@phosphor-icons/react';
 import { LISTING_EYEBROW, LISTING_MEDIA_BADGE } from '@/components/public/listing-chrome';
 
 export interface GalleryPhoto {
@@ -133,14 +134,14 @@ export function Lightbox({
       }}
     >
       <div className="flex items-center justify-between gap-4 px-5 py-4 text-neutral-200">
-        <span className={`${LISTING_EYEBROW}`}>
+        <span className={`font-mono tabular-nums ${LISTING_EYEBROW}`}>
           {positionLabel}
         </span>
         <button
           ref={closeRef}
           type="button"
           onClick={onClose}
-          className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-3 text-[11.5px] font-medium uppercase tracking-[0.1em] text-neutral-200 transition hover:border-white/25 hover:bg-white/[0.04]"
+          className="inline-flex min-h-11 items-center rounded-full border border-white/15 px-4 text-xs font-medium text-neutral-200 transition-colors duration-150 ease-out hover:border-white/30 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
         >
           {closeLabel ?? 'Close'}
         </button>
@@ -156,9 +157,9 @@ export function Lightbox({
             type="button"
             onClick={prev}
             aria-label={prevLabel ?? 'Previous'}
-            className="absolute left-4 z-10 grid h-11 w-11 place-items-center rounded-full border border-white/15 bg-black/40 text-neutral-100 transition hover:bg-black/60"
+            className="absolute left-4 z-10 grid h-11 w-11 place-items-center rounded-full border border-white/15 bg-canvas/70 text-neutral-100 transition-colors duration-150 ease-out hover:bg-canvas/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
           >
-            &#8249;
+            <CaretLeft size={18} aria-hidden="true" />
           </button>
         )}
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -167,7 +168,7 @@ export function Lightbox({
           srcSet={current.srcSet}
           sizes="100vw"
           alt={current.caption ?? titleFallback}
-          className="max-h-full max-w-full rounded-[12px] object-contain"
+          className="max-h-full max-w-full rounded-xl object-contain"
         />
         {current.isAiEnhanced && (
           <span className={`absolute bottom-3 left-4 ${LISTING_MEDIA_BADGE}`}>
@@ -179,14 +180,14 @@ export function Lightbox({
             type="button"
             onClick={next}
             aria-label={nextLabel ?? 'Next'}
-            className="absolute right-4 z-10 grid h-11 w-11 place-items-center rounded-full border border-white/15 bg-black/40 text-neutral-100 transition hover:bg-black/60"
+            className="absolute right-4 z-10 grid h-11 w-11 place-items-center rounded-full border border-white/15 bg-canvas/70 text-neutral-100 transition-colors duration-150 ease-out hover:bg-canvas/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
           >
-            &#8250;
+            <CaretRight size={18} aria-hidden="true" />
           </button>
         )}
       </div>
       {current.caption && (
-        <div className="px-5 pb-6 text-center text-[13px] text-neutral-300">
+        <div className="px-5 pb-6 text-center text-sm text-neutral-300">
           {current.caption}
         </div>
       )}

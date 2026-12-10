@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Plus } from '@phosphor-icons/react/dist/ssr';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { ensureUserCached as ensureUser } from '@/lib/ensure-user';
@@ -23,7 +24,11 @@ import {
 } from './_components/listings-list';
 import { EmptyListings } from './_components/empty-listings';
 import { SUPPORTED_IMPORT_PORTALS_DISPLAY } from '@/lib/supported-portals';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_EYEBROW,
+} from '@/components/app-chrome';
 import { getInstanceConfig } from '@/lib/instance-config';
 
 export async function generateMetadata({
@@ -111,27 +116,28 @@ export default async function ListingsPage({
     <section>
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-[34px] font-semibold leading-[1.05] tracking-tighter text-neutral-50">
+          <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 sm:text-4xl">
             {isEmpty ? t('emptyTitle') : t('title')}
           </h1>
           {!isEmpty && (
             <p className={`mt-2 ${APP_EYEBROW} text-neutral-400`}>
-              {t('count', { count: rows.length })}
+              <span className="tabular-nums">{t('count', { count: rows.length })}</span>
             </p>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href={`/${locale}/app/listings/import/bulk`}
-            className="inline-flex items-center gap-1.5 rounded-full border border-neutral-800 px-4 py-2 text-[13.5px] font-medium text-neutral-300 transition hover:border-neutral-700 hover:text-neutral-100"
+            className={APP_BTN_SECONDARY}
           >
             {t('bulkImportAction')}
           </Link>
           <Link
             href={`/${locale}/app/listings/new`}
-            className="inline-flex items-center gap-1.5 rounded-full bg-sand-200 px-4 py-2 text-[13.5px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition active:scale-[0.98] hover:bg-sand-100"
+            className={APP_BTN_PRIMARY}
           >
-            + {t('newAction')}
+            <Plus size={15} weight="bold" aria-hidden="true" />
+            {t('newAction')}
           </Link>
         </div>
       </header>

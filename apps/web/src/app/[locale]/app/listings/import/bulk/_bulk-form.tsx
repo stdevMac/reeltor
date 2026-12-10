@@ -9,7 +9,7 @@
  * single-listing paste uses, so an agent sees one vocabulary either way.
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import Link from 'next/link';
+import { APP_BTN_PRIMARY, APP_INPUT } from '@/components/app-chrome';
 
 export interface BulkImportLabels {
   placeholder: string;
@@ -175,19 +175,19 @@ export function BulkImportForm({
           onChange={(e) => setUrl(e.target.value)}
           aria-label={labels.submit}
           placeholder={labels.placeholder}
-          className="flex-1 rounded-xl border border-neutral-800 bg-neutral-950 px-3 py-2 text-[14px] text-neutral-100"
+          className={`flex-1 ${APP_INPUT}`}
         />
         <button
           type="submit"
           disabled={submitting}
-          className="rounded-full bg-sand-200 px-4 py-2 text-[13.5px] font-medium text-neutral-950 disabled:opacity-60"
+          className={APP_BTN_PRIMARY}
         >
           {submitting ? labels.submitting : labels.submit}
         </button>
       </form>
 
       {error ? (
-        <p role="alert" className="text-[13px] text-red-300">
+        <p role="alert" className="text-sm text-red-300">
           {error}
         </p>
       ) : null}
@@ -195,11 +195,11 @@ export function BulkImportForm({
       {batch ? (
         <div className="space-y-3">
           {stateLabel ? (
-            <p className="text-[13px] text-neutral-400">{stateLabel}</p>
+            <p className="text-sm text-neutral-400">{stateLabel}</p>
           ) : null}
 
           {batch.status === 'failed' ? (
-            <p role="alert" className="text-[13px] text-red-300">
+            <p role="alert" className="text-sm text-red-300">
               {batch.failureCode === 'unsupported_profile_source'
                 ? labels.batchFailure.unsupported_profile_source
                 : (labels.reasons[batch.failureCode ?? 'unknown'] ??
@@ -208,7 +208,7 @@ export function BulkImportForm({
           ) : null}
 
           {batch.status === 'queued' ? (
-            <p className="text-[13px] text-neutral-300">
+            <p className="text-sm tabular-nums text-neutral-300">
               {labels.summary
                 .replace('{queued}', String(batch.queuedCount ?? 0))
                 .replace('{skipped}', String(batch.skippedCount ?? 0))
@@ -217,16 +217,16 @@ export function BulkImportForm({
           ) : null}
 
           {capHit ? (
-            <p className="text-[13px] text-neutral-300">
+            <p className="text-sm text-neutral-300">
               {labels.capNotice}
             </p>
           ) : null}
 
-          <ul className="divide-y divide-neutral-900 rounded-xl border border-neutral-900">
+          <ul className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-surface">
             {batch.items.map((item) => (
               <li
                 key={item.url}
-                className="flex flex-col gap-1 px-3 py-2 text-[13px] sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-1 px-4 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between"
               >
                 <span className="truncate text-neutral-300">{item.url}</span>
                 <span className="text-neutral-400">

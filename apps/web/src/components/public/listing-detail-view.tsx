@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import ReactDOM from 'react-dom';
+import { BackArrow } from '@/components/public/back-arrow';
 import {
   publicListingTitle,
   type ListingStatus,
@@ -25,6 +26,7 @@ import { WhatsAppGlyph } from '@/components/public/whatsapp-glyph';
 import type { DemoAgentCopy } from '@/lib/demo-agent-copy';
 import { supportsMortgageEstimate } from '@/lib/mortgage-estimate';
 import {
+  LISTING_CARD,
   LISTING_EYEBROW as EYEBROW,
   LISTING_MEDIA_BADGE as MEDIA_BADGE,
 } from '@/components/public/listing-chrome';
@@ -225,25 +227,26 @@ export function ListingDetailView({
           as a back link. */}
       <Link
         href={demo ? demo.listingHrefBase : `/${locale}/u/${slug}`}
-        className="inline-flex items-center gap-1.5 text-[13px] font-medium text-sand-100 transition hover:text-sand-50"
+        className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
       >
-        <span aria-hidden="true">←</span> {agent.displayName}
+        <BackArrow />
+        <span>{agent.displayName}</span>
       </Link>
 
       {/* VIS-2: on mobile the title used to wrap mid-name while the status
           pill floated to the right and crammed the price in 220px of vertical
           space. Stack title → price → status as a single column on mobile;
           float the pill to the right only on md+. */}
-      <header className="mt-7 border-b border-white/[0.06] pb-10">
-        <h1 className="break-words font-display text-[34px] font-semibold leading-[1.06] tracking-tighter text-neutral-50 md:text-[48px]">
+      <header className="mt-6 border-b border-white/[0.08] pb-10">
+        <h1 className="break-words font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 md:text-5xl">
           {publicListingTitle(listing)}
         </h1>
         <div className="mt-5 flex flex-wrap items-baseline gap-4 md:mt-7 md:items-center md:justify-between md:gap-6">
           {listing.priceCents !== null && (
-            <div className="font-display text-[30px] font-semibold tracking-tight text-sand-200 md:text-[36px]">
+            <div className="font-display text-3xl font-semibold tabular-nums tracking-tight text-sand-200 md:text-4xl">
               {formatPrice(listing.priceCents, listing.currency, locale)}
               {listing.operationType === 'rent' && (
-                <span className="ml-2 font-sans text-[14px] font-normal text-neutral-400">
+                <span className="ml-2 font-sans text-sm font-normal text-neutral-400">
                   {tPublicListing('perMonth')}
                 </span>
               )}
@@ -273,7 +276,7 @@ export function ListingDetailView({
             {keyFacts.map((fact) => (
               <li
                 key={fact}
-                className="rounded-full border border-white/[0.08] bg-white/[0.03] px-3.5 py-1.5 text-[13.5px] font-medium text-neutral-100"
+                className="rounded-md border border-white/[0.08] bg-surface-elevated px-3 py-1.5 font-mono text-xs font-medium tabular-nums text-neutral-100 sm:text-sm"
               >
                 {fact}
               </li>
@@ -289,7 +292,7 @@ export function ListingDetailView({
             {tPublicListing('videoTourLabel')}
           </h2>
           {readyVideo.streamableUrl ? (
-            <div className="overflow-hidden rounded-[24px] border border-white/[0.06] bg-white/[0.02]">
+            <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-surface">
               <div className="relative aspect-video w-full">
                 <iframe
                   src={readyVideo.streamableUrl}
@@ -305,7 +308,7 @@ export function ListingDetailView({
               </div>
             </div>
           ) : videoMasterUrl ? (
-            <div className="relative overflow-hidden rounded-[24px] border border-white/[0.06] bg-white/[0.02]">
+            <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-surface">
               {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
               <video
                 src={videoMasterUrl}
@@ -358,17 +361,16 @@ export function ListingDetailView({
       <section className="mt-12 grid grid-cols-1 gap-12 md:grid-cols-[2fr_1fr] md:gap-16">
         <div>
           {listing.descriptionLong && (
-            <p className="max-w-[60ch] text-balance text-[15.5px] leading-relaxed text-neutral-200">
+            <p className="max-w-[60ch] text-balance text-base leading-relaxed text-neutral-200">
               {listing.descriptionLong}
             </p>
           )}
           {/* Beds / baths / size / type already sit under the price as key
               facts; this grid keeps the derived numbers (price per area, fees). */}
-          <div className="mt-8 grid grid-cols-2 gap-3 md:grid-cols-3">
+          <dl className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-3">
             {listing.operationType === 'sale' && listing.priceCents !== null && listing.priceCents > 0 && listing.m2 !== null && listing.m2 >= 10 && (
               <Stat
                 label={tPublicListing('pricePerArea', { unit: areaSymbol })}
-                rawLabel
                 value={formatPrice(
                   Math.round(
                     listing.priceCents /
@@ -387,7 +389,7 @@ export function ListingDetailView({
                 value={formatPrice(f.amountCents, f.currency, locale)}
               />
             ))}
-          </div>
+          </dl>
 
           {amenities.length > 0 && (
             <section className="mt-10">
@@ -396,7 +398,7 @@ export function ListingDetailView({
                 {amenities.map((a) => (
                   <li
                     key={a}
-                    className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[13px] text-neutral-200"
+                    className="rounded-md border border-white/[0.08] bg-surface-elevated px-3 py-1.5 text-sm text-neutral-200"
                   >
                     {a}
                   </li>
@@ -408,16 +410,16 @@ export function ListingDetailView({
           {detailRows.length > 0 && (
             <section className="mt-10">
               <h2 className={`mb-3 ${EYEBROW}`}>{tPublicListing('details')}</h2>
-              <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
+              <dl className="grid grid-cols-2 gap-4 md:grid-cols-3">
                 {detailRows.map((row) => (
                   <div
                     key={row.label}
-                    className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-3"
+                    className="border-l border-white/[0.08] pl-3"
                   >
-                    <dt className="text-[11px] font-medium uppercase tracking-[0.08em] text-neutral-400">
+                    <dt className={EYEBROW}>
                       {row.label}
                     </dt>
-                    <dd className="mt-1 text-[15px] font-medium text-neutral-100">{row.value}</dd>
+                    <dd className="mt-1 text-sm font-medium tabular-nums text-neutral-100">{row.value}</dd>
                   </div>
                 ))}
               </dl>
@@ -467,19 +469,19 @@ export function ListingDetailView({
         <aside className="hidden md:sticky md:top-24 md:block md:self-start">
           {/* Contact card: who the buyer is talking to, then the two actions.
               Sticky so it follows the description, map and mortgage sections. */}
-          <div className="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-5">
+          <div className={LISTING_CARD}>
             <div className="flex items-center gap-3">
               <AgentAvatar
                 name={agent.displayName}
                 src={avatarUrl}
-                className="h-11 w-11 bg-sand-200/15 font-display text-[18px] font-semibold text-sand-200 ring-1 ring-white/10"
+                className="h-11 w-11 bg-surface-elevated font-display text-lg font-semibold text-sand-200 ring-1 ring-white/10"
               />
               <div className="min-w-0">
-                <div className="truncate text-[15px] font-medium text-neutral-50">
+                <div className="truncate text-sm font-medium text-neutral-50">
                   {agent.displayName}
                 </div>
                 {(agentSpecialty || agent.city) && (
-                  <div className="truncate text-[12.5px] text-neutral-400">
+                  <div className="truncate text-xs text-neutral-400">
                     {[agentSpecialty, agent.city].filter(Boolean).join(' · ')}
                   </div>
                 )}
@@ -492,7 +494,7 @@ export function ListingDetailView({
                     href={waUrl}
                     target="_blank"
                     rel="noopener"
-                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-[14px] font-medium text-white transition active:scale-[0.98] hover:bg-[#166534]"
+                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-sm font-medium text-white transition-colors duration-150 ease-out hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
                   >
                     <WhatsAppGlyph />
                     {tPublic('waCta.label')}
@@ -501,7 +503,7 @@ export function ListingDetailView({
                 {bookingCta && (
                   <a
                     href={bookingCta.href}
-                    className="inline-flex min-h-11 w-full items-center justify-center rounded-full border border-white/20 bg-white/[0.05] px-4 text-[14px] font-medium text-neutral-100 transition hover:bg-white/[0.10] active:scale-[0.98]"
+                    className="inline-flex min-h-11 w-full items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-medium text-neutral-100 transition-colors duration-150 ease-out hover:border-white/[0.22] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
                   >
                     {bookingCta.label}
                   </a>
@@ -509,7 +511,7 @@ export function ListingDetailView({
               </div>
             )}
             {agentBio && (
-              <p className="mt-4 line-clamp-4 text-[13px] leading-relaxed text-neutral-400">
+              <p className="mt-4 line-clamp-4 text-xs leading-relaxed text-neutral-400 sm:text-sm">
                 {agentBio}
               </p>
             )}
@@ -524,15 +526,15 @@ export function ListingDetailView({
         <div
           data-testid="listing-mobile-cta"
           data-cookie-consent-avoid-bottom="true"
-          className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-white/[0.06] bg-neutral-950/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-white/[0.08] bg-canvas/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
         >
           {listing.priceCents !== null && (
             <div className="min-w-0 shrink">
-              <div className="truncate font-display text-[17px] font-semibold tracking-tight text-sand-200">
+              <div className="truncate font-display text-base font-semibold tabular-nums tracking-tight text-sand-200">
                 {formatPrice(listing.priceCents, listing.currency, locale)}
               </div>
               {listing.operationType === 'rent' && (
-                <div className="text-[11px] text-neutral-400">{tPublicListing('perMonth')}</div>
+                <div className="text-xs text-neutral-400">{tPublicListing('perMonth')}</div>
               )}
             </div>
           )}
@@ -540,7 +542,7 @@ export function ListingDetailView({
             {bookingCta && (
               <a
                 href={bookingCta.href}
-                className="inline-flex min-h-11 items-center justify-center rounded-full border border-white/20 bg-white/[0.05] px-4 text-[13.5px] font-medium text-neutral-100 transition hover:bg-white/[0.10] active:scale-[0.98]"
+                className="inline-flex min-h-11 items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-medium text-neutral-100 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
               >
                 {bookingCta.label}
               </a>
@@ -550,7 +552,7 @@ export function ListingDetailView({
                 href={waUrl}
                 target="_blank"
                 rel="noopener"
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-[13.5px] font-medium text-white transition hover:bg-[#166534] active:scale-[0.98]"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-sm font-medium text-white transition-colors duration-150 ease-out hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
               >
                 <WhatsAppGlyph />
                 {tPublic('waCta.label')}
@@ -633,23 +635,16 @@ export function ListingDetailView({
 function Stat({
   label,
   value,
-  // When the label carries a unit (e.g. "m²", "/ft²"), skip the uppercase
-  // transform — CSS uppercase corrupts the SI symbol "m²" into "M²". Word
-  // labels (BEDS, BATHS, PROPERTY TYPE) keep the tracked small-caps aesthetic.
-  rawLabel = false,
 }: {
   label: string;
   value: string | number;
-  rawLabel?: boolean;
 }) {
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-3">
-      <div
-        className={`text-[11px] font-medium tracking-[0.08em] text-neutral-400 ${rawLabel ? '' : 'uppercase'}`}
-      >
+    <div className="border-l border-white/[0.08] pl-3">
+      <dt className={EYEBROW}>
         {label}
-      </div>
-      <div className="mt-1 text-[15px] font-medium text-neutral-100">{value}</div>
+      </dt>
+      <dd className="mt-1 font-mono text-sm font-medium tabular-nums text-neutral-100">{value}</dd>
     </div>
   );
 }

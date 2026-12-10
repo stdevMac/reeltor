@@ -47,8 +47,8 @@ describe('Sidebar (responsive shell)', () => {
     const inactive = document.querySelector('[data-testid="sidebar-item-inbox"]');
     expect(active?.getAttribute('data-active')).toBe('true');
     expect(active?.getAttribute('aria-current')).toBe('page');
-    expect(active?.className).toContain('bg-sand-300');
-    expect(active?.querySelector('[data-active-indicator]')).not.toBeNull();
+    expect(active?.className).toContain('bg-surface-elevated');
+    expect(active?.querySelector('[data-active-indicator]')).toBeNull();
     expect(inactive?.getAttribute('data-active')).toBe('false');
     expect(inactive?.getAttribute('aria-current')).toBeNull();
   });

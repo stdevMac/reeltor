@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight } from '@phosphor-icons/react';
+import { APP_BTN_PRIMARY } from '@/components/app-chrome';
 import { fetchSignedInStatus } from '@/lib/client-session-status';
 
 /**
@@ -50,16 +51,14 @@ export function HydratedPrimaryCta({
   return (
     <Link
       href={href}
-      className={`${
-        compact
-          ? 'group inline-flex items-center gap-1.5 rounded-full bg-sand-200 px-4 py-2 text-[13.5px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] transition active:scale-[0.98] hover:bg-sand-100'
-          : 'group inline-flex items-center gap-2 rounded-full bg-sand-200 px-6 py-3 text-[15px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5),0_10px_30px_-10px_rgba(214,176,98,0.35)] transition active:scale-[0.98] hover:bg-sand-100'
+      className={`group ${APP_BTN_PRIMARY} ${
+        compact ? 'px-4 py-2 text-sm' : 'min-h-11 px-6 py-3 text-base'
       }${className ? ` ${className}` : ''}`}
     >
       {label}
       <ArrowRight
         weight="bold"
-        className="h-4 w-4 transition group-hover:translate-x-0.5"
+        className="h-4 w-4 transition-transform duration-150 ease-out group-hover:translate-x-0.5"
       />
     </Link>
   );

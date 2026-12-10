@@ -1,6 +1,6 @@
 import type { LeadEventRow } from '@reeltor/db';
 import { formatLocalDateTime } from '@/lib/day-range';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { APP_BTN_PRIMARY, APP_EYEBROW, APP_INPUT } from '@/components/app-chrome';
 
 export interface LeadTimelineLabels {
   title: string;
@@ -37,19 +37,19 @@ export function LeadTimeline({
           rows={3}
           maxLength={4000}
           placeholder={labels.placeholder}
-          className="block w-full rounded-2xl border border-white/10 bg-white/[0.02] px-4 py-3 text-[14px] leading-relaxed text-neutral-100 placeholder:text-neutral-500 outline-none transition focus:border-sand-300/60 focus:bg-white/[0.04]"
+          className={`block ${APP_INPUT} px-4 py-3 leading-relaxed`}
         />
         <div className="mt-2 flex justify-end">
           <button
             type="submit"
-            className="rounded-full bg-sand-200 px-5 py-2 text-[13.5px] font-medium text-neutral-950 transition active:scale-[0.98] hover:bg-sand-100"
+            className={APP_BTN_PRIMARY}
           >
             {labels.submit}
           </button>
         </div>
       </form>
       {events.length === 0 ? (
-        <p className="mt-4 text-[13.5px] text-neutral-400">{labels.empty}</p>
+        <p className="mt-4 text-sm text-neutral-400">{labels.empty}</p>
       ) : (
         <ol className="mt-5 space-y-4 border-l border-white/[0.08] pl-4">
           {events.map((e) => {
@@ -61,11 +61,15 @@ export function LeadTimeline({
                   : labels.authorSystem;
             return (
               <li key={e.id} data-kind={e.kind}>
-                <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
-                  {formatLocalDateTime(locale, timeZone, e.createdAt)} · {author}
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-neutral-400">
+                  <span className="font-mono tabular-nums">
+                    {formatLocalDateTime(locale, timeZone, e.createdAt)}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{author}</span>
                 </div>
                 {e.body && (
-                  <p className="mt-1 max-w-[70ch] text-[13.5px] leading-relaxed text-neutral-200">
+                  <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-neutral-200">
                     {e.body}
                   </p>
                 )}

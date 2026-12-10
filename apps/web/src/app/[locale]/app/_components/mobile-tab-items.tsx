@@ -43,9 +43,9 @@ export function MobileTabItems({ items }: { items: MobileTabItem[] }) {
             data-testid={`mobile-tab-${item.id}`}
             data-active={active ? 'true' : 'false'}
             className={
-              'flex flex-1 flex-col items-center justify-center gap-1 transition ' +
+              'flex flex-1 flex-col items-center justify-center gap-1 transition-colors duration-150 ease-out ' +
               (active
-                ? 'text-sand-100'
+                ? 'text-sand-200'
                 : 'text-neutral-400 active:text-sand-100 hover:text-neutral-100')
             }
           >
@@ -54,7 +54,7 @@ export function MobileTabItems({ items }: { items: MobileTabItem[] }) {
               weight={active ? 'fill' : 'regular'}
               aria-hidden="true"
             />
-            <span className="text-[10.5px] font-medium tracking-[0.01em]">
+            <span className="text-[11px] font-medium leading-none">
               {item.label}
             </span>
           </Link>

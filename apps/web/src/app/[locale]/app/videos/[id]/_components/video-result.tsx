@@ -4,8 +4,23 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import {
+  ArrowUpRight,
+  Check,
+  CircleNotch,
+  Copy,
+  DownloadSimple,
+  EnvelopeSimple,
+  WhatsappLogo,
+} from '@phosphor-icons/react';
 import { formatLocalDate } from '@/lib/day-range';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import {
+  APP_BADGE,
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+  APP_EYEBROW,
+} from '@/components/app-chrome';
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -194,9 +209,11 @@ export function VideoResult({
         role="status"
         aria-live="polite"
       >
-        <div
-          className="inline-block h-5 w-5 animate-spin rounded-full border-2 border-sand-300/40 border-t-sand-200"
+        <CircleNotch
+          size={20}
+          weight="bold"
           aria-hidden="true"
+          className="mx-auto animate-spin text-sand-200 motion-reduce:animate-none"
         />
         <p className="mt-4 text-sm text-neutral-400">{t('loading')}</p>
       </div>
@@ -225,7 +242,7 @@ export function VideoResult({
               .catch(() => setLoadError(true))
               .finally(() => setLoading(false));
           }}
-          className="mt-4 rounded-full border border-white/10 px-4 py-2 text-sm font-medium text-neutral-200 transition hover:border-white/20"
+          className={`${APP_BTN_SECONDARY} mt-4`}
         >
           {t('retryLoad')}
         </button>
@@ -237,14 +254,14 @@ export function VideoResult({
     <div className="mx-auto max-w-2xl py-8">
       {/* Header */}
       {showHeading && address && (
-        <h1 className="font-display text-[24px] font-semibold leading-[1.1] tracking-tighter text-neutral-50">
+        <h1 className="font-display text-2xl font-semibold leading-tight tracking-tight text-neutral-50">
           {address}
         </h1>
       )}
 
       {/* Aspect ratio tabs */}
       {availableTabs.length > 0 && (
-        <div className="mt-5 inline-flex rounded-lg border border-white/[0.06] bg-white/[0.02] p-1" role="tablist">
+        <div className="mt-5 inline-flex flex-wrap rounded-xl border border-white/[0.08] bg-surface p-1" role="tablist">
           {availableTabs.map((tab) => (
             <button
               key={tab.key}
@@ -252,7 +269,7 @@ export function VideoResult({
               role="tab"
               aria-selected={activeAspect === tab.key}
               onClick={() => setActiveAspect(tab.key)}
-              className={`rounded-md px-3 py-1.5 text-[12.5px] font-medium transition ${
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors duration-150 ease-out ${
                 activeAspect === tab.key
                   ? 'bg-sand-200 text-neutral-950'
                   : 'text-neutral-400 hover:text-neutral-200'
@@ -265,7 +282,7 @@ export function VideoResult({
       )}
 
       {/* Video player */}
-      <div className="mt-4 overflow-hidden rounded-xl border border-white/[0.06] bg-black">
+      <div className="mt-4 overflow-hidden rounded-2xl border border-white/[0.08] bg-black">
         {currentUrl ? (
           <video
             key={currentUrl}
@@ -285,7 +302,7 @@ export function VideoResult({
           />
         ) : (
           <div className="flex aspect-video items-center justify-center">
-            <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-500">
+            <p className="text-xs text-neutral-400">
               {t('videoUnavailableAspect')}
             </p>
           </div>
@@ -293,7 +310,7 @@ export function VideoResult({
       </div>
 
       {/* View count */}
-      <p className="mt-3 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-500">
+      <p className="mt-3 text-xs font-medium tabular-nums text-neutral-400">
         {labels.viewCount?.replace('{count}', String(viewCount))}
       </p>
 
@@ -303,34 +320,40 @@ export function VideoResult({
           type="button"
           onClick={handleDownload}
           disabled={!currentUrl}
-          className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-200 transition hover:bg-white/[0.04] disabled:opacity-40"
+          className={`${APP_BTN_SECONDARY} min-h-9 px-3.5 py-1.5 text-xs`}
         >
-          <DownloadIcon />
+          <DownloadSimple size={14} aria-hidden="true" />
           {labels.download}
         </button>
 
         <button
           type="button"
           onClick={handleCopyLink}
-          className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-200 transition hover:bg-white/[0.04]"
+          className={`${APP_BTN_SECONDARY} min-h-9 px-3.5 py-1.5 text-xs`}
         >
-          <LinkIcon />
+          {copied ? (
+            <Check size={14} weight="bold" aria-hidden="true" />
+          ) : (
+            <Copy size={14} aria-hidden="true" />
+          )}
           {copied ? labels.copied : labels.copyLink}
         </button>
 
         <button
           type="button"
           onClick={handleShareWhatsApp}
-          className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-200 transition hover:bg-white/[0.04]"
+          className={`${APP_BTN_SECONDARY} min-h-9 px-3.5 py-1.5 text-xs`}
         >
+          <WhatsappLogo size={14} weight="fill" aria-hidden="true" />
           {labels.shareWhatsApp}
         </button>
 
         <button
           type="button"
           onClick={handleShareEmail}
-          className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-200 transition hover:bg-white/[0.04]"
+          className={`${APP_BTN_SECONDARY} min-h-9 px-3.5 py-1.5 text-xs`}
         >
+          <EnvelopeSimple size={14} aria-hidden="true" />
           {labels.shareEmail}
         </button>
 
@@ -339,16 +362,17 @@ export function VideoResult({
             href={publicUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-200 transition hover:bg-white/[0.04]"
+            className={`${APP_BTN_SECONDARY} min-h-9 px-3.5 py-1.5 text-xs`}
           >
             {labels.viewPublicPage}
+            <ArrowUpRight size={13} aria-hidden="true" />
           </a>
         )}
       </div>
 
       {/* Version history */}
       {versionHistory.length > 1 && (
-        <div className="mt-10 border-t border-white/[0.06] pt-6">
+        <div className="mt-10 border-t border-white/[0.08] pt-6">
           <h2 className={`${APP_EYEBROW} text-sand-200`}>
             {labels.versionHistory}
           </h2>
@@ -357,18 +381,18 @@ export function VideoResult({
               <Link
                 key={v.id}
                 href={`/${locale}/app/videos/${v.id}`}
-                className={`shrink-0 rounded-lg border px-3 py-2 text-[12.5px] transition ${
+                className={`shrink-0 rounded-xl border px-3.5 py-2.5 text-xs transition-colors duration-150 ease-out ${
                   v.isCurrent
                     ? 'border-sand-200/40 bg-sand-200/[0.08] text-sand-100'
-                    : 'border-white/[0.06] bg-white/[0.02] text-neutral-400 hover:border-white/[0.12] hover:text-neutral-300'
+                    : 'border-white/[0.08] bg-surface text-neutral-400 hover:border-white/[0.16] hover:text-neutral-200'
                 }`}
               >
                 <span className="block font-medium">{v.vibeLabel}</span>
-                <span className="mt-0.5 block font-mono text-[10px] text-neutral-500">
+                <span className="mt-0.5 block text-xs tabular-nums text-neutral-400">
                   {formatLocalDate(locale, timeZone, new Date(v.createdAt))}
                 </span>
                 {v.isCurrent && (
-                  <span className="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.16em] text-sand-200">
+                  <span className={`${APP_BADGE} mt-1.5 border-sand-200/30 bg-sand-200/10 text-sand-200`}>
                     {labels.currentVersion}
                   </span>
                 )}
@@ -380,58 +404,18 @@ export function VideoResult({
 
       {/* Regenerate section */}
       {listingId && (
-        <div className="mt-10 rounded-xl border border-white/[0.06] bg-white/[0.02] p-6 text-center">
-          <h2 className="text-[15px] font-medium text-neutral-200">
+        <div className={`${APP_CARD} mt-10 text-center`}>
+          <h2 className="text-sm font-medium text-neutral-200">
             {labels.regenerateTitle}
           </h2>
           <Link
             href={`/${locale}/app/listings/${listingId}`}
-            className="mt-4 inline-flex items-center gap-2 rounded-full bg-sand-200 px-5 py-2.5 text-[13.5px] font-medium text-neutral-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] transition hover:bg-sand-100 active:scale-[0.98]"
+            className={`${APP_BTN_PRIMARY} mt-4`}
           >
             {labels.regenerateButton}
           </Link>
         </div>
       )}
     </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/*  Inline icons                                                       */
-/* ------------------------------------------------------------------ */
-
-function DownloadIcon() {
-  return (
-    <svg
-      className="h-3.5 w-3.5"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"
-      />
-    </svg>
-  );
-}
-
-function LinkIcon() {
-  return (
-    <svg
-      className="h-3.5 w-3.5"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101M10.172 13.828a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"
-      />
-    </svg>
   );
 }

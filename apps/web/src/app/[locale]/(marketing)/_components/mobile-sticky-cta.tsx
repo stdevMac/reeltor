@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { APP_BTN_SECONDARY } from '@/components/app-chrome';
 import { HydratedGuestSlot } from './hydrated-guest-slot';
 import { HydratedPrimaryCta } from './hydrated-primary-cta';
 
@@ -70,7 +71,7 @@ export function MobileStickyCta({
     <div
       data-testid="mobile-sticky-cta"
       data-cookie-consent-avoid-bottom="true"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-white/[0.08] bg-neutral-950 pb-[env(safe-area-inset-bottom)] backdrop-blur-md supports-[backdrop-filter]:bg-neutral-950/95 motion-safe:animate-[sticky-cta-in_240ms_ease-out] lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-white/[0.08] bg-canvas pb-[env(safe-area-inset-bottom)] backdrop-blur-md supports-[backdrop-filter]:bg-canvas/95 motion-safe:animate-[sticky-cta-in_240ms_ease-out] lg:hidden"
     >
       <div className="flex h-16 items-center gap-2 px-4">
         <HydratedPrimaryCta
@@ -84,7 +85,7 @@ export function MobileStickyCta({
         <HydratedGuestSlot>
           <Link
             href={secondaryHref}
-            className="inline-flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-full border border-white/[0.12] bg-white/[0.03] px-4 text-[13.5px] font-medium text-neutral-100 transition hover:border-sand-300/40 hover:bg-white/[0.06] active:scale-[0.98]"
+            className={`${APP_BTN_SECONDARY} min-h-11 flex-1 whitespace-nowrap`}
           >
             {secondaryLabel}
           </Link>

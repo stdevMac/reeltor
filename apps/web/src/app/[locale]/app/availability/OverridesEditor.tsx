@@ -3,6 +3,11 @@
 import { useState } from 'react';
 import { saveOverridesAction } from './_actions';
 import { localDateYmd } from '@/lib/day-range';
+import {
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_INPUT,
+} from '@/components/app-chrome';
 
 export interface OverrideRow {
   localDate: string;
@@ -106,11 +111,11 @@ export function OverridesEditor(props: {
   }
 
   return (
-    <section className="mt-10" data-testid="overrides-editor">
-      <h2 className="font-display text-[22px] font-semibold tracking-tight text-neutral-50">
+    <section className="mt-10 border-t border-white/[0.08] pt-8" data-testid="overrides-editor">
+      <h2 className="font-display text-xl font-semibold tracking-tight text-neutral-50">
         {props.labels.dateOverrides}
       </h2>
-      <p className="mt-1 text-[13.5px] text-neutral-400">
+      <p className="mt-1 text-sm text-neutral-400">
         {props.labels.dateOverridesHint}
       </p>
 
@@ -121,18 +126,18 @@ export function OverridesEditor(props: {
             <li
               key={`${row.localDate}-${i}`}
               data-testid="override-row"
-              className="flex flex-wrap items-end gap-3 rounded-[12px] border border-white/[0.06] bg-white/[0.02] p-3"
+              className="flex flex-wrap items-end gap-3 rounded-xl border border-white/[0.08] bg-surface p-3"
             >
-              <label className="flex flex-col gap-1 text-[12px] text-neutral-400">
+              <label className="flex flex-col gap-1 text-xs font-medium text-neutral-400">
                 {props.labels.overrideDate}
                 <input
                   type="date"
                   value={row.localDate}
                   onChange={(e) => update(i, { localDate: e.target.value })}
-                  className="rounded border border-white/15 bg-transparent px-2 py-1.5 text-neutral-100"
+                  className={`${APP_INPUT} w-auto tabular-nums`}
                 />
               </label>
-              <label className="flex items-center gap-2 text-[12.5px] text-neutral-300">
+              <label className="flex min-h-10 items-center gap-2 text-xs font-medium text-neutral-300">
                 <input
                   type="checkbox"
                   checked={wholeDay}
@@ -144,12 +149,13 @@ export function OverridesEditor(props: {
                         : { startMinute: 9 * 60, endMinute: 18 * 60 },
                     )
                   }
+                  className="h-4 w-4 rounded border-white/20 bg-surface-elevated accent-sand-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
                 />
                 {props.labels.overrideWholeDay}
               </label>
               {!wholeDay && (
                 <>
-                  <label className="flex flex-col gap-1 text-[12px] text-neutral-400">
+                  <label className="flex flex-col gap-1 text-xs font-medium text-neutral-400">
                     {props.labels.from}
                     <input
                       type="time"
@@ -157,10 +163,10 @@ export function OverridesEditor(props: {
                       onChange={(e) =>
                         update(i, { startMinute: timeToMinutes(e.target.value) })
                       }
-                      className="rounded border border-white/15 bg-transparent px-2 py-1.5 text-neutral-100"
+                      className={`${APP_INPUT} w-auto tabular-nums`}
                     />
                   </label>
-                  <label className="flex flex-col gap-1 text-[12px] text-neutral-400">
+                  <label className="flex flex-col gap-1 text-xs font-medium text-neutral-400">
                     {props.labels.to}
                     <input
                       type="time"
@@ -168,12 +174,12 @@ export function OverridesEditor(props: {
                       onChange={(e) =>
                         update(i, { endMinute: timeToMinutes(e.target.value) })
                       }
-                      className="rounded border border-white/15 bg-transparent px-2 py-1.5 text-neutral-100"
+                      className={`${APP_INPUT} w-auto tabular-nums`}
                     />
                   </label>
                 </>
               )}
-              <label className="flex min-w-[140px] flex-1 flex-col gap-1 text-[12px] text-neutral-400">
+              <label className="flex min-w-[140px] flex-1 flex-col gap-1 text-xs font-medium text-neutral-400">
                 {props.labels.overrideLabel}
                 <input
                   type="text"
@@ -181,13 +187,13 @@ export function OverridesEditor(props: {
                   onChange={(e) =>
                     update(i, { label: e.target.value || null })
                   }
-                  className="rounded border border-white/15 bg-transparent px-2 py-1.5 text-neutral-100"
+                  className={APP_INPUT}
                 />
               </label>
               <button
                 type="button"
                 onClick={() => remove(i)}
-                className="min-h-[36px] rounded border border-white/15 px-3 text-[12.5px] text-neutral-300"
+                className={`${APP_BTN_SECONDARY} min-h-9 px-3 py-1.5 text-xs text-neutral-300`}
               >
                 {props.labels.overrideRemove}
               </button>
@@ -200,7 +206,7 @@ export function OverridesEditor(props: {
         <button
           type="button"
           onClick={addRow}
-          className="min-h-[40px] rounded-full border border-white/15 px-4 text-[13px] text-neutral-200"
+          className={APP_BTN_SECONDARY}
         >
           {props.labels.addOverride}
         </button>
@@ -213,7 +219,7 @@ export function OverridesEditor(props: {
               ? props.labels.holidaysUnavailable
               : undefined
           }
-          className="min-h-[40px] rounded-full border border-white/15 px-4 text-[13px] text-neutral-200 disabled:opacity-40"
+          className={APP_BTN_SECONDARY}
         >
           {props.labels.addHolidays}
         </button>
@@ -221,18 +227,18 @@ export function OverridesEditor(props: {
           type="button"
           disabled={busy}
           onClick={save}
-          className="min-h-[40px] rounded-full bg-sand-200 px-4 text-[13px] font-medium text-neutral-950 disabled:opacity-40"
+          className={APP_BTN_PRIMARY}
         >
           {busy ? props.labels.saving : props.labels.saveButton}
         </button>
       </div>
       {saved && (
-        <p className="mt-2 text-[13px] text-emerald-300/90">
+        <p className="mt-2 text-sm text-emerald-300">
           {props.labels.overridesSaved}
         </p>
       )}
       {error && (
-        <p className="mt-2 text-[13px] text-rose-300">{props.labels.overridesSaveError}</p>
+        <p className="mt-2 text-sm text-rose-300">{props.labels.overridesSaveError}</p>
       )}
     </section>
   );

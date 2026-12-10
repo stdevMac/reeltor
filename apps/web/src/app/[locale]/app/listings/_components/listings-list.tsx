@@ -2,8 +2,15 @@
 
 import Link from 'next/link';
 import { useDeferredValue, useMemo, useState } from 'react';
+import { CircleNotch, ImageSquare } from '@phosphor-icons/react';
 import { formatPrice } from '@/lib/format-price';
 import { marketingPageHref } from '@/lib/marketing/share';
+import {
+  APP_BADGE,
+  APP_BTN_SECONDARY,
+  APP_EYEBROW,
+  APP_INPUT,
+} from '@/components/app-chrome';
 import { StatusBadge } from '../../../_components/status-badge';
 import { CopyLink } from '../../settings/_components/copy-link';
 
@@ -132,7 +139,7 @@ export function ListingsList({
           LEFT  = search + status filter group
           CENTER = "Needs video" toggle (amber affordance, separated by a gap)
           RIGHT  = labelled Sort group */}
-      <div className="flex flex-wrap items-center gap-3 border-b border-white/[0.05] pb-4">
+      <div className="flex flex-wrap items-center gap-3 border-b border-white/[0.06] pb-4">
         {/* LEFT: search — full-width on mobile so it anchors row 1 alone */}
         <label htmlFor="listings-search" className="sr-only">
           {labels.searchLabel}
@@ -143,14 +150,14 @@ export function ListingsList({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={labels.searchPlaceholder}
-          className="w-full min-w-[200px] flex-1 rounded-full border border-white/[0.08] bg-white/[0.02] px-3.5 py-1.5 text-[13px] text-neutral-100 outline-none transition placeholder:text-neutral-500 focus:border-sand-300/40 focus:bg-white/[0.04] focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:w-auto"
+          className={`${APP_INPUT} min-w-[200px] flex-1 sm:w-auto`}
         />
 
         <button
           type="button"
           aria-expanded={showFilters}
           onClick={() => setShowFilters((value) => !value)}
-          className="inline-flex min-h-[40px] items-center rounded-full border border-white/10 px-3.5 py-1.5 text-[12px] font-medium text-neutral-300 transition hover:border-white/20 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
+          className={APP_BTN_SECONDARY}
         >
           {labels.filterToggle ?? labels.filterLabel ?? 'Filters'}
           {isFiltered ? ' · 1+' : ''}
@@ -164,7 +171,7 @@ export function ListingsList({
             On mobile: horizontal scroll rail so the full pill set stays on one
             line without wrapping into a tall stack. */}
         <div className="scroll-fade-r -mx-1 flex max-w-full items-center gap-1.5 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:overflow-visible sm:px-0">
-          <span className="shrink-0 font-mono text-[9.5px] uppercase tracking-[0.18em] text-neutral-500">
+          <span className={`shrink-0 ${APP_EYEBROW} text-neutral-400`}>
             {labels.statusLabel ?? 'Status'}
           </span>
           <div role="group" aria-label={labels.filterLabel ?? 'Filter by status'} className="flex items-center gap-1.5">
@@ -194,10 +201,10 @@ export function ListingsList({
           aria-pressed={missingVideoOnly}
           onClick={() => setMissingVideoOnly((v) => !v)}
           className={
-            'inline-flex min-h-[44px] shrink-0 items-center rounded-full border px-3 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.16em] outline-none transition focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ' +
+            'inline-flex min-h-11 shrink-0 items-center rounded-lg border px-3 py-1.5 text-xs font-medium outline-none transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ' +
             (missingVideoOnly
               ? 'border-amber-400/40 bg-amber-400/[0.08] text-amber-300'
-              : 'border-white/[0.08] bg-transparent text-neutral-400 hover:border-white/15 hover:text-neutral-200')
+              : 'border-white/[0.08] bg-surface-elevated text-neutral-400 hover:border-white/[0.16] hover:text-neutral-200')
           }
         >
           {labels.needsVideo}
@@ -208,7 +215,7 @@ export function ListingsList({
             On mobile: horizontal scroll rail; ml-auto deferred to sm: so the
             group drops to its own line instead of trying to float right. */}
         <div className="scroll-fade-r -mx-1 flex max-w-full items-center gap-1.5 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:ml-auto sm:overflow-visible sm:px-0">
-          <span className="shrink-0 font-mono text-[9.5px] uppercase tracking-[0.18em] text-neutral-500">
+          <span className={`shrink-0 ${APP_EYEBROW} text-neutral-400`}>
             {labels.sortLabel}
           </span>
           <div role="group" aria-label={labels.sortLabel} className="flex items-center gap-1.5">
@@ -238,7 +245,7 @@ export function ListingsList({
 
       {/* Result count — only shown when there's inventory to count. */}
       {rows.length > 0 && (
-        <p className="mt-2 font-mono text-[10.5px] uppercase tracking-[0.14em] text-neutral-500">
+        <p className={`mt-3 ${APP_EYEBROW} tabular-nums text-neutral-400`}>
           {labels.showingCount
             .replace('__SHOWN__', String(filtered.length))
             .replace('__TOTAL__', String(rows.length))}
@@ -247,7 +254,7 @@ export function ListingsList({
 
       {filtered.length === 0 ? (
         <div className="py-12 text-center">
-          <p className="text-[14px] text-neutral-400">{labels.filterEmpty}</p>
+          <p className="text-sm text-neutral-400">{labels.filterEmpty}</p>
           {isFiltered && (
             <button
               type="button"
@@ -256,29 +263,29 @@ export function ListingsList({
                 setQuery('');
                 setMissingVideoOnly(false);
               }}
-              className="mt-3 font-mono text-[11px] uppercase tracking-[0.16em] text-sand-300 underline-offset-4 hover:underline"
+              className="mt-3 text-xs font-medium text-sand-300 underline-offset-4 transition-colors duration-150 ease-out hover:text-sand-100 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
             >
               {labels.filterClear}
             </button>
           )}
         </div>
       ) : (
-        <ul className="divide-y divide-white/[0.05]">
+        <ul className="divide-y divide-white/[0.06]">
           {filtered.map((listing) => (
             <li key={listing.id} className="flex items-center gap-2">
               <Link
                 href={`${hrefPrefix}/${listing.id}`}
-                className="-mx-1 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-1 py-4 transition hover:bg-white/[0.015]"
+                className="-mx-1 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-1 py-4 transition-colors duration-150 ease-out hover:bg-white/[0.02]"
               >
                 <Thumbnail url={listing.thumbnailUrl ?? null} />
                 <div className="flex min-w-0 flex-1 flex-col gap-2 sm:grid sm:grid-cols-[1fr_auto_auto_auto] sm:items-center sm:gap-6">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2 text-[15.5px] text-neutral-100">
+                    <div className="flex items-center gap-2 text-base text-neutral-100">
                       <span className="truncate">
                         {listing.addressPublicPart ?? listing.addressFull}
                       </span>
                       {listing.isSample && (
-                        <span className="inline-flex shrink-0 items-center rounded-full border surface-info px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em]">
+                        <span className={`${APP_BADGE} shrink-0 surface-info`}>
                           {labels.sampleBadge ?? labels.samplePreview ?? '·'}
                         </span>
                       )}
@@ -286,14 +293,14 @@ export function ListingsList({
                         listing.status !== 'active' &&
                         labels.aiNotReadyBadge && (
                           <span
-                            className="inline-flex shrink-0 items-center rounded-full border border-amber-400/30 bg-amber-500/[0.08] px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-amber-200"
+                            className="inline-flex shrink-0 items-center rounded-md border border-amber-400/30 bg-amber-500/[0.08] px-2 py-0.5 text-xs font-medium text-amber-200"
                             title={labels.aiNotReadyBadge}
                           >
                             {labels.aiNotReadyBadge}
                           </span>
                         )}
                     </div>
-                    <div className="mt-0.5 truncate font-mono text-[11.5px] uppercase tracking-[0.14em] text-neutral-400">
+                    <div className="mt-0.5 truncate font-mono text-xs text-neutral-400">
                       {listing.slug}
                     </div>
                   </div>
@@ -304,28 +311,33 @@ export function ListingsList({
                     />
                     <span className="flex items-center gap-1.5">
                       {listing.isSample ? (
-                        <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-sand-200">
+                        <span className="text-xs font-medium text-sand-200">
                           {labels.samplePreview ?? labels.sampleBadge ?? '·'}
                         </span>
                       ) : listing.video ? (
                         listing.video.status === 'ready' ? (
                           <>
-                            <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                            <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-emerald-400">
+                            <span className="h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true" />
+                            <span className="text-xs font-medium text-emerald-400">
                               {labels.videoReady}
                             </span>
                           </>
                         ) : listing.video.status === 'failed' ? (
                           <>
-                            <span className="h-2 w-2 rounded-full bg-red-400" />
-                            <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-red-400">
+                            <span className="h-2 w-2 rounded-full bg-red-400" aria-hidden="true" />
+                            <span className="text-xs font-medium text-red-400">
                               {labels.videoFailed}
                             </span>
                           </>
                         ) : (
                           <>
-                            <span className="h-2 w-2 animate-pulse rounded-full bg-amber-400" />
-                            <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-amber-400">
+                            <CircleNotch
+                              size={12}
+                              weight="bold"
+                              aria-hidden="true"
+                              className="animate-spin text-amber-300 motion-reduce:animate-none"
+                            />
+                            <span className="text-xs font-medium text-amber-300">
                               {labels.videoGenerating}
                             </span>
                           </>
@@ -334,7 +346,7 @@ export function ListingsList({
                         <>
                           <span
                             aria-hidden="true"
-                            className="text-[12px] text-neutral-500"
+                            className="text-xs text-neutral-500"
                           >
                             —
                           </span>
@@ -344,7 +356,7 @@ export function ListingsList({
                         </>
                       )}
                     </span>
-                    <span className="ml-auto whitespace-nowrap font-mono text-[13px] text-neutral-300 sm:ml-0">
+                    <span className="ml-auto whitespace-nowrap font-mono text-sm tabular-nums text-neutral-200 sm:ml-0">
                       {formatPrice(listing.priceCents, listing.currency, locale)}
                     </span>
                   </div>
@@ -366,7 +378,7 @@ export function ListingsList({
                     listingId: listing.id,
                     template: 'just_listed',
                   })}
-                  className="inline-flex min-h-9 shrink-0 items-center rounded-full border border-sand-200/30 px-3 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em] text-sand-100 transition hover:border-sand-200/50 hover:bg-sand-200/10"
+                  className="inline-flex min-h-9 shrink-0 items-center rounded-lg border border-sand-200/30 bg-sand-200/[0.06] px-3 py-1.5 text-xs font-medium text-sand-100 transition-colors duration-150 ease-out hover:border-sand-200/50 hover:bg-sand-200/10"
                 >
                   {labels.postCta}
                 </Link>
@@ -390,21 +402,9 @@ function Thumbnail({ url }: { url: string | null }) {
       <div
         aria-hidden="true"
         data-testid="listing-thumbnail-placeholder"
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/[0.06] bg-white/[0.02] text-neutral-500"
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-surface-elevated text-neutral-500"
       >
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          aria-hidden="true"
-        >
-          <rect x="3" y="3" width="18" height="18" rx="2" />
-          <circle cx="8.5" cy="8.5" r="1.5" />
-          <path d="m21 15-5-5L5 21" />
-        </svg>
+        <ImageSquare size={16} aria-hidden="true" />
       </div>
     );
   }
@@ -440,10 +440,10 @@ function FilterPill({
       aria-pressed={active}
       onClick={onClick}
       className={
-        'inline-flex min-h-[44px] shrink-0 items-center rounded-full border px-3 py-1 font-mono text-[10.5px] uppercase tracking-[0.16em] outline-none transition focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ' +
+        'inline-flex min-h-11 shrink-0 items-center rounded-lg border px-3 py-1.5 text-xs font-medium outline-none transition-colors duration-150 ease-out focus-visible:ring-2 focus-visible:ring-sand-300/40 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ' +
         (active
           ? 'border-sand-300/40 bg-sand-300/[0.08] text-sand-100'
-          : 'border-white/[0.08] bg-transparent text-neutral-400 hover:border-white/15 hover:text-neutral-200')
+          : 'border-white/[0.08] bg-surface-elevated text-neutral-400 hover:border-white/[0.16] hover:text-neutral-200')
       }
     >
       {children}

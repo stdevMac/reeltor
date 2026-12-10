@@ -18,7 +18,7 @@
  * MatchingPanel / PhotoManager pattern in this same directory.
  */
 import { getListingAnalytics } from '@/lib/listing-events';
-import { APP_EYEBROW } from '@/components/app-chrome';
+import { APP_CARD, APP_EYEBROW, APP_PANEL } from '@/components/app-chrome';
 
 export interface AnalyticsPanelLabels {
   title: string;
@@ -59,7 +59,7 @@ export async function AnalyticsPanel({
       className={
         embedded
           ? ''
-          : 'mt-12 rounded-[24px] border border-white/[0.06] bg-white/[0.015] p-6 md:p-7'
+          : `mt-12 ${APP_CARD} md:p-7`
       }
     >
       {!embedded && (
@@ -67,28 +67,28 @@ export async function AnalyticsPanel({
           <h2 className={`${APP_EYEBROW} text-sand-200`}>
             {labels.title}
           </h2>
-          <p className={`${APP_EYEBROW} text-neutral-500`}>
+          <p className={`${APP_EYEBROW} text-neutral-400`}>
             {labels.subtitle}
           </p>
         </header>
       )}
       {embedded && (
-        <p className={`mb-4 ${APP_EYEBROW} text-neutral-500`}>
+        <p className={`mb-4 ${APP_EYEBROW} text-neutral-400`}>
           {labels.subtitle}
         </p>
       )}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <KpiTile label={labels.views} value={totalViews} locale={locale} />
         <KpiTile label={labels.waClicks} value={totalWa} locale={locale} />
         <KpiTile label={labels.contactOpens} value={totalContact} locale={locale} />
       </div>
       <div className="mt-6">
-        <div className={`${APP_EYEBROW} text-neutral-500`}>
+        <div className={`${APP_EYEBROW} text-neutral-400`}>
           {labels.sparkTitle}
         </div>
         {hasAny ? (
           <div
-            className="mt-2 flex h-[44px] items-end gap-[2px]"
+            className="mt-2 flex h-11 items-end gap-0.5"
             role="img"
             aria-label={labels.sparkTitle}
           >
@@ -114,7 +114,7 @@ export async function AnalyticsPanel({
             })}
           </div>
         ) : (
-          <p className="mt-2 text-[12.5px] leading-relaxed text-neutral-500">
+          <p className="mt-2 text-xs leading-relaxed text-neutral-400">
             {labels.empty}
           </p>
         )}
@@ -125,11 +125,11 @@ export async function AnalyticsPanel({
 
 function KpiTile({ label, value, locale }: { label: string; value: number; locale?: string }) {
   return (
-    <div className="rounded-[16px] border border-white/[0.06] bg-white/[0.02] px-4 py-3">
+    <div className={`${APP_PANEL} py-3`}>
       <div className={`${APP_EYEBROW} text-neutral-400`}>
         {label}
       </div>
-      <div className="mt-1 font-display text-[24px] font-semibold leading-none tracking-tight text-neutral-50">
+      <div className="mt-1 font-display text-2xl font-semibold leading-none tracking-tight tabular-nums text-neutral-50">
         {value.toLocaleString(locale)}
       </div>
     </div>

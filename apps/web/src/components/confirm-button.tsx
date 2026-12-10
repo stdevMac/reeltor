@@ -76,7 +76,7 @@ export function ConfirmButton({
           'flex flex-wrap items-center gap-2'
         }
       >
-        <span className="text-[12.5px] text-neutral-300">
+        <span className="text-xs text-neutral-300">
           {labels.confirmMessage}
         </span>
         <button
@@ -85,7 +85,7 @@ export function ConfirmButton({
           disabled={isPending}
           className={
             confirmButtonClassName ??
-            'rounded-full bg-sand-200 px-3 py-1 text-[12px] font-medium text-neutral-950 transition hover:bg-sand-100 disabled:opacity-40'
+            'rounded-lg bg-sand-200 px-3 py-1.5 text-xs font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 disabled:opacity-40'
           }
         >
           {labels.confirm}
@@ -95,7 +95,7 @@ export function ConfirmButton({
           onClick={() => setConfirming(false)}
           className={
             cancelButtonClassName ??
-            'rounded-full border border-white/10 px-3 py-1 text-[12px] text-neutral-400 transition hover:border-white/20 hover:text-neutral-200'
+            'rounded-lg border border-white/[0.08] bg-surface-elevated px-3 py-1.5 text-xs font-medium text-neutral-300 transition-colors duration-150 ease-out hover:border-white/[0.16] hover:bg-surface-hover hover:text-neutral-100'
           }
         >
           {labels.cancel}

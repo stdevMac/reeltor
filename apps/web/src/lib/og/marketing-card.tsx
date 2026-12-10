@@ -10,11 +10,11 @@ import { publicHostName } from '@/lib/public-url';
 
 export const OG_SIZE = { width: 1200, height: 630 } as const;
 
-const BG = '#0a0a0a';
-const PANEL = '#12121c';
+const BG = '#0C0B0A';
+const PANEL = '#141311';
 const INK = '#fafafa';
-const MUTED = '#b8b8c4';
-const ACCENT = '#FFD580';
+const MUTED = '#a8a29e';
+const ACCENT = '#E7CC8B';
 
 export interface MarketingOgCardProps {
   /** Small caps line above the title (e.g. "Live demo"). */

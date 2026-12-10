@@ -3,6 +3,13 @@
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
+import { CaretLeft, CaretRight } from '@phosphor-icons/react';
+import {
+  APP_BADGE,
+  APP_BTN_PRIMARY,
+  APP_BTN_SECONDARY,
+  APP_CARD,
+} from '@/components/app-chrome';
 
 export interface AgendaViewingDTO {
   id: string;
@@ -121,62 +128,69 @@ export function AgendaView(props: {
   return (
     <section>
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h1 className="font-display text-[34px] font-semibold leading-[1.05] tracking-tighter text-neutral-50">
+        <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50">
           {t('title')}
         </h1>
         <div
           data-testid="agenda-noshow"
-          className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-neutral-400"
+          className={`${APP_BADGE} tabular-nums text-neutral-300`}
         >
-          {t('noShowRate')}:{' '}
-          {props.noShow.rate === null
-            ? t('noShowRateEmpty')
-            : `${Math.round(props.noShow.rate * 100)}%`}
+          <span className="text-neutral-400">{t('noShowRate')}:</span>
+          <span className="font-mono text-neutral-100">
+            {props.noShow.rate === null
+              ? t('noShowRateEmpty')
+              : `${Math.round(props.noShow.rate * 100)}%`}
+          </span>
         </div>
       </div>
 
       <nav aria-label={t('title')} className="mt-5 flex flex-wrap items-center gap-2">
-        <Link href={shift(-step)} className={navBtn}>
-          {t('previous')}
-        </Link>
-        <Link href={`?mode=${props.mode}`} className={navBtn}>
-          {t('today')}
-        </Link>
-        <Link href={shift(step)} className={navBtn}>
-          {t('next')}
-        </Link>
-        <span className="mx-2 h-4 w-px bg-white/10" aria-hidden="true" />
-        <Link
-          href={`?mode=week&anchor=${props.anchorIso}`}
-          className={navBtn}
-          aria-current={props.mode === 'week' ? 'page' : undefined}
-        >
-          {t('week')}
-        </Link>
-        <Link
-          href={`?mode=day&anchor=${props.anchorIso}`}
-          className={navBtn}
-          aria-current={props.mode === 'day' ? 'page' : undefined}
-        >
-          {t('day')}
-        </Link>
+        <div className="inline-flex items-center rounded-xl border border-white/[0.08] bg-surface p-1">
+          <Link href={shift(-step)} className={navBtn} aria-label={t('previous')}>
+            <CaretLeft size={14} weight="bold" aria-hidden="true" />
+            <span>{t('previous')}</span>
+          </Link>
+          <Link href={`?mode=${props.mode}`} className={navBtn}>
+            {t('today')}
+          </Link>
+          <Link href={shift(step)} className={navBtn} aria-label={t('next')}>
+            <span>{t('next')}</span>
+            <CaretRight size={14} weight="bold" aria-hidden="true" />
+          </Link>
+        </div>
+        <div className="inline-flex items-center rounded-xl border border-white/[0.08] bg-surface p-1">
+          <Link
+            href={`?mode=week&anchor=${props.anchorIso}`}
+            className={modeBtn}
+            aria-current={props.mode === 'week' ? 'page' : undefined}
+          >
+            {t('week')}
+          </Link>
+          <Link
+            href={`?mode=day&anchor=${props.anchorIso}`}
+            className={modeBtn}
+            aria-current={props.mode === 'day' ? 'page' : undefined}
+          >
+            {t('day')}
+          </Link>
+        </div>
       </nav>
 
       {outcomeError && (
-        <p role="alert" className="mt-4 text-[13px] text-rose-300">
+        <p role="alert" className="mt-4 text-sm text-rose-300">
           {tv('error')}
         </p>
       )}
 
       {rows.length === 0 && (
-        <div className="mt-8 max-w-xl rounded-2xl border border-white/[0.06] bg-white/[0.02] p-5">
-          <p className="text-[14px] text-neutral-200">{t('empty')}</p>
-          <p className="mt-2 text-[13.5px] leading-relaxed text-neutral-400">
+        <div className={`mt-8 max-w-xl ${APP_CARD}`}>
+          <p className="text-sm font-medium text-neutral-100">{t('empty')}</p>
+          <p className="mt-2 text-sm leading-relaxed text-neutral-400">
             {t('emptyBody')}
           </p>
           <Link
             href={`/${props.locale}/app/availability`}
-            className="mt-4 inline-flex min-h-11 items-center rounded-full bg-sand-200 px-4 py-2 text-[13px] font-medium text-neutral-950 transition hover:bg-sand-100"
+            className={`mt-4 ${APP_BTN_PRIMARY}`}
           >
             {t('emptyCta')}
           </Link>
@@ -202,26 +216,26 @@ export function AgendaView(props: {
                 data-testid="agenda-day"
                 data-today={isToday || undefined}
                 className={
-                  'flex min-h-[132px] flex-col rounded-[16px] border p-3 ' +
+                  'flex min-h-36 flex-col rounded-xl border p-3 ' +
                   (isToday
-                    ? 'border-sand-300/40 bg-sand-300/[0.05]'
-                    : 'border-white/[0.06] bg-white/[0.015]')
+                    ? 'border-sand-300/40 bg-sand-300/[0.06]'
+                    : 'border-white/[0.08] bg-surface')
                 }
               >
-                <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-sand-200">
+                <div className="flex items-center justify-between gap-1.5 border-b border-white/[0.06] pb-2 text-xs font-medium tabular-nums text-sand-200">
+                  <span>{dayLabel.format(new Date(iso))}</span>
                   {isToday && (
                     <span
                       aria-hidden="true"
                       className="inline-block h-1.5 w-1.5 rounded-full bg-sand-300"
                     />
                   )}
-                  <span>{dayLabel.format(new Date(iso))}</span>
                   {isToday && <span className="sr-only">· {t('today')}</span>}
                 </div>
                 {items.length === 0 && (
                   <div
                     aria-hidden="true"
-                    className="flex flex-1 items-center justify-center text-[12px] text-neutral-600"
+                    className="flex flex-1 items-center justify-center text-xs text-neutral-400"
                   >
                     —
                   </div>
@@ -233,27 +247,27 @@ export function AgendaView(props: {
                       <li
                         key={v.id}
                         data-testid={`agenda-viewing-${v.id}`}
-                        className={`rounded-[12px] border px-2.5 py-2 ${STATUS_TONE[v.status] ?? STATUS_TONE.pending}`}
+                        className={`rounded-lg border px-2.5 py-2 ${STATUS_TONE[v.status] ?? STATUS_TONE.pending}`}
                       >
-                        <div className="font-mono text-[11px] tracking-[0.1em] text-neutral-300">
+                        <div className="font-mono text-xs tabular-nums text-neutral-300">
                           {timeLabel.format(new Date(v.startAtIso))}
                         </div>
-                        <div className="mt-0.5 truncate text-[13.5px] text-neutral-100">
+                        <div className="mt-0.5 truncate text-sm font-medium text-neutral-100">
                           {v.buyerName ?? t('unnamedBuyer')}
                         </div>
                         {v.listingLabel && (
-                          <div className="truncate text-[12px] text-neutral-400">
+                          <div className="truncate text-xs text-neutral-400">
                             {v.listingLabel}
                           </div>
                         )}
                         {v.outcome ? (
-                          <div className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-neutral-400">
+                          <div className="mt-1.5 text-xs font-medium text-neutral-400">
                             {tv(`outcome.${v.outcome}` as 'outcome.attended')}
                           </div>
                         ) : (
                           past &&
                           v.status === 'confirmed' && (
-                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            <div className="mt-2 flex flex-wrap gap-1.5">
                               <button
                                 disabled={busy === v.id}
                                 onClick={() => logOutcome(v.id, 'attended')}
@@ -274,7 +288,7 @@ export function AgendaView(props: {
                         {v.conversationId && (
                           <Link
                             href={`/${props.locale}/app/inbox/${v.conversationId}`}
-                            className="mt-1.5 inline-block text-[11.5px] text-sand-100 underline-offset-2 hover:underline"
+                            className="mt-1.5 inline-block text-xs font-medium text-sand-200 underline-offset-4 transition-colors duration-150 ease-out hover:text-sand-100 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 rounded"
                           >
                             {t('openConversation')}
                           </Link>
@@ -293,6 +307,8 @@ export function AgendaView(props: {
 }
 
 const navBtn =
-  'inline-flex min-h-[36px] items-center rounded-full border border-white/12 bg-white/[0.02] px-3.5 py-1.5 text-[12.5px] text-neutral-200 transition hover:border-white/25 hover:bg-white/[0.04] aria-[current=page]:border-sand-300/50 aria-[current=page]:text-sand-100';
+  'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-neutral-300 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40';
+const modeBtn =
+  'inline-flex min-h-9 items-center rounded-lg border border-transparent px-3 py-1.5 text-xs font-medium text-neutral-300 transition-colors duration-150 ease-out hover:bg-surface-hover hover:text-neutral-100 aria-[current=page]:border-white/[0.08] aria-[current=page]:bg-surface-elevated aria-[current=page]:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40';
 const chipBtn =
-  'inline-flex min-h-[32px] items-center rounded-full border border-white/15 px-2.5 py-1 text-[11.5px] text-neutral-200 transition hover:bg-white/[0.06] disabled:opacity-40';
+  `${APP_BTN_SECONDARY} min-h-8 px-2.5 py-1 text-xs`;
