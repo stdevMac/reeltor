@@ -535,7 +535,7 @@ services:
   #   TTS_PROVIDER=openai
   #   TTS_BASE_URL=http://kokoro-tts:8880/v1
   kokoro-tts:
-    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.2.2
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.10.0
     profiles: ["local-tts"]
     restart: unless-stopped
     environment:
@@ -678,7 +678,7 @@ services:
 
   # ── Optional Profile: backup-offsite (rclone sync to any remote) ───────────
   backup-offsite:
-    image: rclone/rclone:1.69
+    image: rclone/rclone:1.75
     profiles: ["backup-offsite"]
     restart: unless-stopped
     entrypoint: ["/bin/sh", "-ec"]
