@@ -7,7 +7,7 @@
 # Default target (`runner`) ships NO Chromium (~450 MB saved). Operators who
 # explicitly opt in to headless browser scraping can build `--target runner-chromium`.
 
-FROM node:22-alpine AS deps
+FROM node:25-alpine AS deps
 WORKDIR /repo
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 RUN apk upgrade --no-cache && corepack enable
@@ -46,7 +46,7 @@ RUN --mount=type=cache,id=reeltor-pnpm-store,target=/pnpm/store \
     && cp ./scripts/admin-cli.ts /prod/worker/scripts/admin-cli.ts
 
 # ── Default lean target (NO Chromium, ~450 MB smaller) ────────────────────────
-FROM node:22-alpine AS runner
+FROM node:25-alpine AS runner
 
 # Alpine ffmpeg provides xfade for Ken-Burns / AI video assembly.
 # Fonts: font-dejavu + font-noto (permissive font stack).
