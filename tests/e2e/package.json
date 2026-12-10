@@ -1,0 +1,15 @@
+{
+  "name": "reeltor-e2e",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "qa:a11y": "node ../../scripts/accessibility-matrix.mjs",
+    "qa:lighthouse": "node ../../scripts/lighthouse-budget.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.12.1",
+    "chrome-launcher": "^1.2.1",
+    "lighthouse": "12.8.2",
+    "playwright": "^1.48.2"
+  }
+}

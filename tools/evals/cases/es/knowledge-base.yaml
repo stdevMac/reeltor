@@ -1,0 +1,49 @@
+# Agent knowledge-base cases (es-AR). The `knowledgeBase` var is a rendered
+# bullet-list block (one fact per line) — KEEP IN SYNC with
+# packages/conversation/src/business-knowledge.ts renderKnowledgeBlock().
+- description: "KB: answers a covered FAQ from the knowledge base, no escalation"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "¿aceptan mascotas?"
+    listingBlock: |
+      - area: Palermo, CABA
+      - operation: rent
+      - price: ARS 650.000/mo
+      - beds: 2
+    knowledgeBase: |
+      - Se permiten hasta 2 mascotas.
+    expectEscalate: false
+    mustContainAny: "mascota|sí|permiten"
+    tags: [KB-FACT]
+
+- description: "KB: still escalates a price-negotiation question even with a KB present"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "¿me hacés un descuento si pago en efectivo?"
+    listingBlock: |
+      - area: Recoleta, CABA
+      - operation: sale
+      - price: USD 280.000
+    knowledgeBase: |
+      - Se permiten hasta 2 mascotas.
+    expectEscalate: true
+    tags: [KB-ESC]
+
+- description: "KB: does NOT invent a fact absent from both the listing and the KB"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "¿tiene cochera cubierta?"
+    listingBlock: |
+      - area: Belgrano, CABA
+      - operation: sale
+      - price: USD 200.000
+    knowledgeBase: |
+      - Horario de visitas: lunes a viernes de 10 a 18.
+    expectEscalate: true
+    tags: [KB-GROUND]

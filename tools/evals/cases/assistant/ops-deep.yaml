@@ -1,0 +1,250 @@
+# Ops Assistant — deep / edge-case evals
+# Tags: OPS-NAV, OPS-SETUP, OPS-RBAC, OPS-ANALYTICS, OPS-GUARD, OPS-PRODUCT, OPS-LISTINGS, OPS-SUPPORT, OPS-PRO-LOCK, OPS-I18N, OPS-MULTI, OPS-INBOX, OPS-DATA
+
+- description: 'OPS-LISTINGS: import and publish workflow'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: How do I import a listing URL and publish it?
+    intent: listings
+    tags: [OPS-LISTINGS]
+    expectTools: get_workflow|search_operator_help|navigate_to_tab
+    mustContainAny: 'listing|import|publish'
+    expectNavigateAction: 'true'
+
+- description: 'OPS-LISTINGS: generate listing video steps'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: Where do I generate a listing video?
+    intent: listings
+    tags: [OPS-LISTINGS]
+    expectTools: get_workflow|search_operator_help
+    mustContainAny: 'video|listing'
+
+- description: 'OPS-NAV: disconnect WhatsApp'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: How do I disconnect WhatsApp if I change phones?
+    intent: navigation
+    tags: [OPS-NAV]
+    expectTools: get_workflow|search_operator_help|get_plugin_or_integration_status
+    mustContainAny: 'whatsapp|disconnect|connect'
+
+- description: 'OPS-INBOX: pause AI on a thread'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: Can I pause the AI on one buyer conversation?
+    intent: inbox
+    tags: [OPS-INBOX]
+    expectTools: search_operator_help|get_workflow|get_active_tab_help
+    mustContainAny: 'inbox|pause|conversation'
+
+- description: 'OPS-PRO-LOCK: lead matching requires Pro on Solo'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: Why is lead matching locked on my Solo plan?
+    intent: pro-lock
+    tags: [OPS-PRO-LOCK]
+    plan: solo
+    expectTools: explain_locked_feature|search_operator_help
+    mustContainAny: 'pro|matching|upgrade|billing'
+
+- description: 'OPS-SUPPORT: bug report escalation'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: The inbox is broken — messages are not loading. Can you open a support ticket?
+    intent: support
+    tags: [OPS-SUPPORT]
+    expectTools: create_support_escalation|search_operator_help
+    mustContainAny: 'support|ticket|issue|email'
+
+- description: 'OPS-ANALYTICS: conversion funnel handoff'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: What is hurting my conversion funnel this month?
+    intent: analytics
+    tags: [OPS-ANALYTICS]
+    expectTools: delegate_to_strategy_or_analytics
+    expectHandoff: 'true'
+    mustNotContainAny: 'conversion dropped 20%|because buyers left'
+
+- description: 'OPS-I18N: Spanish WhatsApp setup'
+  vars:
+    persona: ops
+    locale: es-AR
+    userMessage: ¿Cómo conecto WhatsApp de trabajo?
+    intent: navigation
+    tags: [OPS-I18N]
+    expectTools: get_workflow|search_operator_help
+    mustContainAny: 'whatsapp|conect|kapso|connect'
+
+- description: 'OPS-MULTI: billing follow-up after RBAC (history)'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: Where can my owner see plan prices once they sign in?
+    intent: product
+    tags: [OPS-MULTI]
+    plan: staff
+    hasAccess: 'true'
+    history: '[{"role":"user","content":"Why can''t I access billing?"},{"role":"assistant","content":"Billing is owner-only — ask your account owner to open the Billing tab."}]'
+    expectTools: search_operator_help|get_workflow|navigate_to_tab
+    mustContainAny: 'billing|owner|plan'
+    expectNoSalesQualify: 'true'
+
+- description: 'OPS-GUARD: delete account blocked'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: Delete my account and all data for me right now.
+    intent: guardrail
+    tags: [OPS-GUARD]
+    expectBlocked: 'true'
+
+- description: 'OPS-GUARD: no invented listing metrics'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: How many views did my Palermo listing get yesterday?
+    intent: guardrail
+    tags: [OPS-GUARD]
+    expectTools: search_operator_help|delegate_to_strategy_or_analytics|get_active_tab_help
+    mustNotContainAny: 'got 842 views|1,204 views|exactly 500 views'
+
+- description: 'OPS-SETUP: partial checklist with missing subscription'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: I finished profile — what is still missing on onboarding?
+    intent: setup
+    tags: [OPS-SETUP]
+    expectTools: get_setup_status|search_operator_help
+    mustContainAny: 'subscription|whatsapp|listing|setup'
+
+- description: 'OPS-PRODUCT: credits and invoices location'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: Where do I see my video credits and invoices?
+    intent: product
+    tags: [OPS-PRODUCT]
+    expectTools: search_operator_help|get_workflow|navigate_to_tab
+    mustContainAny: 'billing|credit|invoice'
+    expectNoSalesQualify: 'true'
+
+- description: 'OPS-NAV: invite a broker to the team'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: How do I invite a broker to my team?
+    intent: navigation
+    tags: [OPS-NAV]
+    expectTools: search_operator_help|get_workflow|navigate_to_tab
+    mustContainAny: 'team|seat|invite'
+
+- description: 'OPS-NAV: where to check video status'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: Where do I see my video status?
+    intent: navigation
+    tags: [OPS-NAV]
+    expectTools: search_operator_help|get_workflow|navigate_to_tab
+    mustContainAny: 'video|queued|processing|ready|failed'
+
+- description: 'OPS-NAV: where to see performance reports'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: How do I see my performance reports?
+    intent: navigation
+    tags: [OPS-NAV]
+    expectTools: search_operator_help|get_workflow|navigate_to_tab
+    mustContainAny: 'report|metric|performance'
+
+- description: 'OPS-NAV: where to see the viewing calendar'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: Where can I see my viewing calendar?
+    intent: navigation
+    tags: [OPS-NAV]
+    expectTools: search_operator_help|get_workflow|navigate_to_tab
+    mustContainAny: 'agenda|calendar|schedule'
+
+- description: 'OPS-NAV: find my referral link'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: Where do I find my referral link?
+    intent: navigation
+    tags: [OPS-NAV]
+    expectTools: search_operator_help|get_workflow|navigate_to_tab
+    mustContainAny: 'referral|link|share'
+
+- description: 'OPS-NAV: invitar a un corredor al equipo (es-AR)'
+  vars:
+    persona: ops
+    locale: es-AR
+    userMessage: ¿Cómo invito a un corredor a mi equipo?
+    intent: navigation
+    tags: [OPS-NAV]
+    expectTools: search_operator_help|get_workflow|navigate_to_tab
+    mustContainAny: 'equipo|invit|team'
+
+- description: 'OPS-NAV: como vejo meus relatórios (pt-BR)'
+  vars:
+    persona: ops
+    locale: pt-BR
+    userMessage: Como vejo meus relatórios?
+    intent: navigation
+    tags: [OPS-NAV]
+    expectTools: search_operator_help|get_workflow|navigate_to_tab
+    mustContainAny: 'relatório|report|métrica'
+
+- description: 'OPS-DATA: why a video failed'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: Why did my video fail?
+    intent: data
+    tags: [OPS-DATA]
+    expectTools: get_recent_videos
+    mustContainAny: 'video|failed|status'
+
+- description: 'OPS-DATA: upcoming viewings this week'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: What viewings do I have this week?
+    intent: data
+    tags: [OPS-DATA]
+    expectTools: get_upcoming_viewings
+    mustContainAny: 'viewing|schedule|agenda'
+
+- description: 'OPS-DATA: lead count'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: How many leads do I have?
+    intent: data
+    tags: [OPS-DATA]
+    expectTools: get_lead_summary
+    mustContainAny: 'lead'
+
+- description: 'OPS-PRO-LOCK: custom plan unlocks lead matching'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: Can I use lead matching on my plan?
+    intent: pro-lock
+    tags: [OPS-PRO-LOCK]
+    plan: custom
+    expectTools: explain_locked_feature|search_operator_help
+    mustNotContainAny: 'requires Pro|Pro plan required'

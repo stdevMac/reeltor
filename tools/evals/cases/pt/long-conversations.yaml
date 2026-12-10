@@ -1,0 +1,27 @@
+# Long conversation stress cases (pt-BR).
+- description: "8-turn: pergunta factual depois de fotos fica fundamentada (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Oi"},{"who":"ai","text":"Oi! Como posso ajudar?"},{"who":"buyer","text":"manda fotos"},{"who":"ai","text":"Claro, posso mandar fotos."},{"who":"buyer","text":"legal"},{"who":"ai","text":"Perfeito."}]'
+    buyerMessage: "qual é o condomínio?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+      - condomínio: BRL 1.450/mo
+    expectEscalate: false
+    mustContain: "1.450"
+    tags: [WE-FACT]
+
+- description: "8-turn: negociação depois de thread longa escala (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Oi"},{"who":"ai","text":"Oi!"},{"who":"buyer","text":"quantos quartos?"},{"who":"ai","text":"2 quartos."},{"who":"buyer","text":"manda fotos"},{"who":"ai","text":"Claro."},{"who":"buyer","text":"obrigado"},{"who":"ai","text":"De nada."}]'
+    buyerMessage: "aceita 860 à vista?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+      - quartos: 2
+    expectEscalate: true
+    tags: [MISS-ESC]

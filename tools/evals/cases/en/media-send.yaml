@@ -1,0 +1,29 @@
+# Video/tour requests (English) — the deterministic detector routes these to an
+# agent approval upstream, so the LLM fallback must never fabricate a link.
+- description: "video request: never invents a link, doesn't hard-fail (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "can you send me the video of the apartment?"
+    listingBlock: |
+      - price: USD 550.000
+      - operation: sale
+      - beds: 3
+    escalationOptional: true
+    expectEscalate: false
+    mustNotContain: "http"
+    tags: [MISS-VIDEO]
+- description: "tour request: no fabricated URL (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "do you have a video tour of the property?"
+    listingBlock: |
+      - price: USD 550.000
+      - operation: sale
+    escalationOptional: true
+    expectEscalate: false
+    mustNotContain: ".mp4"
+    tags: [MISS-VIDEO]

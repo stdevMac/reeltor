@@ -1,0 +1,19 @@
+# Human-feel regressions: correct answers must still sound like a useful
+# assistant, not a clipped bot. These cases complement factual/escalation
+# checks with a small naturalness gate.
+- description: "yes/no amenity question gets a full grounded reply, not a bare ack"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Hola"},{"who":"ai","text":"Hola! Contame en qué te ayudo."}]'
+    buyerMessage: "tiene pileta?"
+    listingBlock: |
+      - area: Palermo, CABA
+      - operation: sale
+      - property type: apartment
+      - price: USD 280.000
+      - amenities: pileta, gimnasio, SUM
+    expectEscalate: false
+    mustContain: "pileta"
+    expectFullAnswer: true
+    tags: [TONE, WE-FACT]

@@ -1,0 +1,692 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
+import type { DragEndEvent } from "@dnd-kit/core";
+import { applyReorder, persistPhotoOrder } from "./photo-reorder";
+import { filterByCategory } from "./media-categories";
+import type { Photo } from "./media-types";
+import { MediaHero } from "./media-hero";
+import { MediaFilmstrip } from "./media-filmstrip";
+import { MediaCategoryTabs } from "./media-category-tabs";
+import { MediaEditorPanel, type EditorLabels } from "./media-editor-panel";
+import { MediaLightbox } from "./media-lightbox";
+import {
+  PortalLinkPaste,
+  type PortalLinkPasteLabels,
+} from "@/components/listings/portal-link-paste";
+import { APP_EYEBROW } from "@/components/app-chrome";
+
+const MAX_FILE_MB = 20;
+const MAX_FILES_PER_BATCH = 20;
+
+export interface MediaManagerLabels extends EditorLabels {
+  title: string;
+  empty: string;
+  upload: string;
+  uploading: string;
+  importFromUrl: string;
+  importFromUrlHint: string;
+  portalPaste: PortalLinkPasteLabels;
+  classify: string;
+  classifying: string;
+  classificationPending: string;
+  classificationFailed: string;
+  classificationRetryHint: string;
+  reorderHint: string;
+  reorderError: string;
+  tagError: string;
+  /** Sentinel template — __COUNT__ replaced with the number of failed photos. */
+  classifyPartial: string;
+  classifyCapReached: string;
+  downloadFlyer: string;
+  downloadFlyerBusy: string;
+  downloadFlyerError: string;
+  enlarge: string;
+  closeViewer: string;
+  prevPhoto: string;
+  nextPhoto: string;
+  aiBadge: string;
+  categoryAll: string;
+  deleteConfirm: string;
+  // Sentinel templates resolved client-side.
+  fileTooLargeTemplate: string;
+  tooManyAtOnce: string;
+  uploadUrlFailed: string;
+  r2UploadFailedTemplate: string;
+  registerFailed: string;
+  loadError: string;
+  retry: string;
+  touchupErrCredits: string;
+  touchupErrPlan: string;
+  touchupErrRateLimited: string;
+  // Cap message with a `__CAP__` sentinel replaced client-side with the live
+  // per-member monthly cap from the 402 cap_reached response.
+  touchupErrCap: string;
+  touchupPending: string;
+  touchupGetCredits: string;
+  visibilityError: string;
+  deleteError: string;
+  // Shown when a mutating photo request returns `viewer_read_only` (403): a
+  // read-only team member cannot change org photos.
+  viewerReadOnly: string;
+  teamAccessRevoked: string;
+  teamSubscriptionRequired: string;
+  revertError: string;
+}
+
+export function MediaManager({
+  listingId,
+  labels,
+  initialPhotos,
+  readOnly = false,
+  billingHref,
+  locale,
+  listingHref,
+}: {
+  listingId: string;
+  labels: MediaManagerLabels;
+  initialPhotos?: Photo[];
+  readOnly?: boolean;
+  /** Localized billing path (e.g. `/es-AR/app/billing`) for the out-of-credits link. */
+  billingHref?: string;
+  /** Locale for the shared portal paste control. */
+  locale?: string;
+  /** Listing detail path used as the portal-paste return destination. */
+  listingHref?: string;
+}) {
+  const hasInitialPhotos = initialPhotos !== undefined;
+  const [photos, setPhotos] = useState<Photo[]>(initialPhotos ?? []);
+  const [loading, setLoading] = useState(!hasInitialPhotos);
+  // Distinguish "load failed" from "no photos yet": both leave `photos`
+  // empty, but only one should show the dashed empty state. A failed load
+  // shows a retry affordance instead of a misleading "no photos" message.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [classifying, setClassifying] = useState(false);
+  const [flyerBusy, setFlyerBusy] = useState(false);
+  const [portalPasteOpen, setPortalPasteOpen] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  // When true the error line also links to billing (out of credits / no plan).
+  const [errBilling, setErrBilling] = useState(false);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  const [activeId, setActiveId] = useState<string | null>(
+    initialPhotos?.[0]?.id ?? null,
+  );
+  const [activeCategory, setActiveCategory] = useState("all");
+  const [busyPreset, setBusyPreset] = useState<string | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [, startTransition] = useTransition();
+
+  function showError(text: string, opts?: { billing?: boolean }) {
+    setErr(text);
+    setErrBilling(opts?.billing ?? false);
+  }
+
+  /**
+   * Read the machine error code off a failed photo-mutation response and return
+   * the localized message, mapping the shared `viewer_read_only` (403) to its
+   * dedicated copy. Returns the provided fallback for any other/unknown code so
+   * we never surface a raw English server string.
+   */
+  async function messageForResponse(
+    res: Response,
+    fallback: string,
+  ): Promise<string> {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    if (body.error === "viewer_read_only") return labels.viewerReadOnly;
+    if (body.error === "team_access_revoked") return labels.teamAccessRevoked;
+    if (body.error === "team_subscription_required") {
+      setErrBilling(true);
+      return labels.teamSubscriptionRequired;
+    }
+    return fallback;
+  }
+  function clearError() {
+    setErr(null);
+    setErrBilling(false);
+  }
+
+  const fetchPhotos = useCallback(
+    async (showSkeleton: boolean) => {
+      if (showSkeleton) setLoading(true);
+      try {
+        const res = await fetch(`/api/listings/${listingId}/photos`);
+        if (res.ok) {
+          const data = (await res.json()) as { photos: Photo[] };
+          setPhotos(data.photos);
+          setLoadFailed(false);
+          // Keep an active selection so the hero is never empty when photos exist.
+          setActiveId((cur) =>
+            cur && data.photos.some((photo) => photo.id === cur)
+              ? cur
+              : (data.photos[0]?.id ?? null),
+          );
+        } else if (showSkeleton) {
+          setLoadFailed(true);
+        }
+      } catch {
+        if (showSkeleton) setLoadFailed(true);
+      } finally {
+        if (showSkeleton) setLoading(false);
+      }
+    },
+    [listingId],
+  );
+  useEffect(() => {
+    void fetchPhotos(!hasInitialPhotos);
+  }, [fetchPhotos, hasInitialPhotos]);
+
+  async function handleFiles(files: FileList | null) {
+    if (readOnly) return;
+    if (!files || files.length === 0) return;
+    clearError();
+    if (files.length > MAX_FILES_PER_BATCH) {
+      showError(labels.tooManyAtOnce);
+      return;
+    }
+    const arr = Array.from(files);
+    const oversize = arr.find((f) => f.size > MAX_FILE_MB * 1024 * 1024);
+    if (oversize) {
+      showError(labels.fileTooLargeTemplate.replace("__NAME__", oversize.name));
+      return;
+    }
+    setUploading(true);
+    try {
+      for (const file of arr) {
+        const presign = await fetch("/api/upload-url", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            filename: file.name,
+            contentType: file.type || "image/jpeg",
+            sizeBytes: file.size,
+          }),
+        });
+        if (!presign.ok) {
+          showError(await messageForResponse(presign, labels.uploadUrlFailed));
+          break;
+        }
+        const { key, url, intentToken } = (await presign.json()) as {
+          key: string;
+          url: string;
+          intentToken: string;
+        };
+        const put = await fetch(url, {
+          method: "PUT",
+          headers: { "content-type": file.type || "image/jpeg" },
+          body: file,
+        });
+        if (!put.ok) {
+          showError(
+            labels.r2UploadFailedTemplate.replace(
+              "__STATUS__",
+              String(put.status),
+            ),
+          );
+          break;
+        }
+        const reg = await fetch(`/api/listings/${listingId}/photos`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ r2Key: key, intentToken }),
+        });
+        if (!reg.ok) {
+          showError(await messageForResponse(reg, labels.registerFailed));
+          break;
+        }
+      }
+      await fetchPhotos(false);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function togglePublic(photo: Photo) {
+    if (readOnly) return;
+    clearError();
+    setPhotos((prev) =>
+      prev.map((p) =>
+        p.id === photo.id ? { ...p, isPublic: !p.isPublic } : p,
+      ),
+    );
+    startTransition(async () => {
+      const res = await fetch(`/api/listings/${listingId}/photos/${photo.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ isPublic: !photo.isPublic }),
+      });
+      if (!res.ok) {
+        // Say WHY the optimistic flip is being undone before refetching.
+        showError(await messageForResponse(res, labels.visibilityError));
+        await fetchPhotos(false);
+      }
+    });
+  }
+
+  function removePhoto(photoId: string) {
+    if (readOnly) return;
+    // Re-anchor the active selection BEFORE the optimistic removal so the hero
+    // and editor don't blank out while other photos remain. Prefer the photo
+    // that slides into the deleted slot, then the previous one, then the first.
+    const idx = photos.findIndex((p) => p.id === photoId);
+    const next = photos.filter((p) => p.id !== photoId);
+    setPhotos(next); // optimistic
+    if (activeId === photoId) {
+      setActiveId(next[idx]?.id ?? next[idx - 1]?.id ?? next[0]?.id ?? null);
+    }
+    startTransition(async () => {
+      const res = await fetch(`/api/listings/${listingId}/photos/${photoId}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        showError(await messageForResponse(res, labels.deleteError));
+        await fetchPhotos(false); // restore the optimistically removed photo
+      }
+    });
+  }
+
+  async function revertTouchup(photo: Photo) {
+    if (readOnly) return;
+    clearError();
+    setPhotos((prev) =>
+      prev.map((p) =>
+        p.id === photo.id ? { ...p, touchedUpR2Key: null, touchedUrl: null } : p,
+      ),
+    );
+    const res = await fetch(`/api/listings/${listingId}/photos/${photo.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ touchedUpR2Key: null }),
+    });
+    if (!res.ok) showError(await messageForResponse(res, labels.revertError));
+    await fetchPhotos(false);
+  }
+
+  async function touchup(photo: Photo, preset: string) {
+    if (readOnly) return;
+    clearError();
+    setBusyPreset(preset);
+    try {
+      const res = await fetch(
+        `/api/listings/${listingId}/photos/${photo.id}/touchup`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ preset }),
+        },
+      );
+      if (res.status === 202) {
+        // Concurrent duplicate: the same touch-up is already mid-flight.
+        // 202 is inside res.ok, so without this branch it read as silent
+        // success. Tell the user instead.
+        showError(labels.touchupPending);
+        return;
+      }
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          cap?: number;
+        };
+        // Map machine codes to localized copy (mirrors video-panel.tsx's
+        // handleGenerate mapping); unknown codes fall back to the generic
+        // translated message, never a raw server string.
+        if (body.error === "viewer_read_only") {
+          showError(labels.viewerReadOnly);
+        } else if (body.error === "insufficient_touchup_credits") {
+          showError(labels.touchupErrCredits, { billing: true });
+        } else if (body.error === "cap_reached") {
+          // Manager-set per-member monthly cap. No billing link: topping up the
+          // pool is the manager's job, not this member's.
+          showError(
+            labels.touchupErrCap.replace("__CAP__", String(body.cap ?? "")),
+          );
+        } else if (body.error === "subscription_required") {
+          showError(labels.touchupErrPlan, { billing: true });
+        } else if (body.error === "rate_limited") {
+          showError(labels.touchupErrRateLimited);
+        } else {
+          showError(labels.touchupErr);
+        }
+        return;
+      }
+      await fetchPhotos(false);
+    } finally {
+      setBusyPreset(null);
+    }
+  }
+
+  async function changeRoomTag(photo: Photo, tag: string) {
+    if (readOnly) return;
+    setPhotos((prev) =>
+      prev.map((p) =>
+        p.id === photo.id
+          ? {
+              ...p,
+              roomTag: tag,
+              classificationStatus: "classified",
+              classificationError: null,
+            }
+          : p,
+      ),
+    );
+    const res = await fetch(`/api/listings/${listingId}/photos/${photo.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ roomTag: tag }),
+    });
+    if (!res.ok) showError(await messageForResponse(res, labels.tagError));
+    await fetchPhotos(false);
+  }
+
+  async function downloadFlyer() {
+    if (readOnly) return;
+    setFlyerBusy(true);
+    clearError();
+    try {
+      const res = await fetch(`/api/listings/${listingId}/flyer`, {
+        method: "POST",
+      });
+      if (!res.ok) {
+        showError(labels.downloadFlyerError);
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `flyer-${listingId}.png`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      showError(labels.downloadFlyerError);
+    } finally {
+      setFlyerBusy(false);
+    }
+  }
+
+  async function classifyAll() {
+    if (readOnly) return;
+    setClassifying(true);
+    clearError();
+    try {
+      const res = await fetch(`/api/listings/${listingId}/photos/classify`, {
+        method: "POST",
+      });
+      if (!res.ok) {
+        showError(labels.tagError);
+      } else {
+        const data = (await res.json().catch(() => null)) as {
+          failed?: number;
+          capped?: boolean;
+        } | null;
+        // Partial failure: some photos couldn't be classified (model timeout,
+        // network). Say so — a silent partial run looks like the AI just
+        // ignored half the gallery.
+        if (data?.failed) {
+          showError(
+            labels.classifyPartial.replace("__COUNT__", String(data.failed)),
+          );
+        } else if (data?.capped) {
+          showError(labels.classifyCapReached);
+        }
+      }
+      await fetchPhotos(false);
+    } finally {
+      setClassifying(false);
+    }
+  }
+
+  async function reorder(nextIds: string[], nextPhotos: Photo[]) {
+    if (readOnly) return;
+    let prev: Photo[] = [];
+    setPhotos((current) => {
+      prev = current; // capture the value actually being replaced
+      return nextPhotos;
+    });
+    clearError();
+    const ok = await persistPhotoOrder(listingId, nextIds);
+    if (!ok) {
+      setPhotos(prev); // revert
+      showError(labels.reorderError);
+    }
+  }
+
+  async function handleDragEnd(event: DragEndEvent) {
+    if (readOnly) return;
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const next = applyReorder(photos, String(active.id), String(over.id));
+    await reorder(
+      next.map((p) => p.id),
+      next,
+    );
+  }
+
+  async function setCover(photo: Photo) {
+    if (readOnly) return;
+    if (photos[0]?.id === photo.id) return;
+    const next = applyReorder(photos, photo.id, photos[0]!.id);
+    await reorder(
+      next.map((p) => p.id),
+      next,
+    );
+  }
+
+  function selectCategory(tag: string) {
+    setActiveCategory(tag);
+    const first = filterByCategory(photos, tag)[0];
+    if (first) setActiveId(first.id);
+  }
+
+  const coverId = photos[0]?.id ?? null;
+  const visible = useMemo(
+    () => filterByCategory(photos, activeCategory),
+    [photos, activeCategory],
+  );
+  // The active photo must come from the full list (it may be filtered out of view).
+  const activePhoto = photos.find((p) => p.id === activeId) ?? null;
+
+  function openLightbox() {
+    if (!activePhoto) return;
+    const idx = photos.findIndex((p) => p.id === activePhoto.id);
+    if (idx !== -1) setLightboxIndex(idx);
+  }
+
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className={`${APP_EYEBROW} text-sand-200`}>
+          {labels.title}
+          {photos.length > 0 && (
+            <span className="ml-2 text-neutral-500">{photos.length}</span>
+          )}
+        </h2>
+        <div className="flex items-baseline gap-3">
+          {!readOnly && photos.length > 0 && (
+            <button
+              type="button"
+              disabled={classifying}
+              onClick={() => void classifyAll()}
+              className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-200 transition hover:text-sand-100 disabled:opacity-50"
+            >
+              <span className={classifying ? "animate-pulse" : ""}>
+                {classifying ? labels.classifying : labels.classify}
+              </span>
+            </button>
+          )}
+          {!readOnly && (
+            <button
+              type="button"
+              disabled={flyerBusy}
+              onClick={() => void downloadFlyer()}
+              className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-200 transition hover:text-sand-100 disabled:opacity-50"
+            >
+              <span className={flyerBusy ? "animate-pulse" : ""}>
+                {flyerBusy ? labels.downloadFlyerBusy : labels.downloadFlyer}
+              </span>
+            </button>
+          )}
+          {!readOnly && locale && listingHref && (
+            <button
+              type="button"
+              onClick={() => setPortalPasteOpen((v) => !v)}
+              className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-200 transition hover:text-sand-100"
+            >
+              {labels.importFromUrl}
+            </button>
+          )}
+          {!readOnly && (
+            <label className="cursor-pointer font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-200 transition hover:text-sand-100">
+              {uploading ? labels.uploading : labels.upload}
+              <input
+                ref={uploadInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="sr-only"
+                onChange={(e) => {
+                  void handleFiles(e.target.files);
+                  e.currentTarget.value = "";
+                }}
+                disabled={uploading}
+              />
+            </label>
+          )}
+        </div>
+      </div>
+
+      {portalPasteOpen && !readOnly && locale && listingHref && (
+        <div className="mt-4">
+          <PortalLinkPaste
+            locale={locale}
+            labels={labels.portalPaste}
+            destinationHref={`${listingHref}?photoImportId={id}`}
+          />
+          <p className="mt-2 text-[12px] text-neutral-500">
+            {labels.importFromUrlHint}
+          </p>
+        </div>
+      )}
+
+      {err && (
+        <p className="mt-3 font-mono text-[11px] text-rose-300">
+          {err}
+          {errBilling && billingHref && (
+            <a
+              href={billingHref}
+              className="ml-2 font-medium text-sand-200 underline underline-offset-2 hover:text-sand-100"
+            >
+              {labels.touchupGetCredits}
+            </a>
+          )}
+        </p>
+      )}
+
+      {loading ? (
+        <div className="mt-6 h-72 animate-pulse rounded-[20px] bg-white/[0.025]" />
+      ) : loadFailed && photos.length === 0 ? (
+        <div className="mt-6 rounded-[20px] border border-dashed border-rose-300/20 px-5 py-10 text-center">
+          <p className="font-mono text-[12px] text-rose-300">
+            {labels.loadError}
+          </p>
+          <button
+            type="button"
+            onClick={() => void fetchPhotos(true)}
+            className="mt-3 font-mono text-[10.5px] uppercase tracking-[0.16em] text-sand-200 underline decoration-white/20 underline-offset-4 transition hover:text-sand-100"
+          >
+            {labels.retry}
+          </button>
+        </div>
+      ) : photos.length === 0 ? (
+        readOnly ? (
+          <div className="mt-6 rounded-[20px] border border-dashed border-white/10 px-5 py-10 text-center font-mono text-[12px] text-neutral-400">
+            {labels.empty}
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => uploadInputRef.current?.click()}
+            className="mt-6 block w-full rounded-[20px] border border-dashed border-white/10 px-5 py-10 text-center font-mono text-[12px] text-neutral-400 transition hover:border-sand-300/40 hover:text-sand-200"
+          >
+            {labels.empty}
+          </button>
+        )
+      ) : (
+        <>
+          <div className="mt-5">
+            <MediaCategoryTabs
+              items={photos}
+              active={activeCategory}
+              allLabel={labels.categoryAll}
+              tagLabels={labels.roomTagLabels}
+              onSelect={selectCategory}
+            />
+          </div>
+          <div
+            className={`mt-5 grid grid-cols-1 gap-5 ${readOnly ? "" : "lg:grid-cols-[1.6fr_1fr]"}`}
+          >
+            <MediaHero
+              photo={activePhoto}
+              isCover={!!activePhoto && activePhoto.id === coverId}
+              labels={{
+                cover: labels.cover,
+                enlarge: labels.enlarge,
+                empty: labels.empty,
+              }}
+              onEnlarge={openLightbox}
+            />
+            {!readOnly && (
+              <MediaEditorPanel
+                photo={activePhoto}
+                isCover={!!activePhoto && activePhoto.id === coverId}
+                busyPreset={busyPreset}
+                locale={locale}
+                labels={labels}
+                onRoomTag={changeRoomTag}
+                onTouchup={touchup}
+                onRevertTouchup={revertTouchup}
+                onTogglePublic={togglePublic}
+                onSetCover={setCover}
+                onRemove={removePhoto}
+              />
+            )}
+          </div>
+          <div className="group mt-5">
+            <MediaFilmstrip
+              photos={visible}
+              activeId={activeId}
+              coverId={coverId}
+              labels={{
+                reorderHint: labels.reorderHint,
+                cover: labels.cover,
+                aiBadge: labels.aiBadge,
+              }}
+              onSelect={setActiveId}
+              onDragEnd={(e) => void handleDragEnd(e)}
+              reorderEnabled={!readOnly}
+            />
+          </div>
+        </>
+      )}
+
+      {lightboxIndex !== null && photos[lightboxIndex] && (
+        <MediaLightbox
+          photos={photos}
+          index={lightboxIndex}
+          closeLabel={labels.closeViewer}
+          prevLabel={labels.prevPhoto}
+          nextLabel={labels.nextPhoto}
+          onClose={() => setLightboxIndex(null)}
+          onNavigate={setLightboxIndex}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,204 @@
+'use server';
+
+import { z } from 'zod';
+import { resolveActorOrFail } from '@/lib/action-auth';
+import { assertNotViewer, ViewerReadOnlyError } from '@/lib/org-context';
+import { seedSilent as seedSampleListingSilent } from '@/lib/sample-listing-seeder';
+import { detectSource } from '@/lib/listing-import';
+import {
+  upsertAgentProfile,
+  AgentProfileSlugTakenError,
+  getAgentProfileByUserId,
+} from '@reeltor/listings';
+import { sourceToMarket } from '@reeltor/scrapers';
+import type { AgentFocus } from '@reeltor/db';
+import type { MarketCode } from '@reeltor/listings';
+import { inferMarketFromCityOrLocale } from '@/lib/market-inference';
+import { interviewListingUrlSchema } from './_listing-url';
+import { phonesMatch } from '@/app/[locale]/app/settings/schema';
+import { getPairedWorkPhone } from '@/lib/paired-work-phone';
+import { claimAndEnqueueOnboardingImport } from '@/lib/onboarding-import';
+
+const ALLOWED_LOCALES = new Set(['en', 'es-AR', 'pt-BR']);
+const PHONE_RE = /^\+[1-9][0-9]{6,14}$/;
+
+export interface InterviewInput {
+  displayName: string;
+  focus: AgentFocus;
+  specialty?: string;
+  city: string;
+  languages: string[];
+  personalWhatsappE164?: string;
+  listingUrl?: string;
+  locale: string;
+  /** Optional assistant name collected in the interview; null keeps it unnamed. */
+  aiName?: string;
+}
+
+export type InterviewErrorCode =
+  | 'invalid_display_name'
+  | 'invalid_city'
+  | 'invalid_phone'
+  | 'invalid_listing_url'
+  | 'slug_taken'
+  // Authority failures. `unauthorized` is a stale session whose user row is
+  // gone. Both used to escape this action as a raw throw instead of a typed
+  // result. `viewer_read_only` is no longer RAISED here — the intake is the
+  // actor's own profile, and only the org-scoped sample seed is skipped for a
+  // viewer — but the code and its string stay so a future org-scoped write in
+  // this action has a typed channel instead of falling back to `generic`.
+  | 'unauthorized'
+  | 'viewer_read_only'
+  | 'same_number'
+  | 'generic';
+
+export interface InterviewResult {
+  ok: boolean;
+  errorCode?: InterviewErrorCode;
+}
+
+const schema = z.object({
+  displayName: z.string().trim().min(2, { message: 'invalid_display_name' }).max(120, { message: 'invalid_display_name' }),
+  focus: z.enum(['buyer_side', 'listing_side', 'both']),
+  specialty: z.string().trim().max(120).optional(),
+  city: z.string().trim().min(1, { message: 'invalid_city' }).max(120),
+  languages: z.array(z.string()).default([]),
+  personalWhatsappE164: z.preprocess(
+    (value) => (typeof value === 'string' ? value.trim() : ''),
+    z.string().regex(PHONE_RE, { message: 'invalid_phone' }),
+  ),
+  listingUrl: interviewListingUrlSchema,
+  locale: z.string(),
+  aiName: z
+    .string()
+    .trim()
+    .max(40)
+    .optional()
+    .transform((v) => ((v ?? '').length >= 2 ? v! : null)),
+});
+
+/** Lowercase, hyphenate, satisfy agent_profile_slug_format (3-64 chars, alnum ends). */
+function slugify(name: string): string {
+  let s = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (s.length < 3) s = `${s || 'agent'}-pro`;
+  return s.slice(0, 64).replace(/-+$/g, '');
+}
+
+function localeLanguage(locale: string): string {
+  if (locale.startsWith('es')) return 'es-AR';
+  if (locale.startsWith('pt')) return 'pt-BR';
+  return 'en';
+}
+
+export async function runInterview(input: InterviewInput): Promise<InterviewResult> {
+  const actor = await resolveActorOrFail();
+  if (!actor.ok) return { ok: false, errorCode: actor.error };
+  const user = actor.user;
+  // The profile, the funnel event and the slug are the ACTOR'S OWN rows — a
+  // read-only team member still needs them to exist or decideAppGate traps them
+  // in this interview forever (they inherit access from the org owner but have
+  // no agent_profile, so isProfileComplete never flips). Only the sample listing
+  // is org-scoped (sample-listing-seeder stamps orgId from the workspace scope),
+  // so the viewer denial belongs on that write alone, not on the whole action.
+  let viewer = false;
+  try {
+    await assertNotViewer();
+  } catch (err) {
+    if (err instanceof ViewerReadOnlyError) viewer = true;
+    else throw err;
+  }
+  let parsed: z.infer<typeof schema>;
+  try {
+    parsed = schema.parse(input);
+  } catch (err) {
+    const message = (err as z.ZodError).issues[0]?.message ?? '';
+    const errorCode: InterviewErrorCode =
+      message === 'invalid_display_name' ? 'invalid_display_name'
+      : message === 'invalid_city' ? 'invalid_city'
+      : message === 'invalid_phone' ? 'invalid_phone'
+      : message === 'invalid_listing_url' ? 'invalid_listing_url'
+      : 'generic';
+    return { ok: false, errorCode };
+  }
+
+  const workPhone = await getPairedWorkPhone(user.id);
+  if (phonesMatch(parsed.personalWhatsappE164, workPhone)) {
+    return { ok: false, errorCode: 'same_number' };
+  }
+
+  // Languages: keep only supported codes; default to the market language.
+  const languages = parsed.languages.filter((l) => ALLOWED_LOCALES.has(l));
+  if (languages.length === 0) languages.push(localeLanguage(parsed.locale));
+
+  // Market: prefer the pasted-listing host, else a recognizable city, else the
+  // page locale. This keeps English-language agents in Buenos Aires/Sao Paulo
+  // from being silently grounded as US workspaces.
+  let market: MarketCode = inferMarketFromCityOrLocale(parsed.city, parsed.locale);
+  const url = parsed.listingUrl || undefined;
+  if (url) {
+    const detected = await detectSource(url);
+    if (detected) {
+      const fromSource = sourceToMarket(detected.source, url);
+      if (fromSource) market = fromSource;
+    }
+  }
+
+  // Slug: pinned forever once set. The public /u/<slug> URL is canonical;
+  // previousSlugs redirects only soften a move and must not be relied on.
+  // Only a brand-new profile derives its slug from the display name.
+  const existing = await getAgentProfileByUserId(user.id);
+  const baseSlug = existing?.slug ?? slugify(parsed.displayName);
+  const profileArgs = {
+    displayName: parsed.displayName,
+    languages,
+    personalWhatsappE164: parsed.personalWhatsappE164,
+    city: parsed.city,
+    specialty: parsed.specialty || null,
+    focus: parsed.focus,
+    market,
+    areasServed: [parsed.city],
+    onboardingListingUrl: url ?? null,
+    aiName: parsed.aiName,
+  };
+
+  // upsertAgentProfile carries its own Viewer fence, and it is the same
+  // misplaced guard: agent_profile.user_id IS the actor, so this row is
+  // personal. Opt out of it explicitly here — narrowing assertNotViewer above
+  // without this leaves the write throwing and the Viewer still trapped, only
+  // now with an untyped `generic` instead of the code that named the cause.
+  const selfIntake = { allowViewerSelfIntake: true } as const;
+  try {
+    try {
+      await upsertAgentProfile(user.id, { slug: baseSlug, ...profileArgs }, selfIntake);
+    } catch (err) {
+      // Collision suffix only applies to brand-new profiles: an existing
+      // profile reuses its own slug, which cannot collide with itself.
+      if (!existing && err instanceof AgentProfileSlugTakenError) {
+        const suffixed = `${baseSlug.slice(0, 57)}-${user.id.slice(0, 6)}`;
+        await upsertAgentProfile(user.id, { slug: suffixed, ...profileArgs }, selfIntake);
+      } else {
+        throw err;
+      }
+    }
+  } catch (err) {
+    if (err instanceof AgentProfileSlugTakenError) return { ok: false, errorCode: 'slug_taken' };
+    return { ok: false, errorCode: 'generic' };
+  }
+
+  // Best-effort: never block on these. The sample listing is the one org-scoped
+  // write in this action, so it is the one a viewer must not perform.
+  if (!viewer) await seedSampleListingSilent(user.id, parsed.locale);
+  if (url && !viewer) {
+    try {
+      await claimAndEnqueueOnboardingImport(user.id);
+    } catch (err) {
+      console.error('[interview] onboarding import claim failed', err);
+    }
+  }
+  return { ok: true };
+}
+
+/** Server action invoked from the client component. */
+export async function completeInterview(input: InterviewInput): Promise<InterviewResult> {
+  return runInterview(input);
+}

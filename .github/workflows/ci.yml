@@ -1,0 +1,329 @@
+# Pull-request and main-branch CI gate.
+# Every required check feeds into the single `ci-ok` aggregator job.
+#
+# Hardening rules:
+#   - Every third-party action is pinned to a full commit SHA with a version comment.
+#   - Every checkout sets persist-credentials: false.
+#   - Top-level permissions are strictly contents: read.
+#   - Every job defines timeout-minutes.
+#   - Zero secrets required, so forks run the identical pipeline.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TZ: America/Argentina/Buenos_Aires
+
+jobs:
+  contracts:
+    name: Repository contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Shell scripts pass shellcheck (warning and above)
+        run: |
+          shellcheck -S warning deploy/install.sh deploy/backup/*.sh
+          if [ -x scripts/check-hardcoded-domain.sh ]; then
+            shellcheck -S warning scripts/check-hardcoded-domain.sh
+          fi
+
+      - name: Guard against hardcoded domains and personal leaks
+        env:
+          HEAD_REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          if [ -x scripts/check-hardcoded-domain.sh ]; then
+            if [[ "$HEAD_REF" == release-please--* ]]; then
+              ./scripts/check-hardcoded-domain.sh --release
+            else
+              ./scripts/check-hardcoded-domain.sh
+            fi
+          fi
+
+      - name: Validate Docker Compose manifests
+        run: |
+          docker compose -f deploy/docker-compose.yml --env-file deploy/.env.example config >/dev/null
+          docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.build.yml --env-file deploy/.env.example config >/dev/null
+          docker compose -f docker-compose.yml --env-file .env.example config >/dev/null
+          SERVICE_URL_WEB_3000=https://example.com \
+            SERVICE_PASSWORD_POSTGRES=ci-test-pg \
+            SERVICE_PASSWORD_REDIS=ci-test-redis \
+            SERVICE_PASSWORD_64_AUTH=ci-test-auth-secret-at-least-32-chars \
+            SERVICE_PASSWORD_64_HMAC=ci-test-hmac-secret-at-least-32-chars \
+            docker compose -f deploy/platforms/coolify/docker-compose.yml config >/dev/null
+          APP_URL=https://example.com \
+            POSTGRES_PASSWORD=ci-test-pg \
+            REDIS_PASSWORD=ci-test-redis \
+            AUTH_SECRET=ci-test-auth-secret-at-least-32-chars \
+            docker compose -f deploy/platforms/dokploy/docker-compose.yml config >/dev/null
+
+      - name: Installer dry-run contract
+        run: ./deploy/install.sh --dry-run --domain example.com --admin-email admin@example.com --yes
+
+      - name: Dockerfile policy checks
+        run: |
+          if grep -Eq '^[[:space:]]*ARG[[:space:]]+NEXT_PUBLIC_' apps/web/Dockerfile; then
+            echo "::error::apps/web/Dockerfile must not declare NEXT_PUBLIC_* build ARGs."
+            exit 1
+          fi
+          if grep -Eq 'STRIPE_' apps/web/Dockerfile; then
+            echo "::error::apps/web/Dockerfile must not contain Stripe placeholders."
+            exit 1
+          fi
+          if grep -Eq 'ttf-freefont' apps/worker/Dockerfile; then
+            echo "::error::apps/worker/Dockerfile must not install ttf-freefont (use font-dejavu / font-noto)."
+            exit 1
+          fi
+          # Default worker runner stage must not install chromium (only opt-in runner-chromium).
+          if sed -n '/^FROM .* AS runner$/,/^FROM runner AS runner-chromium$/p' apps/worker/Dockerfile | grep -Eq '\bchromium\b'; then
+            echo "::error::Default runner target in apps/worker/Dockerfile must not install chromium."
+            exit 1
+          fi
+
+  lint-typecheck:
+    name: Lint and typecheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Enable pnpm via Corepack
+        run: corepack enable && corepack prepare pnpm@9.6.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm -r --workspace-concurrency=1 typecheck
+
+  test:
+    name: Unit and integration tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: reeltor
+          POSTGRES_PASSWORD: reeltor
+          POSTGRES_DB: reeltor_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U reeltor"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Enable pnpm via Corepack
+        run: corepack enable && corepack prepare pnpm@9.6.0 --activate
+
+      - name: Install ffmpeg and postgresql-client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg postgresql-client
+          ffmpeg -hide_banner -filters | grep -E '\bxfade\b'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Bootstrap test databases via genesis migration
+        run: |
+          set -euo pipefail
+          PGPASSWORD=reeltor createdb -h localhost -p 5433 -U reeltor reeltor_migrate_it
+          PGPASSWORD=reeltor createdb -h localhost -p 5433 -U reeltor reeltor_worker_test
+          DATABASE_URL=postgres://reeltor:reeltor@localhost:5433/reeltor_test pnpm -F @reeltor/db migrate
+          DATABASE_URL=postgres://reeltor:reeltor@localhost:5433/reeltor_worker_test pnpm -F @reeltor/db migrate
+
+      - name: Run full test suite
+        env:
+          DATABASE_URL: postgres://reeltor:reeltor@localhost:5433/reeltor_test
+          REDIS_URL: redis://localhost:6379
+          MIGRATE_IT_DATABASE_URL: postgres://reeltor:reeltor@localhost:5433/reeltor_migrate_it
+          WORKER_TEST_DATABASE_URL: postgres://reeltor:reeltor@localhost:5433/reeltor_worker_test
+        run: pnpm -r --workspace-concurrency=1 test
+
+  web-build:
+    name: Zero-env web build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Enable pnpm via Corepack
+        run: corepack enable && corepack prepare pnpm@9.6.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web with zero deployment env vars
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          DATABASE_URL=postgres://placeholder:placeholder@localhost:5432/placeholder \
+            pnpm -F web build
+
+  images:
+    name: Image build (${{ matrix.image }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: web
+            file: apps/web/Dockerfile
+            target: runner
+          - image: worker
+            file: apps/worker/Dockerfile
+            target: runner
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          no-cache: true
+          push: false
+
+  licenses:
+    name: Dependency licenses
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Enable pnpm via Corepack
+        run: corepack enable && corepack prepare pnpm@9.6.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run license compliance gate
+        run: bash scripts/licenses/check.sh
+
+  audit:
+    name: Secrets and dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Enable pnpm via Corepack
+        run: corepack enable && corepack prepare pnpm@9.6.0 --activate
+
+      - name: gitleaks (full history)
+        if: ${{ !cancelled() }}
+        run: |
+          docker run --rm -u "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git --config /repo/.github/gitleaks.toml --redact --no-banner --verbose /repo
+
+      - name: pnpm audit (production dependencies)
+        if: ${{ !cancelled() }}
+        run: pnpm audit --prod --audit-level=high
+
+      - name: pnpm audit (all dependencies, advisory)
+        if: ${{ !cancelled() }}
+        run: |
+          if ! pnpm audit --audit-level=high; then
+            echo "::warning::pnpm audit reported high or critical advisories in development dependencies."
+          fi
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs:
+      - contracts
+      - lint-typecheck
+      - test
+      - web-build
+      - images
+      - licenses
+      - audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify every required job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          if jq -e 'to_entries | map(select(.value.result != "success")) | length > 0' <<<"$NEEDS" >/dev/null; then
+            echo "::error::At least one required CI job failed, was cancelled, or was skipped."
+            exit 1
+          fi

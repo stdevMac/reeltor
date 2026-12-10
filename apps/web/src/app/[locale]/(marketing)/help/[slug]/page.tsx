@@ -1,0 +1,136 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import type { Metadata } from 'next';
+import { getTranslations, setRequestLocale } from 'next-intl/server';
+import { MarketingShellNav } from '../../_components/marketing-shell-nav';
+import { MarketingFooter } from '../../_components/marketing-footer';
+import { buildLocaleAlternates } from '@/lib/public-url';
+import { buildPublicOpenGraph } from '@/lib/seo-og';
+import { HELP_SLUGS, getHelpArticle, getHelpArticles, helpHref } from '@/content/help';
+
+export const revalidate = 3600;
+
+export function generateStaticParams(): { slug: string }[] {
+  return HELP_SLUGS.map((slug) => ({ slug }));
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string; slug: string }>;
+}): Promise<Metadata> {
+  const { locale, slug } = await params;
+  setRequestLocale(locale);
+  const article = getHelpArticle(locale, slug);
+  if (!article) return {};
+  const alternates = buildLocaleAlternates(locale, `/help/${article.slug}`);
+  return {
+    title: article.title,
+    description: article.summary,
+    alternates,
+    openGraph: {
+      title: `${article.title} · Realtor`,
+      description: article.summary,
+      url: alternates.canonical,
+      type: 'article',
+      // No `images` here: the sibling opengraph-image.tsx supplies the card,
+      // and an explicit images array would take precedence over it.
+      ...buildPublicOpenGraph(locale),
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: article.title,
+      description: article.summary,
+    },
+  };
+}
+
+export default async function HelpArticlePage({
+  params,
+}: {
+  params: Promise<{ locale: string; slug: string }>;
+}) {
+  const { locale, slug } = await params;
+  setRequestLocale(locale);
+  const article = getHelpArticle(locale, slug);
+  if (!article) notFound();
+  const t = await getTranslations({ locale, namespace: 'help' });
+  const catalog = getHelpArticles(locale);
+
+  return (
+    <main id="main-content" tabIndex={-1} className="relative outline-none">
+      {await MarketingShellNav({ locale })}
+
+      <article className="mx-auto max-w-[760px] px-6 py-24">
+        <Link
+          href={`/${locale}/help`}
+          className="-my-2 inline-flex min-h-9 items-center gap-1.5 text-[12px] font-medium uppercase tracking-[0.1em] text-neutral-400 hover:text-neutral-100"
+        >
+          <span aria-hidden="true">←</span>
+          {t('backToIndex')}
+        </Link>
+        <h1 className="mt-6 font-display text-[34px] font-semibold leading-[1.06] tracking-tighter text-neutral-50">
+          {article.title}
+        </h1>
+        <p className="mt-4 text-[16px] leading-relaxed text-neutral-400">
+          {article.summary}
+        </p>
+
+        {article.sections.map((section) => (
+          <section key={section.heading} className="mt-10">
+            <h2 className="font-display text-[22px] font-semibold tracking-tight text-neutral-100">
+              {section.heading}
+            </h2>
+            <p className="mt-3 text-[15px] leading-relaxed text-neutral-300">
+              {section.body}
+            </p>
+          </section>
+        ))}
+
+        {article.related.length > 0 && (
+          <section className="mt-14 border-t border-white/[0.06] pt-8">
+            <h2 className="text-[12px] font-medium uppercase tracking-[0.1em] text-neutral-400">
+              {t('related')}
+            </h2>
+            <ul className="mt-3 grid gap-1">
+              {article.related.map((related) => (
+                <li key={related}>
+                  <Link
+                    href={helpHref(locale, related)}
+                    className="inline-flex min-h-9 items-center text-[15px] text-sand-100 underline decoration-white/20 underline-offset-[5px] hover:decoration-sand-300/60"
+                  >
+                    {catalog[related].title}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <section className="mt-14 rounded-2xl border border-white/[0.06] bg-white/[0.015] p-6">
+          <h2 className="text-[16px] font-medium text-neutral-100">
+            {t('stillStuckTitle')}
+          </h2>
+          <p className="mt-2 text-[14px] leading-relaxed text-neutral-400">
+            {t('stillStuckBody')}
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
+            <Link
+              href={`/${locale}/help`}
+              className="inline-flex min-h-9 items-center text-[13.5px] font-medium text-sand-200 hover:text-sand-100"
+            >
+              {t('backToIndex')} →
+            </Link>
+            <Link
+              href={`/${locale}/help`}
+              className="inline-flex min-h-9 items-center text-[13.5px] font-medium text-neutral-400 hover:text-neutral-100"
+            >
+              {t('backToIndex')}
+            </Link>
+          </div>
+        </section>
+      </article>
+      {await MarketingFooter({ locale, maxWidthClass: 'max-w-[760px]' })}
+    </main>
+  );
+}

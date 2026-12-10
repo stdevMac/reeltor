@@ -1,0 +1,92 @@
+# Backups & Restore Drills
+
+A self-hosted deployment is only as safe as its **last tested restore**. Realtor
+holds durable state in three places:
+
+1. **PostgreSQL 16** — all listings, leads, conversations, viewings, users, and
+   encrypted `instance_settings`.
+2. **Storage (`/data/storage` or your S3 bucket)** — listing photos, rendered
+   MP4 videos, and marketing posters.
+3. **Secrets (`.env`)** — specifically `AUTH_SECRET` and `APP_ENCRYPTION_KEY`
+   (required to decrypt `instance_settings` rows after a restore!).
+
+Redis holds ephemeral queues, rate-limit counters, and pub/sub messages and does
+not need point-in-time backups.
+
+---
+
+## 1. Automated Local Backups (`--profile backup`)
+
+Enable the bundled backup sidecar (`deploy/backup/backup.sh`):
+
+```sh
+docker compose -f deploy/docker-compose.yml --profile backup up -d
+```
+
+What each backup run produces under `./backups/`:
+
+- Compressed PostgreSQL custom-format dump (`pg_dump -Fc`)
+- Tarball of `/data/storage` (when `STORAGE_DRIVER=local`)
+- `SHA256SUMS` checksum manifest
+- Health status file (`.status`) monitored for backup freshness
+
+Run an on-demand backup anytime:
+
+```sh
+docker compose -f deploy/docker-compose.yml --profile backup run --rm backup once
+```
+
+---
+
+## 2. Off-Site Replication (`--profile backup-offsite`)
+
+Never leave backups solely on the same VPS disk. Create `./rclone/rclone.conf`
+next to `docker-compose.yml` with your destination remote (Backblaze B2,
+Cloudflare R2, Hetzner Storage Box, AWS S3, SFTP, etc.), configure `.env`, and
+enable the `backup-offsite` profile:
+
+```env
+COMPOSE_PROFILES=backup,backup-offsite
+RCLONE_REMOTE=offsite:reeltor-backups
+RCLONE_MODE=copy
+RCLONE_INTERVAL_SECONDS=3600
+```
+
+Then start the off-site replication sidecar:
+
+```sh
+docker compose -f deploy/docker-compose.yml --profile backup-offsite up -d
+```
+
+Also store an encrypted offline copy of `.env` (`AUTH_SECRET`,
+`APP_ENCRYPTION_KEY`, `MARKETING_RETENTION_HMAC_KEY`) in your password manager.
+
+---
+
+## 3. Restore Drill
+
+Test restores on a staging host or local Docker instance before relying on
+backups in production:
+
+```sh
+# 1. Stop web and worker so no writes race with restore
+docker compose -f deploy/docker-compose.yml stop web worker
+
+# 2. Run the restore profile (atomic database swap + storage volume restore).
+#    Pass `latest --yes` or a specific snapshot like `daily/20260101T033000Z --yes`.
+docker compose -f deploy/docker-compose.yml --profile restore run --rm restore \
+  latest --yes
+
+# 3. Restart web and worker and verify readiness
+docker compose -f deploy/docker-compose.yml up -d
+curl -fsS https://your-domain.example/api/ready
+```
+
+After restoring:
+
+1. Sign in as an admin and confirm listings, photos, and videos load (`200` /
+   `206` on `/api/media/*`).
+2. Open **Settings → Integrations & Keys** to confirm encrypted secrets decrypt
+   cleanly (verifies `AUTH_SECRET` / `APP_ENCRYPTION_KEY` matches the backup).
+3. Run `docker compose exec -T worker node_modules/.bin/tsx node_modules/@reeltor/db/src/migrate.ts status`
+   to confirm all migrations are marked `APPLIED`.

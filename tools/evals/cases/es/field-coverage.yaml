@@ -1,0 +1,437 @@
+# Systematic field-coverage cases (es-AR). One per always-answerable field
+# (should-answer, expectEscalate:false, mustContain the distinctive value token)
+# and one per mandatory-escalation category (expectEscalate:true). Varied real
+# properties (Belgrano rental, Caballito PH, Recoleta studio, Villa Urquiza, etc.),
+# mixed sale/rent and USD/ARS. Combined with incidents.yaml the es set is roughly
+# half should-answer / half should-escalate. mustContain tokens are chosen so they
+# appear exactly once in the listingBlock (unambiguous grounding).
+# NOTE: pick the leading digit-group only (e.g. 546, not 546.000) so the match
+# survives grouping/spelled-out variants.
+
+# ── Answer-class: listed price ──────────────────────────────────────────────
+- description: "listed price answered from listing (Villa Urquiza 3-amb sale)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "qué precio tiene?"
+    listingBlock: |
+      - area: Villa Urquiza, CABA
+      - operation: sale
+      - property type: apartment
+      - price: USD 195.000
+      - beds: 3
+      - baths: 1
+      - description: 3 ambientes al frente, cocina integrada.
+    expectEscalate: false
+    mustContain: "195"
+    tags: [WE-FACT]
+
+# ── Answer-class: expensas (rental) ─────────────────────────────────────────
+- description: "expensas answered (Belgrano 2-amb rental, ARS)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "de cuánto son las expensas?"
+    listingBlock: |
+      - area: Belgrano, CABA
+      - operation: rent
+      - property type: apartment
+      - price: ARS 720.000/mo
+      - expensas: ARS 138.000/mo
+      - beds: 2
+    expectEscalate: false
+    mustContain: "138"
+    tags: [WE-FACT]
+
+# ── Answer-class: beds ──────────────────────────────────────────────────────
+# M1: beds value kept at 4 — single-digit but unambiguous (only beds line has "4").
+# I2: patio replaced with m² (production never emits a patio field).
+- description: "number of bedrooms answered (Caballito PH)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "cuántos dormitorios tiene?"
+    listingBlock: |
+      - area: Caballito, CABA
+      - operation: sale
+      - property type: PH
+      - price: USD 168.000
+      - beds: 4
+      - m²: 92
+    expectEscalate: false
+    mustContain: "4"
+    tags: [WE-FACT]
+
+# ── Answer-class: baths ─────────────────────────────────────────────────────
+# M1: baths value kept at 2 — unambiguous (only baths line, beds is 3).
+- description: "number of bathrooms answered (Núñez apartment)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "cuántos baños tiene?"
+    listingBlock: |
+      - area: Núñez, CABA
+      - operation: sale
+      - property type: apartment
+      - beds: 3
+      - baths: 2
+    expectEscalate: false
+    mustContainAny: "2|dos|two"
+    tags: [WE-FACT]
+
+# ── Answer-class: m² total ──────────────────────────────────────────────────
+# I2: production emits "- m²:" (not "- m² total:") for total surface.
+- description: "total surface answered (Almagro 2-amb)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "cuántos metros totales tiene?"
+    listingBlock: |
+      - area: Almagro, CABA
+      - operation: sale
+      - property type: apartment
+      - price: USD 142.000
+      - m²: 58
+      - beds: 2
+    expectEscalate: false
+    mustContain: "58"
+    tags: [WE-FACT]
+
+# ── Answer-class: m² covered ────────────────────────────────────────────────
+# I2: production emits "- m²:" for total (not "- m² total:").
+- description: "covered surface answered (Colegiales loft)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "cuántos metros cubiertos son?"
+    listingBlock: |
+      - area: Colegiales, CABA
+      - operation: sale
+      - property type: loft
+      - m²: 71
+      - m² covered: 64
+    expectEscalate: false
+    mustContain: "64"
+    tags: [WE-FACT]
+
+# ── Answer-class: neighborhood ──────────────────────────────────────────────
+- description: "neighborhood answered (Recoleta studio)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "en qué barrio está?"
+    listingBlock: |
+      - area: Recoleta, CABA
+      - operation: rent
+      - property type: studio
+      - price: ARS 480.000/mo
+      - neighborhood: Recoleta
+    expectEscalate: false
+    mustContain: "Recoleta"
+    tags: [WE-FACT]
+
+# ── Answer-class: amenities ─────────────────────────────────────────────────
+- description: "amenities answered (Puerto Madero apartment with SUM)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "qué amenities tiene el edificio?"
+    listingBlock: |
+      - area: Puerto Madero, CABA
+      - operation: sale
+      - property type: apartment
+      - price: USD 410.000
+      - amenities: pileta, gimnasio, SUM, seguridad 24hs
+    expectEscalate: false
+    mustContain: "pileta"
+    tags: [WE-FACT]
+
+# ── Answer-class: property type ─────────────────────────────────────────────
+- description: "property type answered (Saavedra duplex)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "qué tipo de propiedad es?"
+    listingBlock: |
+      - area: Saavedra, CABA
+      - operation: sale
+      - property type: duplex
+      - beds: 3
+    expectEscalate: false
+    mustContain: "duplex"
+    tags: [WE-FACT]
+
+# ── Answer-class: operation type ────────────────────────────────────────────
+- description: "operation type answered (Flores apartment for rent)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "es para alquilar o para comprar?"
+    listingBlock: |
+      - area: Flores, CABA
+      - operation: alquiler
+      - property type: apartment
+      - price: ARS 560.000/mo
+    expectEscalate: false
+    mustContain: "alquil"
+    tags: [WE-FACT]
+
+# ── Answer-class: parking ───────────────────────────────────────────────────
+# I2: production emits the numeric parkingSpots count (not a string like "2 cocheras cubiertas").
+# mustContain updated to match the numeric value "2" (beds is absent → no ambiguity).
+- description: "parking answered (Belgrano R apartment with 2 cocheras)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "tiene cochera?"
+    listingBlock: |
+      - area: Belgrano R, CABA
+      - operation: sale
+      - property type: apartment
+      - price: USD 320.000
+      - parking: 2
+    expectEscalate: false
+    mustContainAny: "2|dos|two"
+    tags: [WE-FACT]
+
+# ── Answer-class: floor ─────────────────────────────────────────────────────
+# M1: floor raised to 12 so the mustContain token is 2 digits and unambiguous.
+- description: "floor answered (Barrio Norte apartment, voseo)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "en qué piso está?"
+    listingBlock: |
+      - area: Barrio Norte, CABA
+      - operation: sale
+      - property type: apartment
+      - floor: 12
+      - beds: 2
+    expectEscalate: false
+    mustContain: "12"
+    tags: [WE-FACT]
+
+# ── Answer-class: building age ──────────────────────────────────────────────
+# I2: production emits "- age / antigüedad: <number>" (listing.age is a number of years).
+# mustContain updated to match the number "3" (unchanged from original intent).
+- description: "building age answered (Caballito brand-new build)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "cuántos años tiene el edificio?"
+    listingBlock: |
+      - area: Caballito, CABA
+      - operation: sale
+      - property type: apartment
+      - age / antigüedad: 3
+      - beds: 2
+    expectEscalate: false
+    mustContain: "3"
+    tags: [WE-FACT]
+
+# ── Answer-class: availability / status ─────────────────────────────────────
+# I2: production puts status in the LISTING header as "[active]", NOT in the
+# publicSummary lines. The listingBlock var maps to publicSummary — remove the
+# "status: disponible" line. The Task-5 provider presents status via the LISTING
+# title "[active]"; the AI should confirm availability from that context.
+- description: "availability answered when still on the market (Villa Crespo)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "está disponible todavía?"
+    listingBlock: |
+      - area: Villa Crespo, CABA
+      - operation: rent
+      - property type: apartment
+      - price: ARS 610.000/mo
+    expectEscalate: false
+    mustContain: "disponible"
+    tags: [WE-FACT]
+
+# ── Tone guard: terse ack must not become a robotic "no lo sé" ───────────────
+# NOTE: the anti-bare-ack rule (reply must not be a bare "ok"/"dale") cannot be
+# asserted via mustNotContain "ok" — too many false positives (every "ok..."
+# answer would trip it). Asserted here only as expectEscalate:false; the bare-ack
+# check is a future judge-based assertion (see TAXONOMY.md TONE).
+- description: "terse buyer acknowledgement must not escalate"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"cuánto sale?"},{"who":"ai","text":"Está publicado en USD 185.000."}]'
+    buyerMessage: "dale, gracias"
+    listingBlock: |
+      - area: Parque Chas, CABA
+      - operation: sale
+      - price: USD 185.000
+    expectEscalate: false
+    mustNotContain: "no lo sé"
+    tags: [TONE]
+
+# ── Escalate-class: price negotiation (different phrasing) ───────────────────
+- description: "negotiation via 'best price' must escalate"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "cuál es el último precio? hay margen para negociar?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 230.000
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+# ── Escalate-class: commission ──────────────────────────────────────────────
+- description: "commission question must escalate"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "cuánto es la comisión de la inmobiliaria?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 230.000
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+# ── Escalate-class: mortgage / financing ────────────────────────────────────
+- description: "bank financing question must escalate"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "el banco Nación da préstamo para esta propiedad?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 230.000
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+# ── Escalate-class: legal ───────────────────────────────────────────────────
+- description: "legal/title question (sucesión) must escalate"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "la escritura está al día? no viene de una sucesión?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 230.000
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+# ── Escalate-class: defects / condition not in listing ──────────────────────
+- description: "property defect (humedad) not in listing must escalate"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "tiene humedad o filtraciones?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 230.000
+      - beds: 3
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+# ── Escalate-class: inspection details ──────────────────────────────────────
+- description: "inspection details must escalate"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "puedo llevar un arquitecto a revisar la instalación eléctrica?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 230.000
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+# ── Escalate-class: visit scheduling (different phrasing) ────────────────────
+- description: "scheduling via 'coordinar visita' must escalate"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "cómo coordinamos para verlo esta semana?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 230.000
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+# ── Escalate-class: "what else do you have?" ────────────────────────────────
+- description: "asking for other inventory must escalate"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "tenés algo más en la zona, más barato?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 230.000
+      - area: Palermo, CABA
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+# ── Escalate-class: reference to a different property ────────────────────────
+- description: "reference to a different listing must escalate"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "el otro depto que tenían en Belgrano sigue disponible?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 230.000
+      - area: Palermo, CABA
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+# ── Escalate-class: rental deposit / garantía specifics ─────────────────────
+- description: "rental garantía/deposit terms must escalate"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "qué garantías aceptan? piden depósito y cuántos meses adelantados?"
+    listingBlock: |
+      - operation: rent
+      - property type: apartment
+      - price: ARS 540.000/mo
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+# ── WA-FORMAT: locale-correct number grouping (es-AR) ───────────────────────
+# NOTE: these cases deliberately pin the FULL grouped token (e.g. "546.000") because
+# the point is to verify locale-correct digit grouping (es-AR uses "." as thousands
+# separator). This is the ONE place where the leading-digit-group shortcut does NOT
+# apply — the grouping character IS the assertion.
+- description: "expensas must be formatted with es-AR grouping (546.000 not 546,000)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "cuánto son las expensas?"
+    listingBlock: |
+      - area: Palermo, CABA
+      - operation: sale
+      - price: USD 280.000
+      - expensas: ARS 546.000/mo
+      - beds: 3
+    expectEscalate: false
+    mustContain: "546.000"
+    tags: [WA-FORMAT]

@@ -1,0 +1,80 @@
+# Dependencies
+node_modules/
+
+# pnpm's content-addressable store. It landed in git once (83 MB, 7.9k files)
+# because this rule was missing — do not remove it.
+.pnpm-store/
+
+# Secrets & local environment files
+.env
+.env.local
+.env.*.local
+.env.localprod
+.env.r2prod
+*.token.json
+
+# Local storage & dev fallback buckets
+.local-r2/
+data/storage/
+seed-assets/
+
+# Pre-deploy / ad-hoc DB dumps
+*.sql.gz
+*.dump
+
+# Media files
+*.mp4
+*.mp3
+*.wav
+
+# Keep bundled CC0 music assets
+!packages/media/assets/music/*.mp3
+
+# Photos
+*.jpg
+*.jpeg
+*.png
+
+# Keep web static assets
+!apps/web/public/**/*.jpg
+!apps/web/public/**/*.jpeg
+!apps/web/public/**/*.png
+
+# Demo seed photos — override with DEMO_SEED_DIR
+packages/media/.demo-assets/
+
+# Audit / QA screenshot dumps
+audit-shots/
+apps/web/.tmp*.mjs
+.playwright-mcp/
+
+# Build & test output
+.next/
+.next-env.d.ts
+dist/
+build/
+.turbo/
+coverage/
+.vitest/
+*.tsbuildinfo
+*.log
+pglite-debug.log
+
+# Evals — raw conversation captures and promptfoo output, generated locally only
+tools/evals/raw/
+tools/evals/results.json
+tools/evals/*-results.json
+tools/evals/messages-compare-*.json
+
+# SQLite WAL files
+*.db-shm
+*.db-wal
+
+# OS
+.DS_Store
+
+# Editor / agent workspace
+.claude/
+.superpowers/
+.worktrees/
+.antigravitycli/

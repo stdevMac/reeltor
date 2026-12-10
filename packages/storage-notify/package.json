@@ -1,0 +1,44 @@
+{
+  "name": "@reeltor/storage-notify",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./r2": "./src/r2.ts",
+    "./storage": "./src/storage.ts",
+    "./email": "./src/email.ts",
+    "./notify": "./src/notify.ts",
+    "./email-shell": "./src/email-shell.ts",
+    "./email-unsubscribe": "./src/email-unsubscribe.ts",
+    "./download-image": "./src/download-image.ts",
+    "./sanitize-video-error": "./src/sanitize-video-error.ts",
+    "./retry": "./src/retry.ts",
+    "./types": "./src/types.ts",
+    "./env": "./src/env.ts",
+    "./describe-inbound-media": "./src/describe-inbound-media.ts",
+    "./listing-from-image": "./src/listing-from-image.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "echo 'source-mode workspace; no build'"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.700.0",
+    "@aws-sdk/s3-request-presigner": "^3.700.0",
+    "@smithy/node-http-handler": "^4.7.2",
+    "nodemailer": "^6.9.16",
+    "resend": "^4.0.1",
+    "undici": "^6.27.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "@types/nodemailer": "^6.4.17",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.5"
+  }
+}

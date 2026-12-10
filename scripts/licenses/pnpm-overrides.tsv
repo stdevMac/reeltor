@@ -1,0 +1,21 @@
+# Production pnpm licence overrides, read by pnpm-licenses.mjs.
+# TAB-separated columns:
+#   kind      `license` (fills in a licence absent from installed package.json)
+#             or `allow` (accepts a licence classed as "review" for matching packages)
+#   package   package name; `*` matches any run of characters
+#   license   SPDX expression. For `allow` it must equal the declared expression
+#             exactly so an upstream licence change re-triggers review.
+#   reason    why the row exists
+#
+# An `allow` row can never accept a forbidden licence (GPL, AGPL, SSPL, BUSL,
+# CC *-NC / *-ND, Commons-Clause, UNLICENSED).
+allow	satori	MPL-2.0	File-level reciprocal licence; used unmodified to render video overlays and social marketing posters. Source pointer in NOTICE.
+allow	@img/sharp-libvips-*	LGPL-3.0-or-later	Unmodified libvips shared libraries loaded dynamically by sharp (Apache-2.0) as LGPL-3.0 permits; attribution and source pointer in NOTICE.
+allow	@img/sharp-win32-*	Apache-2.0 AND LGPL-3.0-or-later	Unmodified libvips bundled as DLLs for Windows; attribution and source pointer in NOTICE.
+allow	@img/sharp-wasm32	Apache-2.0 AND LGPL-3.0-or-later AND MIT	Unmodified libvips compiled to WebAssembly; fallback when no native build exists.
+allow	caniuse-lite	CC-BY-4.0	Browser-support data read by browserslist at build time; CC-BY-4.0 attribution to Alexis Deveria in NOTICE.
+allow	@sentry/cli*	FSL-1.1-MIT	Optional build-time source-map upload CLI pulled in by @sentry/nextjs; not imported at runtime. Converts to MIT after two years.
+allow	sentry	FSL-1.1-Apache-2.0	Optional build-time source-map upload CLI pulled in by @sentry/nextjs; not imported at runtime. Converts to Apache-2.0 after two years.
+allow	lightningcss*	MPL-2.0	CSS transformer used unmodified at build time; MPL-2.0 file-level scope.
+allow	@parcel/watcher*	MIT	Optional filesystem watcher.
+allow	geist	SIL OPEN FONT LICENSE	Geist typeface (SIL OFL 1.1) bundled as UI font by Next.js frontend.

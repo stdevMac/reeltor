@@ -1,0 +1,193 @@
+# Render Blueprint for Realtor — 1-click deploy with ZERO external accounts.
+#
+# Topology:
+#   - reeltor-db      Managed PostgreSQL 16 (private network only)
+#   - reeltor-redis   Managed Render Key Value (Redis-compatible, private)
+#   - reeltor-minio   Private S3-compatible MinIO service with persistent disk
+#                     (web proxies uploads & media over Render's private network
+#                     via S3_PROXY_UPLOADS=true — no public MinIO domain or CORS!)
+#   - reeltor-web     Public Next.js 15 web service (runs DB migrations in preDeployCommand)
+#   - reeltor-worker  Background worker (FFmpeg Ken-Burns/AI video, scrapers, cron, messaging)
+#
+# After deploying, open https://<your-service>.onrender.com/setup to create
+# your admin account and configure optional AI, Email, Telegram, or WhatsApp keys.
+
+databases:
+  - name: reeltor-db
+    databaseName: reeltor
+    user: reeltor
+    plan: basic-256mb
+    postgresMajorVersion: "16"
+    ipAllowList: []
+
+services:
+  - type: keyvalue
+    name: reeltor-redis
+    plan: starter
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+
+  - type: pserv
+    name: reeltor-minio
+    runtime: image
+    image:
+      url: docker.io/minio/minio:RELEASE.2025-02-28T09-55-16Z
+    plan: starter
+    numInstances: 1
+    dockerCommand: sh -c 'mkdir -p /data/reeltor && exec minio server /data --address :9000 --console-address :9001'
+    disk:
+      name: reeltor-minio-data
+      mountPath: /data
+      sizeGB: 10
+    envVars:
+      - key: MINIO_ROOT_USER
+        value: reeltor-app
+      - key: MINIO_ROOT_PASSWORD
+        generateValue: true
+      - key: MINIO_BROWSER
+        value: "off"
+
+  - type: web
+    name: reeltor-web
+    runtime: image
+    image:
+      # x-release-please-start-version
+      url: ghcr.io/stdevmac/reeltor-web:1.0.0
+      # x-release-please-end
+    plan: starter
+    numInstances: 1
+    healthCheckPath: /api/health
+    preDeployCommand: node --experimental-strip-types /app/db/src/migrate.ts up
+    dockerCommand: sh -c 'export S3_ENDPOINT="http://$MINIO_HOSTPORT" AUTH_URL="${AUTH_URL:-$APP_URL}" PUBLIC_URL="${PUBLIC_URL:-$APP_URL}" && exec node apps/web/server.js'
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: HOSTNAME
+        value: "0.0.0.0"
+      - key: AUTH_TRUST_HOST
+        value: "true"
+      # Set to https://<your-render-service>.onrender.com or your custom domain.
+      - key: APP_URL
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: reeltor-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: reeltor-redis
+          property: connectionString
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: MARKETING_RETENTION_HMAC_KEY
+        generateValue: true
+      - key: REGISTRATION_MODE
+        value: invite
+      - key: STORAGE_DRIVER
+        value: s3
+      - key: S3_BUCKET
+        value: reeltor
+      - key: S3_REGION
+        value: us-east-1
+      - key: S3_FORCE_PATH_STYLE
+        value: "true"
+      - key: S3_PROXY_UPLOADS
+        value: "true"
+      - key: MINIO_HOSTPORT
+        fromService:
+          type: pserv
+          name: reeltor-minio
+          property: hostport
+      - key: S3_ACCESS_KEY_ID
+        fromService:
+          type: pserv
+          name: reeltor-minio
+          envVarKey: MINIO_ROOT_USER
+      - key: S3_SECRET_ACCESS_KEY
+        fromService:
+          type: pserv
+          name: reeltor-minio
+          envVarKey: MINIO_ROOT_PASSWORD
+      - key: EMAIL_PROVIDER
+        value: log
+      - key: CAPTCHA_PROVIDER
+        value: none
+      - key: VIDEO_ENGINE
+        value: slideshow
+      - key: TTS_PROVIDER
+        value: none
+      - key: WA_TRANSPORT
+        value: disabled
+
+  - type: worker
+    name: reeltor-worker
+    runtime: image
+    image:
+      # x-release-please-start-version
+      url: ghcr.io/stdevmac/reeltor-worker:1.0.0
+      # x-release-please-end
+    plan: starter
+    numInstances: 1
+    dockerCommand: sh -c 'export S3_ENDPOINT="http://$MINIO_HOSTPORT" && exec node_modules/.bin/tsx src/index.ts'
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_URL
+        fromService:
+          type: web
+          name: reeltor-web
+          envVarKey: APP_URL
+      - key: DATABASE_URL
+        fromDatabase:
+          name: reeltor-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: reeltor-redis
+          property: connectionString
+      - key: AUTH_SECRET
+        fromService:
+          type: web
+          name: reeltor-web
+          envVarKey: AUTH_SECRET
+      - key: STORAGE_DRIVER
+        value: s3
+      - key: S3_BUCKET
+        value: reeltor
+      - key: S3_REGION
+        value: us-east-1
+      - key: S3_FORCE_PATH_STYLE
+        value: "true"
+      - key: S3_PROXY_UPLOADS
+        value: "true"
+      - key: MINIO_HOSTPORT
+        fromService:
+          type: pserv
+          name: reeltor-minio
+          property: hostport
+      - key: S3_ACCESS_KEY_ID
+        fromService:
+          type: pserv
+          name: reeltor-minio
+          envVarKey: MINIO_ROOT_USER
+      - key: S3_SECRET_ACCESS_KEY
+        fromService:
+          type: pserv
+          name: reeltor-minio
+          envVarKey: MINIO_ROOT_PASSWORD
+      - key: WORKER_CONCURRENCY
+        value: "1"
+      - key: MEDIA_CONCURRENCY
+        value: "1"
+      - key: VIDEO_ENGINE
+        value: slideshow
+      - key: TTS_PROVIDER
+        value: none
+      - key: WA_TRANSPORT
+        value: disabled
+      - key: RETENTION_DRY_RUN
+        value: "false"

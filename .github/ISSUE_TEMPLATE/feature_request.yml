@@ -1,0 +1,35 @@
+name: Feature request
+description: Propose a concrete, scoped improvement for Realtor.
+title: "feat: "
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Realtor is designed to be **100% self-hostable with zero required third-party accounts**
+        and **$0.00 default cost** for every core workflow. Integrations that rely on paid external
+        services should always be optional and degrade cleanly when unset.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or user need
+      description: What workflow is missing or painful today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the desired UX, configuration, or API behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds or simpler designs you evaluated.
+    validations:
+      required: false

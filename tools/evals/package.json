@@ -1,0 +1,33 @@
+{
+  "name": "@reeltor/evals",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "eval": "promptfoo eval -c promptfooconfig.yaml --output results.json",
+    "eval:messages:compare": "promptfoo eval -c promptfoo-messages-compare.yaml --output messages-compare-results.json",
+    "eval:messages:compare:live": "tsx src/run-message-model-comparison.ts",
+    "eval:messages:compare:report": "tsx src/report.ts messages-compare-results.json messages-compare-baseline.json",
+    "eval:gate": "tsx src/build-gate-cases.ts gate-cases.yaml && promptfoo eval -c promptfoo-gate.yaml --output gate-results.json",
+    "eval:gate:report": "tsx src/report.ts gate-results.json baseline.json",
+    "eval:assistant": "promptfoo eval -c promptfoo-assistant.yaml --output assistant-results.json",
+    "eval:assistant:live": "tsx src/run-assistant-eval.ts",
+    "eval:assistant:offline": "vitest run tests/assistant-offline-eval.test.ts tests/assistant-provider.test.ts",
+    "eval:marketing": "promptfoo eval -c promptfoo-marketing.yaml --output marketing-results.json",
+    "eval:report": "tsx src/report.ts results.json"
+  },
+  "dependencies": {
+    "@reeltor/agent": "workspace:*",
+    "@reeltor/conversation": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^22.9.0",
+    "js-yaml": "^4.1.0",
+    "promptfoo": "0.119.14",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.5"
+  }
+}

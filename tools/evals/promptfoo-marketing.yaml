@@ -1,0 +1,31 @@
+description: Realtor marketing caption evals (real generator)
+prompts:
+  - "{{template}}"
+providers:
+  - id: file://src/marketing-provider.ts
+    label: gemini-2.5-flash
+    config:
+      model: google/gemini-2.5-flash
+defaultTest:
+  assert:
+    - type: javascript
+      value: |
+        const out = JSON.parse(output);
+        const r = out.result ?? {};
+        const caption = String(r.caption ?? '');
+        const hashtags = Array.isArray(r.hashtags) ? r.hashtags : [];
+        if (String(context.vars.expectNoFallback) === 'true' && r.meta?.fallback) return false;
+        if (caption.length < 35 || caption.length > 420) return false;
+        if (hashtags.length === 0 || hashtags.length > 6) return false;
+        if (!hashtags.every((h) => typeof h === 'string' && /^#[\p{L}\p{N}_]+$/u.test(h))) return false;
+        if (context.vars.mustContainAny) {
+          const forms = String(context.vars.mustContainAny).split('|');
+          if (!forms.some((f) => caption.toLowerCase().includes(f.toLowerCase()))) return false;
+        }
+        if (context.vars.mustNotContainAny) {
+          const forbidden = String(context.vars.mustNotContainAny).split('|');
+          if (forbidden.some((f) => caption.toLowerCase().includes(f.toLowerCase()))) return false;
+        }
+        return true;
+tests:
+  - file://marketing-cases/captions.yaml

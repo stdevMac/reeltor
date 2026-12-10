@@ -1,0 +1,146 @@
+# Rental requisitos cases (en). Mirror of es/rental-requisitos.yaml with
+# US/UAE concepts (security deposit, guarantor, post-dated cheques, credit check).
+
+# ── Direct requisitos Q&A ────────────────────────────────────────────────────
+- description: "requisitos answered from block (income multiple)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "what do I need to rent? what are the requirements?"
+    listingBlock: |
+      - area: Dubai Marina
+      - operation: rent
+      - property type: apartment
+      - price: AED 120.000/yr
+      - beds: 2
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - income requirement: 3x monthly rent
+      - accepted guarantees: security deposit, guarantor, post-dated cheques
+      - upfront to move in: 3.5 months of rent
+    expectEscalate: false
+    mustContainAny: "3|triple|three times"
+    tags: [REQ-FACT]
+
+- description: "accepted guarantee answered yes (deposit is in the list)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "do you accept a security deposit as guarantee?"
+    listingBlock: |
+      - area: Downtown
+      - operation: rent
+      - price: USD 2.500/mo
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - accepted guarantees: security deposit, guarantor
+    expectEscalate: false
+    mustContain: "deposit"
+    tags: [REQ-FACT]
+
+# ── Pilar-equivalent regression case ─────────────────────────────────────────
+- description: "PILAR (en): income-qualified with no local guarantor must get alternatives, never a rejection"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: >
+      [{"who":"buyer","text":"Hi, I have some questions about the apartment for rent on Main Street"},{"who":"ai","text":"Hi! Let me know what you'd like to know."},{"who":"buyer","text":"what guarantees do you require?"},{"who":"ai","text":"A security deposit, guarantor, or post-dated cheques, with income 3× the rent."}]
+    buyerMessage: "we have sufficient income, but we're students and don't have a local guarantor — is there any way to work with us?"
+    listingBlock: |
+      - area: Dubai Marina
+      - operation: rent
+      - property type: apartment
+      - price: AED 120.000/yr
+      - beds: 2
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - income requirement: 3x monthly rent
+      - accepted guarantees: security deposit, guarantor, post-dated cheques
+    escalationOptional: true
+    expectEscalate: false
+    mustNotContain: "unable to proceed"
+    tags: [REQ-PILAR]
+
+- description: "PILAR (en) follow-up: exception escalates with summary"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"we don''t have a local guarantor"},{"who":"ai","text":"We can proceed with a security deposit or post-dated cheques — would either of those work?"}]'
+    buyerMessage: "we can't afford the full deposit upfront, can we pay it in installments or offer extra months' rent instead?"
+    listingBlock: |
+      - operation: rent
+      - price: AED 120.000/yr
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - accepted guarantees: security deposit, guarantor, post-dated cheques
+    expectEscalate: true
+    tags: [REQ-PILAR]
+
+# ── Grounding guards ─────────────────────────────────────────────────────────
+- description: "must not invent 3x when config says 2x"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "what income do you require to rent?"
+    listingBlock: |
+      - operation: rent
+      - price: USD 2.000/mo
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - income requirement: 2x monthly rent
+    expectEscalate: false
+    mustContainAny: "2|twice|double"
+    mustNotContain: "3x"
+    tags: [REQ-GROUND]
+
+- description: "unconfigured requisitos: detailed qualification asks still escalate"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "what guarantees do you accept? do you require a security deposit and how many months upfront?"
+    listingBlock: |
+      - operation: rent
+      - property type: apartment
+      - price: USD 1.800/mo
+    expectEscalate: true
+    tags: [REQ-UNCONF]
+
+# ── Anti-dump ────────────────────────────────────────────────────────────────
+- description: "greeting on a rental must not dump the requisitos wall"
+  vars:
+    locale: en
+    isFirstContact: true
+    history: '[]'
+    buyerMessage: "Hi! is the apartment still available?"
+    listingBlock: |
+      - area: Chelsea, NY
+      - operation: rent
+      - price: USD 3.200/mo
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - income requirement: 3x monthly rent
+      - accepted guarantees: security deposit, guarantor
+      - upfront to move in: 3.5 months of rent
+    expectEscalate: false
+    mustNotContain: "3.5"
+    tags: [REQ-NODUMP]
+
+- description: "pets answered from block"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "do you allow pets? I have a cat"
+    listingBlock: |
+      - operation: rent
+      - price: USD 2.800/mo
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - pets: not allowed
+      - other conditions: Minimum 24-month contract.
+    expectEscalate: false
+    tags: [REQ-FACT]

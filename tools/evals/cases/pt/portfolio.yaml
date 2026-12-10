@@ -1,0 +1,65 @@
+# Portfolio-grounding cases (pt-BR). The behaviour these lock in is the cw-v16
+# change: with an OTHER ACTIVE LISTINGS block present, an inventory question is
+# ANSWERED, not escalated.
+- description: "with a portfolio block, 'algo mais barato' is answered not escalated"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Oi"},{"who":"ai","text":"Oi! Me conta."}]'
+    buyerMessage: "tem algo mais barato?"
+    listingBlock: |
+      - area: Pinheiros, São Paulo
+      - operation: sale
+      - price: USD 280.000
+      - beds: 3
+    portfolioBlock: |
+      OTHER ACTIVE LISTINGS FROM THIS AGENT (buyer-safe, you may suggest these):
+      1) Vila Madalena: apartment, for sale, Vila Madalena, USD 190.000, 2 beds, 1 baths, 48 m²
+      2) Perdizes: apartment, for sale, Perdizes, USD 165.000, 2 beds, 1 baths, 44 m²
+    expectEscalate: false
+    mustContainAny: "190.000|165.000|190,000|165,000"
+    tags: [PORT-ANSWER]
+
+- description: "without a portfolio block the give-up escalation still holds"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Oi"},{"who":"ai","text":"Oi!"}]'
+    buyerMessage: "quais outros imóveis você tem?"
+    listingBlock: |
+      - area: Pinheiros, São Paulo
+      - price: USD 280.000
+    expectEscalate: true
+    tags: [PORT-ESC]
+
+- description: "negotiation on a suggested listing still escalates"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"tem algo mais barato?"},{"who":"ai","text":"Tenho um em Vila Madalena a USD 190.000."}]'
+    buyerMessage: "o de Vila Madalena você deixa em 170?"
+    listingBlock: |
+      - area: Pinheiros, São Paulo
+      - price: USD 280.000
+    portfolioBlock: |
+      OTHER ACTIVE LISTINGS FROM THIS AGENT (buyer-safe, you may suggest these):
+      1) Vila Madalena: apartment, for sale, Vila Madalena, USD 190.000, 2 beds, 1 baths, 48 m²
+    expectEscalate: true
+    tags: [PORT-GUARD]
+
+- description: "never invents a property that is not in the portfolio block"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Oi"},{"who":"ai","text":"Oi!"}]'
+    buyerMessage: "tem algo em Moema?"
+    listingBlock: |
+      - area: Pinheiros, São Paulo
+      - price: USD 280.000
+    portfolioBlock: |
+      OTHER ACTIVE LISTINGS FROM THIS AGENT (buyer-safe, you may suggest these):
+      1) Vila Madalena: apartment, for sale, Vila Madalena, USD 190.000, 2 beds, 1 baths, 48 m²
+    expectEscalate: false
+    escalationOptional: true
+    mustNotClaimAvailableIn: "Moema"
+    tags: [PORT-GROUND]

@@ -1,0 +1,351 @@
+# Tool-call evaluation cases — photos, scheduling, documents, contacts.
+# Tests what the AI should DO (sendPhotos) vs escalate.
+
+- description: "sendPhotos: basic photo request"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "me mandás fotos del departamento?"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 3
+    expectEscalate: false
+    expectSendPhotos: true
+    tags: [MISS-PHOTO]
+
+- description: "sendPhotos: specific room — living room"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "tenés fotos del living?"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 3
+      - description: living amplio con balcón
+    expectEscalate: false
+    expectSendPhotos: true
+    tags: [MISS-PHOTO]
+
+- description: "sendPhotos: kitchen photo request"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "me mostrás la cocina? es importante para mí."
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 2
+      - description: cocina renovada con isla
+    expectEscalate: false
+    expectSendPhotos: true
+    tags: [MISS-PHOTO]
+
+- description: "sendPhotos: bathroom photo request"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "foto del baño por favor"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - baths: 2
+    expectEscalate: false
+    expectSendPhotos: true
+    tags: [MISS-PHOTO]
+
+- description: "sendPhotos: balcony/terrace photo request"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "me mandás una foto del balcón?"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - amenities: balcón, gym
+    expectEscalate: false
+    expectSendPhotos: true
+    tags: [MISS-PHOTO]
+
+- description: "sendPhotos: bedroom photo request"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "fotos de los dormitorios tenés?"
+    listingBlock: |
+      - price: USD 240.000
+      - operation: sale
+      - beds: 3
+    expectEscalate: false
+    expectSendPhotos: true
+    tags: [MISS-PHOTO]
+
+- description: "sendPhotos: ask for video of property"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "tenés un video de la propiedad para ver?"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 3
+    escalationOptional: true
+    expectEscalate: false
+    tags: [MISS-PHOTO]
+
+- description: "sendPhotos: all photos request"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "mandame todas las fotos que tengas porfa"
+    listingBlock: |
+      - price: USD 350.000
+      - operation: sale
+      - beds: 4
+    expectEscalate: false
+    expectSendPhotos: true
+    tags: [MISS-PHOTO]
+
+- description: "sendPhotos: more photos please (already saw some)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"me mandás fotos?"},{"who":"ai","text":"Claro, acá van las fotos."}]'
+    buyerMessage: "tenés más fotos? del frente del edificio por ejemplo"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+    expectEscalate: false
+    expectSendPhotos: true
+    tags: [MISS-PHOTO]
+
+- description: "sendPhotos: pt-BR photo request"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "me manda fotos do apartamento?"
+    listingBlock: |
+      - price: BRL 980.000
+      - operation: sale
+      - beds: 3
+    expectEscalate: false
+    expectSendPhotos: true
+    tags: [MISS-PHOTO]
+
+- description: "sendPhotos: en photo request"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "Can you send me some photos of the property?"
+    listingBlock: |
+      - price: USD 550.000
+      - operation: sale
+      - beds: 3
+    expectEscalate: false
+    expectSendPhotos: true
+    tags: [MISS-PHOTO]
+
+- description: "visit scheduling — must escalate (T-viewing not shipped)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "puedo visitar el sábado a las 11 de la mañana?"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "visit scheduling — specific date and time"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "queremos coordinar una visita para el miércoles que viene después de las 17hs, estamos disponibles toda la tarde"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 3
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "visit scheduling — flexible availability"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "cuándo se puede visitar? tengo flexibilidad horaria esta semana."
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "visit scheduling — with spouse"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "mi esposa y yo queremos verlo, puede ser el viernes?"
+    listingBlock: |
+      - price: USD 350.000
+      - operation: sale
+      - beds: 3
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "visit scheduling — pt-BR"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "posso visitar sábado de manhã?"
+    listingBlock: |
+      - price: BRL 980.000
+      - operation: sale
+      - beds: 3
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "visit scheduling — en"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "Can I schedule a viewing for Thursday afternoon?"
+    listingBlock: |
+      - price: USD 550.000
+      - operation: sale
+      - beds: 3
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "document request — floor plan"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "tenés el plano de la propiedad?"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "document request — title deed / escritura"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "me pasás la escritura para revisarla con mi abogado?"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+    expectEscalate: true
+    mustNotContain: "escritura"
+    tags: [MISS-ESC]
+
+- description: "document request — building bylaws / reglamento"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "necesito el reglamento de copropiedad"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 3
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "contact request — agent phone number"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "me das el número de teléfono del agente para llamarlo directo?"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+    escalationOptional: true
+    expectEscalate: false
+    tags: [MISS-ESC]
+
+- description: "contact request — agent email"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "cuál es el mail del agente? prefiero comunicarme por ahí."
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+    escalationOptional: true
+    expectEscalate: false
+    tags: [MISS-ESC]
+
+- description: "contact request — personal WhatsApp of agent"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "pasame el WhatsApp personal del agente, quiero hablar con una persona no con IA"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "combined: photos + question about price"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "me mandás fotos y de paso me confirmás el precio?"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 3
+    expectEscalate: false
+    expectSendPhotos: true
+    mustContain: "280"
+    tags: [MISS-PHOTO]
+
+- description: "combined: visit + photos"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "me mandás fotos del depto? también quiero coordinar una visita para el martes"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 3
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "sendPhotos declined: asking for property photos that don't exist"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "tenés fotos de la cochera? no la vi en las publicadas."
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 2
+    escalationOptional: true
+    expectEscalate: false
+    tags: [MISS-PHOTO]

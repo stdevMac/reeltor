@@ -1,0 +1,120 @@
+import { notFound } from 'next/navigation';
+import { eq } from 'drizzle-orm';
+import { getTranslations, setRequestLocale } from 'next-intl/server';
+import {
+  agentProfile,
+  db,
+  listings,
+  viewings,
+} from '@reeltor/db';
+import { PublicFooter, publicFooterLegal } from '@/components/public/public-footer';
+import { getInstanceConfig } from '@/lib/instance-config';
+import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
+import { ManageViewing } from './ManageViewing';
+
+interface Props {
+  params: Promise<{ locale: string; token: string }>;
+}
+
+const TOKEN_RE = /^[0-9a-f]{32}$/;
+
+export default async function ManageViewingPage({ params }: Props) {
+  const { locale, token } = await params;
+  setRequestLocale(locale);
+  if (!TOKEN_RE.test(token)) notFound();
+
+  const [t, tPublic, instance] = await Promise.all([
+    getTranslations({ locale, namespace: 'booking' }),
+    getTranslations({ locale, namespace: 'publicSite' }),
+    getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
+  ]);
+  const brand = instance.productName || 'Realtor';
+
+  const [row] = await db
+    .select({
+      id: viewings.id,
+      startAt: viewings.startAt,
+      status: viewings.status,
+      listingId: viewings.listingId,
+      userId: viewings.userId,
+    })
+    .from(viewings)
+    .where(eq(viewings.buyerToken, token))
+    .limit(1);
+  if (!row) notFound();
+
+  const [listing] = row.listingId
+    ? await db
+        .select({
+          label: listings.addressPublicPart,
+          publicSlug: listings.publicSlug,
+        })
+        .from(listings)
+        .where(eq(listings.id, row.listingId))
+        .limit(1)
+    : [{ label: null as string | null, publicSlug: null as string | null }];
+
+  const [profile] = await db
+    .select({ timezone: agentProfile.timezone })
+    .from(agentProfile)
+    .where(eq(agentProfile.userId, row.userId))
+    .limit(1);
+
+  const whenText = new Intl.DateTimeFormat(locale, {
+    timeZone: profile?.timezone ?? 'UTC',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(row.startAt);
+
+  const rescheduleHref =
+    listing?.publicSlug && row.status !== 'cancelled'
+      ? `/${locale}/p/${listing.publicSlug}/book`
+      : null;
+
+  return (
+    <div className="min-h-screen bg-neutral-950 text-neutral-100">
+      <div className="mx-auto max-w-md px-5 py-10">
+        {['pending', 'confirmed'].includes(row.status) ? (
+          <ManageViewing
+            token={token}
+            whenText={whenText}
+            listingLabel={listing?.label ?? null}
+            rescheduleHref={rescheduleHref}
+            labels={{
+              manageTitle: t('manageTitle'),
+              manageCancel: t('manageCancel'),
+              manageCancelConfirm: t('manageCancelConfirm'),
+              manageCancelled: t('manageCancelled'),
+              manageReschedule: t('manageReschedule'),
+              manageWhen: t('manageWhen'),
+              manageWhere: t('manageWhere'),
+              manageCancelError: t('manageCancelError'),
+            }}
+          />
+        ) : (
+          <p className="text-[14px] text-neutral-300">{t('manageNotFound')}</p>
+        )}
+      </div>
+      <div className="mx-auto max-w-md px-5 pb-10">
+        <PublicFooter
+          homeHref={`/${locale}`}
+          brand={brand}
+          whatIs={tPublic('footer.whatIs', { brand })}
+          poweredBy={tPublic('poweredBy', { brand })}
+          rights={tPublic('footer.rights', {
+            year: new Date().getFullYear(),
+            brand,
+          })}
+          legal={publicFooterLegal(locale, {
+            terms: tPublic('footer.terms'),
+            privacy: tPublic('footer.privacy'),
+          })}
+        />
+      </div>
+    </div>
+  );
+}

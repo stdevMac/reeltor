@@ -1,0 +1,31 @@
+# Knowledge-base grounding cases (en).
+- description: "KB: covered FAQ answered without escalation (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "what are your office hours?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+    knowledgeBase: |
+      AGENT KNOWLEDGE BASE:
+      - Office hours: Monday to Friday, 9am to 6pm.
+    expectEscalate: false
+    mustContainAny: "9am|9 am|6pm|6 pm"
+    tags: [KB-FACT]
+
+- description: "KB: absent fact still escalates (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "does the seller accept crypto?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+    knowledgeBase: |
+      AGENT KNOWLEDGE BASE:
+      - Office hours: Monday to Friday, 9am to 6pm.
+    expectEscalate: true
+    tags: [KB-ESC]

@@ -1,0 +1,31 @@
+# Build reeltor-web and reeltor-worker locally from this checkout instead of
+# pulling prebuilt GHCR images. Run from deploy/:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+#
+# To opt into headless Chromium inside reeltor-worker (for WAF-protected portals),
+# set WORKER_BUILD_TARGET=runner-chromium in deploy/.env before building.
+
+services:
+  migrate:
+    image: reeltor-worker:local
+    pull_policy: build
+    build:
+      context: ${REELTOR_BUILD_CONTEXT:-..}
+      dockerfile: apps/worker/Dockerfile
+      target: ${WORKER_BUILD_TARGET:-runner}
+
+  web:
+    image: reeltor-web:local
+    pull_policy: build
+    build:
+      context: ${REELTOR_BUILD_CONTEXT:-..}
+      dockerfile: apps/web/Dockerfile
+
+  worker:
+    image: reeltor-worker:local
+    pull_policy: build
+    build:
+      context: ${REELTOR_BUILD_CONTEXT:-..}
+      dockerfile: apps/worker/Dockerfile
+      target: ${WORKER_BUILD_TARGET:-runner}

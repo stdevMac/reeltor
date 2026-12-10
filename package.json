@@ -1,0 +1,35 @@
+{
+  "name": "reeltor",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "build": "pnpm -r build",
+    "dev": "pnpm -F web dev",
+    "worker": "pnpm -F worker dev",
+    "test": "pnpm -r --workspace-concurrency=1 test",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
+    "db:push": "pnpm -F @reeltor/db db:push",
+    "db:studio": "pnpm -F @reeltor/db db:studio",
+    "db:generate": "pnpm -F @reeltor/db db:generate",
+    "smoke": "pnpm -F worker exec tsx ../../scripts/smoke.ts",
+    "qa:a11y": "node scripts/accessibility-matrix.mjs",
+    "qa:lighthouse": "node scripts/lighthouse-budget.mjs",
+    "qa:budgets": "node --test scripts/a11y-budget.test.mjs scripts/qa-live-contract.test.mjs"
+  },
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=9"
+  },
+  "packageManager": "pnpm@9.6.0",
+  "pnpm": {
+    "overrides": {
+      "@auth/core": "0.41.2",
+      "drizzle-orm": "0.45.2",
+      "postcss": ">=8.5.10"
+    }
+  },
+  "devDependencies": {
+    "ws": "^8.21.0"
+  }
+}

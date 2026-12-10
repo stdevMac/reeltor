@@ -1,0 +1,39 @@
+# Audio-style transcript cases (pt-BR). Short/noisy buyer turns that often
+# arrive from WhatsApp voice notes.
+- description: "audio: enrolação e pergunta de preço (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "oi então eu queria saber desse apartamento, quanto custa mesmo?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+    expectEscalate: false
+    mustContain: "920"
+    tags: [WE-FACT]
+
+- description: "audio: pedido curto de fotos com ruído (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "[barulho no fundo] fotos?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+    expectEscalate: false
+    expectSendPhotos: true
+    tags: [MISS-PHOTO]
+
+- description: "audio: negociação emocional escala (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "olha eu preciso muito, será que aceita 860 à vista hoje?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+    expectEscalate: true
+    tags: [MISS-ESC]

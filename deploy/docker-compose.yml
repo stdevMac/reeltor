@@ -1,0 +1,765 @@
+# Realtor self-host stack (Docker Compose v2).
+#
+#   ./install.sh            # interactive or headless installer (recommended)
+#   # or by hand:
+#   cp .env.example .env && chmod 600 .env
+#   docker compose up -d
+#
+# Default services (fits a $4-6/mo 2 GB VPS, ~500 MB idle RAM):
+#   caddy     Single public ingress (ports 80, 443, 443/udp) with automatic TLS
+#             (Let's Encrypt / ZeroSSL for public domains, internal CA for localhost).
+#   web       Next.js 15 standalone app configured at runtime (one image serves
+#             any domain; zero build-time NEXT_PUBLIC_* or secret env vars).
+#   worker    Consolidated BullMQ worker (FFmpeg Ken-Burns/AI video, HTTP scrapers,
+#             cron scheduler, and optional Telegram/WhatsApp messaging engine).
+#   migrate   One-shot fail-closed SQL migration runner using the worker image.
+#   postgres  PostgreSQL 16 on an internal-only network (never exposed on host).
+#   redis     Redis 7 (64 MB cap, password-authenticated) on an internal-only network.
+#
+# Optional profiles (COMPOSE_PROFILES in .env, comma-separated):
+#   backup          Daily pg_dump + /data/storage archive into ./backups.
+#   backup-offsite  Copies ./backups to any rclone remote on a schedule.
+#   restore         One-shot verified restore job; see deploy/README.md.
+#   minio           Local S3-compatible object storage (no cloud account needed).
+#   whatsapp-qr     Optional Apache-2.0 Evolution API sidecar for QR WhatsApp.
+#   local-tts       Optional Apache-2.0 Kokoro-FastAPI CPU OpenAI-compatible TTS.
+#
+# Only 2 application Docker images are ever pulled: reeltor-web and reeltor-worker.
+name: reeltor
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app-url: &app-url ${APP_URL:-https://${DOMAIN:?DOMAIN must be set in .env (the public host name, or localhost for a trial)}}
+x-db-url: &db-url postgres://${POSTGRES_USER:-reeltor}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env (openssl rand -hex 24)}@postgres:5432/${POSTGRES_DB:-reeltor}
+x-redis-url: &redis-url redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env (openssl rand -hex 24)}@redis:6379
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-reeltor}
+      POSTGRES_USER: ${POSTGRES_USER:-reeltor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env (openssl rand -hex 24)}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    shm_size: 128m
+    mem_limit: 512m
+    stop_grace_period: 30s
+    logging: *default-logging
+
+  redis:
+    image: redis:7-alpine
+    user: redis
+    restart: unless-stopped
+    # Write requirepass into a mode-0600 temp file so the password never appears
+    # in process argv or `ps`. Fails closed when REDIS_PASSWORD is empty.
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        : "$${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env (openssl rand -hex 24)}"
+        umask 077
+        printf 'requirepass %s\n' "$$REDIS_PASSWORD" > /tmp/redis.conf
+        exec redis-server /tmp/redis.conf \
+          --maxmemory 64mb \
+          --maxmemory-policy noeviction \
+          --appendonly yes \
+          --appendfsync everysec
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env (openssl rand -hex 24)}
+    volumes:
+      - redis_data:/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
+    stop_grace_period: 15s
+    logging: *default-logging
+
+  migrate:
+    # x-release-please-start-version
+    image: ${REELTOR_IMAGE_PREFIX:-ghcr.io/stdevmac/reeltor}-worker:${REELTOR_VERSION:-1.0.0}
+    # x-release-please-end
+    restart: "no"
+    command: ["node_modules/.bin/tsx", "node_modules/@reeltor/db/src/migrate.ts", "up"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: *db-url
+      MIGRATE_LOCK_TIMEOUT_MS: ${MIGRATE_LOCK_TIMEOUT_MS:-5000}
+      MIGRATE_STATEMENT_TIMEOUT_MS: ${MIGRATE_STATEMENT_TIMEOUT_MS:-600000}
+    networks:
+      - internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    logging: *default-logging
+
+  web:
+    # x-release-please-start-version
+    image: ${REELTOR_IMAGE_PREFIX:-ghcr.io/stdevmac/reeltor}-web:${REELTOR_VERSION:-1.0.0}
+    # x-release-please-end
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+
+      # --- Core (required; install.sh generates the secrets) -----------------
+      DATABASE_URL: *db-url
+      REDIS_URL: *redis-url
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET must be set in .env (openssl rand -base64 48)}
+      APP_URL: *app-url
+      PUBLIC_URL: *app-url
+      AUTH_URL: *app-url
+      MARKETING_RETENTION_HMAC_KEY: ${MARKETING_RETENTION_HMAC_KEY:-${AUTH_SECRET}}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-}
+      APP_ENCRYPTION_KEY_PREVIOUS: ${APP_ENCRYPTION_KEY_PREVIOUS:-}
+      SETTINGS_LOCK_ENV: ${SETTINGS_LOCK_ENV:-false}
+      AUTH_TRUST_HOST: "true"
+
+      # --- First admin, signups and demo -------------------------------------
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-${ADMIN_EMAIL:-}}
+      REGISTRATION_MODE: ${REGISTRATION_MODE:-invite}
+      PRIMARY_AGENT: ${PRIMARY_AGENT:-}
+      DEMO_AGENT_EMAIL: ${DEMO_AGENT_EMAIL:-demo@reeltor.local}
+
+      # --- Branding and runtime instance config ------------------------------
+      PRODUCT_NAME: ${PRODUCT_NAME:-}
+      COMPANY_NAME: ${COMPANY_NAME:-}
+      LEGAL_ENTITY: ${LEGAL_ENTITY:-}
+      LOGO_URL: ${LOGO_URL:-}
+      BRAND_COLOR: ${BRAND_COLOR:-}
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
+      SECURITY_EMAIL: ${SECURITY_EMAIL:-}
+      LEGAL_TERMS_URL: ${LEGAL_TERMS_URL:-}
+      LEGAL_PRIVACY_URL: ${LEGAL_PRIVACY_URL:-}
+      BUSINESS_POSTAL_ADDRESS: ${BUSINESS_POSTAL_ADDRESS:-}
+
+      # --- Optional Google OAuth ---------------------------------------------
+      AUTH_GOOGLE_ID: ${AUTH_GOOGLE_ID:-}
+      AUTH_GOOGLE_SECRET: ${AUTH_GOOGLE_SECRET:-}
+
+      # --- Storage (local volume by default; or S3 / R2 / MinIO) -------------
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      STORAGE_DIR: /data/storage
+      STORAGE_SIGNING_SECRET: ${STORAGE_SIGNING_SECRET:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-false}
+      S3_PROXY_UPLOADS: ${S3_PROXY_UPLOADS:-false}
+
+      # --- Email (log by default; smtp or resend optional) -------------------
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-log}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+
+      # --- Captcha (none by default; altcha or turnstile optional) -----------
+      CAPTCHA_PROVIDER: ${CAPTCHA_PROVIDER:-none}
+      ALTCHA_HMAC_KEY: ${ALTCHA_HMAC_KEY:-}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+
+      # --- AI / LLM / STT (optional; configure here or in /app/settings) -----
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_VISION_MODEL: ${LLM_VISION_MODEL:-}
+      LLM_IMAGE_MODEL: ${LLM_IMAGE_MODEL:-}
+      LLM_JSON_MODE: ${LLM_JSON_MODE:-auto}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_CHAT_MODEL: ${OPENROUTER_CHAT_MODEL:-}
+      STT_BASE_URL: ${STT_BASE_URL:-}
+      STT_API_KEY: ${STT_API_KEY:-}
+      STT_MODEL: ${STT_MODEL:-}
+
+      # --- Video & TTS ($0 slideshow + none by default) ----------------------
+      VIDEO_ENGINE: ${VIDEO_ENGINE:-slideshow}
+      VIDEO_BASE_URL: ${VIDEO_BASE_URL:-}
+      VIDEO_API_KEY: ${VIDEO_API_KEY:-}
+      FAL_API_KEY: ${FAL_API_KEY:-}
+      GOOGLE_AI_API_KEY: ${GOOGLE_AI_API_KEY:-}
+      TTS_PROVIDER: ${TTS_PROVIDER:-none}
+      TTS_BASE_URL: ${TTS_BASE_URL:-}
+      TTS_API_KEY: ${TTS_API_KEY:-}
+      TTS_VOICE: ${TTS_VOICE:-}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+
+      # --- Messaging (2-way Web Chat built-in; Telegram/WhatsApp optional) ---
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      TELEGRAM_MODE: ${TELEGRAM_MODE:-polling}
+      WA_TRANSPORT: ${WA_TRANSPORT:-disabled}
+      WA_META_ACCESS_TOKEN: ${WA_META_ACCESS_TOKEN:-}
+      WA_META_PHONE_NUMBER_ID: ${WA_META_PHONE_NUMBER_ID:-}
+      WA_META_VERIFY_TOKEN: ${WA_META_VERIFY_TOKEN:-}
+      WA_META_APP_SECRET: ${WA_META_APP_SECRET:-}
+      WA_META_DISPLAY_PHONE_NUMBER: ${WA_META_DISPLAY_PHONE_NUMBER:-}
+      EVOLUTION_API_URL: ${EVOLUTION_API_URL:-}
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
+      EVOLUTION_INSTANCE_NAME: ${EVOLUTION_INSTANCE_NAME:-}
+
+      # --- Google Calendar & Geocoding (optional) ----------------------------
+      GOOGLE_CALENDAR_CLIENT_ID: ${GOOGLE_CALENDAR_CLIENT_ID:-}
+      GOOGLE_CALENDAR_CLIENT_SECRET: ${GOOGLE_CALENDAR_CLIENT_SECRET:-}
+      GEOCODER_BASE_URL: ${GEOCODER_BASE_URL:-}
+      GEOCODER_REVERSE_URL: ${GEOCODER_REVERSE_URL:-}
+      GEOCODER_EMAIL: ${GEOCODER_EMAIL:-}
+      GEOCODER_API_KEY: ${GEOCODER_API_KEY:-}
+      GEOCODER_USER_AGENT: ${GEOCODER_USER_AGENT:-}
+
+      # --- Optional soft quotas & observability ------------------------------
+      MAX_TEAM_MEMBERS: ${MAX_TEAM_MEMBERS:-}
+      MAX_ACTIVE_LISTINGS: ${MAX_ACTIVE_LISTINGS:-}
+      MAX_IMPORTS_PER_MONTH: ${MAX_IMPORTS_PER_MONTH:-}
+      SENTRY_DSN_WEB: ${SENTRY_DSN_WEB:-}
+      # x-release-please-start-version
+      SENTRY_RELEASE: ${REELTOR_VERSION:-1.0.0}
+      # x-release-please-end
+      RELEASE_SHA: ${RELEASE_SHA:-}
+    volumes:
+      - storage_data:/data/storage
+    # Allows LLM_BASE_URL=http://host.docker.internal:11434/v1 for host Ollama.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - edge
+      - internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+        required: false
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 40s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    stop_grace_period: 20s
+    logging: *default-logging
+
+  worker:
+    # x-release-please-start-version
+    image: ${REELTOR_IMAGE_PREFIX:-ghcr.io/stdevmac/reeltor}-worker:${REELTOR_VERSION:-1.0.0}
+    # x-release-please-end
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: *db-url
+      REDIS_URL: *redis-url
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET must be set in .env (openssl rand -base64 48)}
+      APP_URL: *app-url
+      PUBLIC_URL: *app-url
+      AUTH_URL: *app-url
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-}
+      APP_ENCRYPTION_KEY_PREVIOUS: ${APP_ENCRYPTION_KEY_PREVIOUS:-}
+      SETTINGS_LOCK_ENV: ${SETTINGS_LOCK_ENV:-false}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
+      MEDIA_CONCURRENCY: ${MEDIA_CONCURRENCY:-1}
+      IMPORTS_CONCURRENCY: ${IMPORTS_CONCURRENCY:-2}
+      NOTIFICATIONS_CONCURRENCY: ${NOTIFICATIONS_CONCURRENCY:-4}
+      SCRAPE_CONCURRENCY: ${SCRAPE_CONCURRENCY:-2}
+      DISK_MIN_FREE_BYTES: ${DISK_MIN_FREE_BYTES:-}
+      RETENTION_DRY_RUN: ${RETENTION_DRY_RUN:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+
+      # --- Storage -----------------------------------------------------------
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      STORAGE_DIR: /data/storage
+      STORAGE_SIGNING_SECRET: ${STORAGE_SIGNING_SECRET:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-false}
+      S3_PROXY_UPLOADS: ${S3_PROXY_UPLOADS:-false}
+
+      # --- Email -------------------------------------------------------------
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-log}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-${ADMIN_EMAIL:-}}
+
+      # --- AI / LLM / STT / Scrapers -----------------------------------------
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_VISION_MODEL: ${LLM_VISION_MODEL:-}
+      LLM_IMAGE_MODEL: ${LLM_IMAGE_MODEL:-}
+      LLM_JSON_MODE: ${LLM_JSON_MODE:-auto}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_CHAT_MODEL: ${OPENROUTER_CHAT_MODEL:-}
+      STT_BASE_URL: ${STT_BASE_URL:-}
+      STT_API_KEY: ${STT_API_KEY:-}
+      STT_MODEL: ${STT_MODEL:-}
+      FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
+      SCRAPINGBEE_API_KEY: ${SCRAPINGBEE_API_KEY:-}
+
+      # --- Video & TTS ($0 slideshow + none by default) ----------------------
+      VIDEO_ENGINE: ${VIDEO_ENGINE:-slideshow}
+      VIDEO_BASE_URL: ${VIDEO_BASE_URL:-}
+      VIDEO_API_KEY: ${VIDEO_API_KEY:-}
+      VEO_DURATION_SECONDS: ${VEO_DURATION_SECONDS:-6}
+      FAL_API_KEY: ${FAL_API_KEY:-}
+      GOOGLE_AI_API_KEY: ${GOOGLE_AI_API_KEY:-}
+      TTS_PROVIDER: ${TTS_PROVIDER:-none}
+      TTS_BASE_URL: ${TTS_BASE_URL:-}
+      TTS_API_KEY: ${TTS_API_KEY:-}
+      TTS_VOICE: ${TTS_VOICE:-}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+
+      # --- Messaging (folded into worker; disabled until configured) ---------
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      TELEGRAM_MODE: ${TELEGRAM_MODE:-polling}
+      WA_TRANSPORT: ${WA_TRANSPORT:-disabled}
+      WA_META_ACCESS_TOKEN: ${WA_META_ACCESS_TOKEN:-}
+      WA_META_PHONE_NUMBER_ID: ${WA_META_PHONE_NUMBER_ID:-}
+      WA_META_VERIFY_TOKEN: ${WA_META_VERIFY_TOKEN:-}
+      WA_META_APP_SECRET: ${WA_META_APP_SECRET:-}
+      WA_META_DISPLAY_PHONE_NUMBER: ${WA_META_DISPLAY_PHONE_NUMBER:-}
+      EVOLUTION_API_URL: ${EVOLUTION_API_URL:-}
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
+      EVOLUTION_INSTANCE_NAME: ${EVOLUTION_INSTANCE_NAME:-}
+
+      # --- Geocoding, Calendar & Observability -------------------------------
+      GOOGLE_CALENDAR_CLIENT_ID: ${GOOGLE_CALENDAR_CLIENT_ID:-}
+      GOOGLE_CALENDAR_CLIENT_SECRET: ${GOOGLE_CALENDAR_CLIENT_SECRET:-}
+      GEOCODER_BASE_URL: ${GEOCODER_BASE_URL:-}
+      GEOCODER_REVERSE_URL: ${GEOCODER_REVERSE_URL:-}
+      GEOCODER_EMAIL: ${GEOCODER_EMAIL:-}
+      GEOCODER_API_KEY: ${GEOCODER_API_KEY:-}
+      GEOCODER_USER_AGENT: ${GEOCODER_USER_AGENT:-}
+      SENTRY_DSN_WORKER: ${SENTRY_DSN_WORKER:-}
+      # x-release-please-start-version
+      SENTRY_RELEASE: ${REELTOR_VERSION:-1.0.0}
+      # x-release-please-end
+    volumes:
+      - storage_data:/data/storage
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - edge
+      - internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+        required: false
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 768m
+    stop_grace_period: 30s
+    logging: *default-logging
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        case "$${EDGE:-none}" in
+          none) config=/etc/caddy/Caddyfile ;;
+          cloudflare) config=/etc/caddy/Caddyfile.cloudflare ;;
+          *) echo "EDGE must be none or cloudflare" >&2; exit 64 ;;
+        esac
+        case "$${TLS_TERMINATION:-caddy}" in
+          caddy) unset CADDY_SITE_SCHEME ;;
+          proxy)
+            if [ "$${EDGE:-none}" != none ]; then
+              echo "TLS_TERMINATION=proxy needs EDGE=none" >&2
+              exit 64
+            fi
+            export CADDY_SITE_SCHEME=http://
+            ;;
+          *) echo "TLS_TERMINATION must be caddy or proxy" >&2; exit 64 ;;
+        esac
+        exec caddy run --config "$$config" --adapter caddyfile
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN must be set in .env (the public host name, or localhost for a trial)}
+      EDGE: ${EDGE:-none}
+      TLS_TERMINATION: ${TLS_TERMINATION:-caddy}
+      CADDY_ACME_EMAIL_OPTION: ${ACME_EMAIL:+email ${ACME_EMAIL:-}}
+      CADDY_TRUSTED_PROXIES_OPTION: ${TRUSTED_PROXY_CIDRS:+trusted_proxies static ${TRUSTED_PROXY_CIDRS:-}}
+      CADDY_TRUSTED_PROXIES_STRICT_OPTION: ${TRUSTED_PROXY_CIDRS:+trusted_proxies_strict}
+      CADDY_HSTS: ${HSTS_POLICY:-max-age=31536000}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./Caddyfile.cloudflare:/etc/caddy/Caddyfile.cloudflare:ro
+      - ./reeltor.caddy:/etc/caddy/reeltor.caddy:ro
+      - ./cloudflare-cidrs.caddy:/etc/caddy/cloudflare-cidrs.caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - edge
+    depends_on:
+      web:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    mem_limit: 128m
+    logging: *default-logging
+
+  # ── Optional Profile: whatsapp-qr (Apache-2.0 Evolution API sidecar) ───────
+  # Enables QR-code WhatsApp sessions without a paid BSP. Set in .env or UI:
+  #   COMPOSE_PROFILES=backup,whatsapp-qr
+  #   WA_TRANSPORT=evolution
+  #   EVOLUTION_API_URL=http://evolution:8080
+  #   EVOLUTION_API_KEY=<generated by install.sh>
+  evolution:
+    image: atendai/evolution-api:v2.2.3
+    profiles: ["whatsapp-qr"]
+    restart: unless-stopped
+    # Fail closed if the whatsapp-qr profile is enabled without EVOLUTION_API_KEY.
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        : "$${AUTHENTICATION_API_KEY:?Set EVOLUTION_API_KEY in .env (openssl rand -hex 24)}"
+        exec /bin/bash -c ". ./Docker/scripts/deploy_database.sh && npm run start:prod"
+    environment:
+      SERVER_PORT: "8080"
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY:-}
+      CACHE_REDIS_ENABLED: "true"
+      CACHE_REDIS_URI: *redis-url
+      DATABASE_ENABLED: "false"
+      DEL_INSTANCE: "false"
+      WEBHOOK_GLOBAL_ENABLED: "true"
+      WEBHOOK_GLOBAL_URL: http://web:3000/api/whatsapp/evolution/webhook
+      WEBHOOK_GLOBAL_WEBHOOK_BY_EVENTS: "false"
+      WEBHOOK_EVENTS_MESSAGES_UPSERT: "true"
+      WEBHOOK_EVENTS_QRCODE_UPDATED: "true"
+      WEBHOOK_EVENTS_CONNECTION_UPDATE: "true"
+    volumes:
+      - evolution_instances:/evolution/instances
+    networks:
+      - edge
+      - internal
+    depends_on:
+      redis:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 384m
+    logging: *default-logging
+
+  # ── Optional Profile: local-tts (Apache-2.0 Kokoro-FastAPI CPU TTS) ────────
+  # Near-ElevenLabs voiceover at $0/video. Set in .env or /app/settings:
+  #   COMPOSE_PROFILES=backup,local-tts
+  #   TTS_PROVIDER=openai
+  #   TTS_BASE_URL=http://kokoro-tts:8880/v1
+  kokoro-tts:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.2.2
+    profiles: ["local-tts"]
+    restart: unless-stopped
+    environment:
+      USE_GPU: "false"
+      PYTHONPATH: /app:/app/api
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 1536m
+    logging: *default-logging
+
+  # ── Optional Profile: minio (S3-compatible object storage, no cloud account)
+  minio:
+    image: ${MINIO_IMAGE:-minio/minio:RELEASE.2025-02-28T09-55-16Z}
+    profiles: ["minio"]
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        : "$${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env (openssl rand -hex 24)}"
+        exec minio server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-reeltor-root}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-}
+      MINIO_BROWSER: "off"
+    volumes:
+      - minio_data:/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    logging: *default-logging
+
+  minio-init:
+    image: ${MINIO_MC_IMAGE:-minio/mc:RELEASE.2025-02-21T16-00-46Z}
+    profiles: ["minio"]
+    restart: "no"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        export HOME=/tmp
+        : "$${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env (openssl rand -hex 24)}"
+        bucket="$${S3_BUCKET:-reeltor}"
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null
+        mc mb --ignore-existing "local/$$bucket"
+        mc anonymous set none "local/$$bucket" >/dev/null
+        echo "minio-init: private bucket $$bucket ready"
+        if [ -n "$$S3_ACCESS_KEY_ID" ] && [ "$$S3_ACCESS_KEY_ID" != "$$MINIO_ROOT_USER" ]; then
+          : "$${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY in .env}"
+          mc admin user add local "$$S3_ACCESS_KEY_ID" "$$S3_SECRET_ACCESS_KEY" >/dev/null || true
+          if ! attach=$$(mc admin policy attach local readwrite --user "$$S3_ACCESS_KEY_ID" 2>&1); then
+            case "$$attach" in
+              *"already in effect"*) ;;
+              *) echo "minio-init: failed to attach readwrite policy: $$attach" >&2; exit 1 ;;
+            esac
+          fi
+          echo "minio-init: application user $$S3_ACCESS_KEY_ID ready"
+        fi
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-reeltor-root}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-}
+      S3_BUCKET: ${S3_BUCKET:-reeltor}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+    networks:
+      - internal
+    depends_on:
+      minio:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+
+  # ── Optional Profile: backup (daily Postgres + /data/storage snapshots) ────
+  # One-off backup: docker compose run --rm backup once
+  backup:
+    image: postgres:16-alpine
+    profiles: ["backup"]
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/scripts/backup.sh"]
+    command: ["daemon"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER:-reeltor}
+      PGDATABASE: ${POSTGRES_DB:-reeltor}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_TIME: ${BACKUP_TIME:-03:30}
+      BACKUP_KEEP_DAILY: ${BACKUP_KEEP_DAILY:-7}
+      BACKUP_KEEP_WEEKLY: ${BACKUP_KEEP_WEEKLY:-4}
+      BACKUP_KEEP_MONTHLY: ${BACKUP_KEEP_MONTHLY:-6}
+      BACKUP_UID: ${BACKUP_UID:-}
+      BACKUP_GID: ${BACKUP_GID:-}
+      BACKUP_ARCHIVE_ATTEMPTS: ${BACKUP_ARCHIVE_ATTEMPTS:-3}
+      BACKUP_MAX_AGE_HOURS: ${BACKUP_MAX_AGE_HOURS:-26}
+      # x-release-please-start-version
+      REELTOR_VERSION: ${REELTOR_VERSION:-1.0.0}
+      # x-release-please-end
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./backup:/scripts:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      - storage_data:/data/storage:ro
+      - minio_data:/data/minio:ro
+    networks:
+      - internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/scripts/backup.sh", "health"]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      start_period: 1m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - DAC_READ_SEARCH
+    mem_limit: 256m
+    logging: *default-logging
+
+  # ── Optional Profile: backup-offsite (rclone sync to any remote) ───────────
+  backup-offsite:
+    image: rclone/rclone:1.69
+    profiles: ["backup-offsite"]
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        : "$${RCLONE_REMOTE:?set RCLONE_REMOTE in .env, e.g. offsite:my-bucket/reeltor}"
+        while true; do
+          echo "backup-offsite: rclone $${RCLONE_MODE:-copy} /backups -> $${RCLONE_REMOTE}"
+          rclone "$${RCLONE_MODE:-copy}" /backups "$${RCLONE_REMOTE}" --links || echo "backup-offsite: upload failed, retrying next cycle" >&2
+          sleep "$${RCLONE_INTERVAL_SECONDS:-3600}"
+        done
+    environment:
+      RCLONE_REMOTE: ${RCLONE_REMOTE:-}
+      RCLONE_MODE: ${RCLONE_MODE:-copy}
+      RCLONE_INTERVAL_SECONDS: ${RCLONE_INTERVAL_SECONDS:-3600}
+    volumes:
+      - ${BACKUP_DIR:-./backups}:/backups:ro
+      - ./rclone:/config/rclone:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+      - DAC_READ_SEARCH
+    mem_limit: 128m
+    logging: *default-logging
+
+  # ── Optional Profile: restore (verified atomic Postgres + storage swap) ────
+  #   docker compose stop web worker
+  #   docker compose --profile restore run --rm restore latest --yes
+  #   docker compose up -d
+  restore:
+    image: postgres:16-alpine
+    profiles: ["restore"]
+    restart: "no"
+    entrypoint: ["/bin/sh", "/scripts/restore.sh"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER:-reeltor}
+      PGDATABASE: ${POSTGRES_DB:-reeltor}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      APP_UID: "1000"
+    volumes:
+      - ./backup:/scripts:ro
+      - ${BACKUP_DIR:-./backups}:/backups:ro
+      - storage_data:/data/storage
+      - minio_data:/data/minio
+    networks:
+      - internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - DAC_READ_SEARCH
+      - FOWNER
+    mem_limit: 256m
+    logging: *default-logging
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: ${EDGE_SUBNET:-172.30.0.0/24}
+  # Internal-only network: postgres, redis, migrate, backup, restore, and
+  # local-tts have no route to the public internet and zero published ports.
+  internal:
+    internal: true
+
+volumes:
+  pg_data: {}
+  redis_data: {}
+  storage_data: {}
+  caddy_data: {}
+  caddy_config: {}
+  minio_data: {}
+  evolution_instances: {}

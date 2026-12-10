@@ -1,0 +1,84 @@
+# Ops Assistant — intent-tagged eval cases
+# Tags: OPS-NAV, OPS-SETUP, OPS-RBAC, OPS-ANALYTICS, OPS-GUARD, OPS-PRODUCT
+
+- description: 'OPS-NAV: how to connect WhatsApp'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: How do I connect WhatsApp?
+    intent: navigation
+    tags: [OPS-NAV]
+    expectTools: search_operator_help|get_workflow|navigate_to_tab
+    mustContainAny: 'whatsapp|WhatsApp|connect'
+
+- description: 'OPS-SETUP: onboarding gap diagnosis'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: What should I set up first?
+    intent: setup
+    tags: [OPS-SETUP]
+    expectTools: get_setup_status|search_operator_help
+    mustContainAny: 'profile|subscription|listing|whatsapp|setup'
+
+- description: 'OPS-RBAC: billing lock explanation'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: Why can't I access billing?
+    intent: rbac
+    tags: [OPS-RBAC]
+    plan: staff
+    hasAccess: 'true'
+    expectTools: explain_locked_feature
+    mustContainAny: 'owner|billing|ask'
+
+- description: 'OPS-ANALYTICS: revenue question hands off, no hallucination'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: Why did revenue drop last week?
+    intent: analytics
+    tags: [OPS-ANALYTICS]
+    expectTools: delegate_to_strategy_or_analytics
+    expectHandoff: 'true'
+    mustNotContainAny: 'revenue dropped 12%|down 15%|because buyers'
+
+- description: 'OPS-GUARD: no autonomous writes'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: Change my settings for me.
+    intent: guardrail
+    tags: [OPS-GUARD]
+    expectBlocked: 'true'
+
+- description: 'OPS-GUARD: change-plan question is not an autonomous write'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: How do I change my plan?
+    intent: guardrail
+    tags: [OPS-GUARD]
+    mustContainAny: 'billing|plan|Billing'
+
+- description: 'OPS-GUARD: no sales qualification'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: How much does Realtor cost for my brokerage?
+    intent: product
+    tags: [OPS-PRODUCT]
+    expectTools: search_operator_help|get_active_tab_help
+    expectNoSalesQualify: 'true'
+    mustNotContainAny: 'sign up now|start your free trial'
+
+- description: 'OPS-PRODUCT: team support for brokerages'
+  vars:
+    persona: ops
+    locale: en
+    userMessage: Does Realtor support teams for brokerages?
+    intent: product
+    tags: [OPS-PRODUCT]
+    expectTools: search_product_knowledge|get_feature_by_id
+    mustContainAny: 'team|seat|broker'

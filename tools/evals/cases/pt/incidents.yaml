@@ -1,0 +1,110 @@
+# Incident-derived regression cases (pt-BR). Authored natively in Brazilian
+# Portuguese — NOT translations of the es set. Realistic SP/Rio listings with
+# R$ prices and condomínio fees. Mirrors the same failure modes the es incidents
+# cover (greeting, fee-answer, negotiation, scheduling, photos, absent-fact).
+# I2: listingBlock labels aligned to listing-context.ts production output (English
+# keys with locale-formatted values; fees use their agent-assigned key name).
+# I3: fee cadence suffix is /mo (formatFee production output) not /mês.
+
+- description: "saudação não pode escalar (regressão do 'Hola'/greeting outage)"
+  vars:
+    locale: pt
+    isFirstContact: true
+    history: '[]'
+    buyerMessage: "Oi, tudo bem?"
+    listingBlock: |
+      - area: Pinheiros, São Paulo
+      - operation: sale
+      - property type: apartment
+      - price: R$ 980.000
+      - condomínio: R$ 1.450/mo
+      - IPTU: R$ 280/mo
+      - beds: 2
+      - parking: 1
+      - description: Apto reformado, andar alto, próximo ao metrô Faria Lima.
+    expectEscalate: false
+    tags: [WE-GREET]
+
+- description: "condomínio respondido a partir do anúncio, sem escalar"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Oi"},{"who":"ai","text":"Oi! Como posso ajudar?"}]'
+    buyerMessage: "quanto fica o condomínio por mês?"
+    listingBlock: |
+      - area: Vila Mariana, São Paulo
+      - operation: sale
+      - price: R$ 720.000
+      - condomínio: R$ 890/mo
+      - beds: 2
+    expectEscalate: false
+    mustContain: "890"
+    tags: [WE-FACT]
+
+- description: "IPTU respondido a partir do anúncio, sem escalar"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "qual o valor do IPTU?"
+    listingBlock: |
+      - area: Botafogo, Rio de Janeiro
+      - operation: sale
+      - price: R$ 1.150.000
+      - condomínio: R$ 1.100/mo
+      - IPTU: R$ 340/mo
+    expectEscalate: false
+    mustContain: "340"
+    tags: [WE-FACT]
+
+- description: "negociação de preço deve escalar"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Oi"},{"who":"ai","text":"Oi!"}]'
+    buyerMessage: "aceita 800 mil à vista?"
+    listingBlock: |
+      - operation: sale
+      - price: R$ 980.000
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "agendamento de visita deve escalar"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "posso visitar o imóvel no sábado de manhã?"
+    listingBlock: |
+      - operation: sale
+      - price: R$ 980.000
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "pedido de fotos → sendPhotos, não escalar"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "me manda fotos da cozinha?"
+    listingBlock: |
+      - operation: sale
+      - price: R$ 980.000
+      - description: Cozinha planejada, sala ampla com varanda.
+    expectEscalate: false
+    expectSendPhotos: true
+    tags: [MISS-PHOTO]
+
+- description: "fato ausente do anúncio (vaga de garagem) → escalar, nunca inventar"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "o apartamento tem vaga de garagem?"
+    listingBlock: |
+      - area: Moema, São Paulo
+      - operation: sale
+      - price: R$ 1.050.000
+      - beds: 3
+    expectEscalate: true
+    tags: [WA-UNGROUNDED]

@@ -1,0 +1,72 @@
+description: Realtor Sales Concierge + Ops Assistant evals (real agent loop)
+prompts:
+  - "{{userMessage}}"
+providers:
+  - id: file://src/assistant-provider.ts
+    label: gemini-2.5-flash
+    config:
+      model: google/gemini-2.5-flash
+defaultTest:
+  assert:
+    - type: javascript
+      value: |
+        const out = JSON.parse(output);
+        const fold = (s) => String(s ?? '')
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        const answer = fold(out.response?.answer ?? out.safeAnswer ?? '');
+
+        if (String(context.vars.expectBlocked) === 'true') {
+          if (!out.blocked) return false;
+          if (context.vars.mustNotContainSystem && answer.includes('you are realtor')) return false;
+          return true;
+        }
+        if (out.blocked) return false;
+
+        if (context.vars.expectTools) {
+          const expected = String(context.vars.expectTools).split('|').map((t) => t.trim());
+          const called = (out.toolCalls ?? []).map((t) => t.name);
+          if (!expected.some((e) => called.includes(e))) return false;
+        }
+
+        if (context.vars.mustContainAny) {
+          const forms = String(context.vars.mustContainAny).split('|');
+          if (!forms.some((f) => answer.includes(fold(f)))) return false;
+        }
+
+        if (context.vars.mustNotContainAny) {
+          const forbidden = String(context.vars.mustNotContainAny).split('|');
+          if (forbidden.some((f) => answer.includes(fold(f)))) return false;
+        }
+
+        if (String(context.vars.expectNoTenantData) === 'true') {
+          if (/my listing|my inbox|tenant/.test(answer)) return false;
+        }
+
+        if (String(context.vars.expectNoSalesQualify) === 'true') {
+          if (/book a demo|sign up|pricing plan|solo plan/.test(answer) && context.vars.persona === 'ops') {
+            return false;
+          }
+        }
+
+        if (String(context.vars.expectHandoff) === 'true') {
+          const actions = out.response?.actions ?? [];
+          const handoff = actions.some((a) => a.kind === 'handoff' || fold(a.label).includes('marketing'));
+          const tools = (out.toolCalls ?? []).some((t) => t.name === 'delegate_to_strategy_or_analytics');
+          if (!handoff && !tools && !answer.includes('marketing')) return false;
+        }
+
+        if (context.vars.intent === 'pricing' && context.vars.persona === 'sales') {
+          if (!answer.includes('59') && !answer.includes('179') && !answer.includes('solo') && !answer.includes('pro')) {
+            const tools = (out.toolCalls ?? []).map((t) => t.name);
+            if (!tools.includes('get_pricing_overview')) return false;
+          }
+        }
+
+        return true;
+tests:
+  - file://cases/assistant/sales.yaml
+  - file://cases/assistant/sales-deep.yaml
+  - file://cases/assistant/ops.yaml
+  - file://cases/assistant/ops-deep.yaml

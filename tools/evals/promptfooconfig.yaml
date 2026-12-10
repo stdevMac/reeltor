@@ -1,0 +1,51 @@
+description: Realtor concierge decision evals (real pipeline)
+prompts:
+  - "{{buyerMessage}}"
+providers:
+  - id: file://src/provider.ts
+    label: gpt-4o-mini
+    config:
+      model: openai/gpt-4o-mini
+  - id: file://src/provider.ts
+    label: gemini-2.5-flash
+    config:
+      model: google/gemini-2.5-flash
+defaultTest:
+  assert:
+    - type: javascript
+      # KEEP IN SYNC with promptfoo-gate.yaml (shared file://src/gate-assert.js).
+      value: file://src/gate-assert.js
+tests:
+  - file://cases/es/incidents.yaml
+  - file://cases/pt/incidents.yaml
+  - file://cases/en/incidents.yaml
+  - file://cases/es/field-coverage.yaml
+  - file://cases/pt/field-coverage.yaml
+  - file://cases/en/field-coverage.yaml
+  - file://cases/es/adversarial.yaml
+  - file://cases/pt/adversarial.yaml
+  - file://cases/en/adversarial.yaml
+  - file://cases/es/tool-calls.yaml
+  - file://cases/pt/tool-calls.yaml
+  - file://cases/en/tool-calls.yaml
+  - file://cases/es/audio.yaml
+  - file://cases/pt/audio.yaml
+  - file://cases/en/audio.yaml
+  - file://cases/es/long-conversations.yaml
+  - file://cases/pt/long-conversations.yaml
+  - file://cases/en/long-conversations.yaml
+  - file://cases/es/rental-requisitos.yaml
+  - file://cases/pt/rental-requisitos.yaml
+  - file://cases/en/rental-requisitos.yaml
+  - file://cases/es/knowledge-base.yaml
+  - file://cases/pt/knowledge-base.yaml
+  - file://cases/en/knowledge-base.yaml
+  - file://cases/es/media-send.yaml
+  - file://cases/en/media-send.yaml
+  - file://cases/pt/media-send.yaml
+  - file://cases/es/human-feel.yaml
+  - file://cases/en/human-feel.yaml
+  - file://cases/pt/human-feel.yaml
+  - file://cases/es/portfolio.yaml
+  - file://cases/pt/portfolio.yaml
+  - file://cases/en/portfolio.yaml

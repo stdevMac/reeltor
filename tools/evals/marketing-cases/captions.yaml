@@ -1,0 +1,60 @@
+- description: "es-AR open house keeps voseo-friendly visit phrasing"
+  vars:
+    lang: es-AR
+    template: open_house
+    propertyType: apartment
+    addressPublic: Palermo, CABA
+    price: USD 280.000
+    beds: 3
+    baths: 2
+    m2: 78
+    amenities: pileta, gimnasio, SUM
+    toneSummary: Cercano, profesional, directo.
+    openHouseWhen: Sábado 15:00
+    expectNoFallback: true
+    mustContainAny: "Palermo|visita|sábado|Sábado"
+    mustNotContainAny: "Agenda una visita|Contáctame"
+
+- description: "es-MX just listed avoids Argentine voseo"
+  vars:
+    lang: es-MX
+    template: just_listed
+    propertyType: apartment
+    neighborhood: Polanco
+    price: MXN 8,900,000
+    beds: 2
+    baths: 2
+    amenities: terraza, seguridad
+    expectNoFallback: true
+    mustContainAny: "Polanco|visita|Agenda"
+    mustNotContainAny: "Escribime|querés|vos"
+
+- description: "pt-BR price improvement stays Portuguese"
+  vars:
+    lang: pt-BR
+    template: price_improved
+    propertyType: apartamento
+    neighborhood: Jardins
+    price: BRL 1.250.000
+    oldPrice: BRL 1.320.000
+    beds: 2
+    baths: 2
+    amenities: varanda, portaria
+    expectNoFallback: true
+    mustContainAny: "Jardins|preço|valor"
+    mustNotContainAny: "Escribime|visita conmigo|tour"
+
+- description: "en-GB open house uses British property language"
+  vars:
+    lang: en-GB
+    template: open_house
+    propertyType: flat
+    addressPublic: Chelsea, London
+    price: GBP 1,250,000
+    beds: 2
+    baths: 2
+    amenities: terrace, lift
+    openHouseWhen: Saturday 11:00
+    expectNoFallback: true
+    mustContainAny: "Chelsea|viewing|property|Saturday"
+    mustNotContainAny: "schedule a tour|showing"

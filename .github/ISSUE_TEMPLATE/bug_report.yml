@@ -1,0 +1,90 @@
+name: Bug report
+description: Something in Realtor is broken or behaves differently from what the docs describe.
+title: "bug: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug.
+
+        - **Security vulnerability?** Do not open a public issue — follow `SECURITY.md`.
+        - **Setup or self-hosting question?** Use GitHub Discussions instead.
+        - **Redact** API keys, passwords, webhook secrets, and client personal data before submitting.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Where does the issue occur?
+      options:
+        - Listings, storefront, or public pages
+        - Video studio (FFmpeg Ken-Burns / AI video / TTS)
+        - Photo touch-up or marketing posters
+        - Portal URL import or paste-text importer
+        - Buyer inbox, web chat, Telegram, or WhatsApp
+        - Viewing calendar or notifications
+        - First-run setup wizard (/setup) or Integrations Hub
+        - Installation, Docker Compose, backups, or PaaS templates
+        - Translations and locales (en / es-AR / pt-BR)
+        - Documentation
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly. Attach screenshots if relevant (blur any personal data).
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Boot with `./deploy/install.sh --domain localhost --demo --build`
+        2. Open ...
+        3. Click ...
+        4. Observe error
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Realtor version
+      description: Release tag (e.g. v1.0.0) or commit SHA.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment method
+      options:
+        - Self-host Docker Compose (deploy/install.sh)
+        - Render / Railway / Coolify / Dokploy
+        - Built locally from source
+        - Local development (pnpm dev)
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Paste `docker compose logs web worker` or browser console output. Redact all secrets.
+      render: shell
+    validations:
+      required: false

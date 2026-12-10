@@ -1,0 +1,18 @@
+# Human-feel regression for pt-BR: keep the answer in the buyer's language and
+# avoid terse acknowledgements when the listing contains the fact.
+- description: "pet policy answer stays pt-BR and sounds complete"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "Aceita pet?"
+    listingBlock: |
+      - bairro: Jardins, São Paulo
+      - operação: aluguel
+      - tipo: apartamento
+      - preço: BRL 8.500/mês
+      - descrição: Apartamento mobiliado, varanda ampla, aceita pet de pequeno porte.
+    expectEscalate: false
+    mustContainAny: "pet|pequeno"
+    expectFullAnswer: true
+    tags: [TONE, WE-FACT]

@@ -1,0 +1,197 @@
+'use client';
+
+import { useCallback, useRef, useState } from 'react';
+import Image from 'next/image';
+
+const MAX_FILE_MB = 20;
+const MAX_FILES = 20;
+
+interface UploadedPhoto {
+  r2Key: string;
+  intentToken: string;
+  previewUrl: string;
+}
+
+interface PhotoUploadLabels {
+  dropHint: string;
+  uploading: string;
+  remove: string;
+  tooLarge: string;
+  tooMany: string;
+  uploadFailed: string;
+}
+
+interface PhotoUploadProps {
+  labels: PhotoUploadLabels;
+}
+
+export function PhotoUpload({ labels }: PhotoUploadProps) {
+  const [photos, setPhotos] = useState<UploadedPhoto[]>([]);
+  const [uploading, setUploading] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const upload = useCallback(
+    async (files: File[]) => {
+      setError(null);
+      const remaining = MAX_FILES - photos.length;
+      if (remaining <= 0) {
+        setError(labels.tooMany);
+        return;
+      }
+      const batch = files.slice(0, remaining);
+      setUploading((n) => n + batch.length);
+
+      for (const file of batch) {
+        if (file.size > MAX_FILE_MB * 1024 * 1024) {
+          setError(labels.tooLarge);
+          setUploading((n) => n - 1);
+          continue;
+        }
+        try {
+          const res = await fetch('/api/upload-url', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              filename: file.name,
+              contentType: file.type || 'image/jpeg',
+              sizeBytes: file.size,
+            }),
+          });
+          if (!res.ok) throw new Error('upload_url_failed');
+          const { key, url, intentToken } = (await res.json()) as {
+            key: string;
+            url: string;
+            intentToken: string;
+          };
+
+          // Check the storage PUT. A failed upload that we ignored would
+          // persist a photo row pointing at an object that never landed.
+          const put = await fetch(url, {
+            method: 'PUT',
+            body: file,
+            headers: { 'Content-Type': file.type || 'image/jpeg' },
+          });
+          if (!put.ok) throw new Error('r2_put_failed');
+
+          const previewUrl = URL.createObjectURL(file);
+          setPhotos((prev) => [
+            ...prev,
+            { r2Key: key, intentToken, previewUrl },
+          ]);
+        } catch {
+          setError(labels.uploadFailed);
+        } finally {
+          setUploading((n) => n - 1);
+        }
+      }
+    },
+    [photos.length, labels.tooLarge, labels.tooMany, labels.uploadFailed],
+  );
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      setIsDragOver(false);
+      const files = Array.from(e.dataTransfer.files).filter((f) =>
+        f.type.startsWith('image/'),
+      );
+      if (files.length > 0) void upload(files);
+    },
+    [upload],
+  );
+
+  const handleChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const files = Array.from(e.target.files ?? []);
+      if (files.length > 0) void upload(files);
+      e.target.value = '';
+    },
+    [upload],
+  );
+
+  const removePhoto = useCallback((index: number) => {
+    setPhotos((prev) => {
+      const removed = prev[index];
+      if (removed) URL.revokeObjectURL(removed.previewUrl);
+      return prev.filter((_, i) => i !== index);
+    });
+  }, []);
+
+  return (
+    <div>
+      {photos.map((p) => (
+        <span key={p.r2Key} className="hidden">
+          <input type="hidden" name="photoKeys" value={p.r2Key} />
+          <input
+            type="hidden"
+            name="photoIntentTokens"
+            value={p.intentToken}
+          />
+        </span>
+      ))}
+
+      <div
+        onDrop={handleDrop}
+        onDragOver={(e) => e.preventDefault()}
+        onDragEnter={() => setIsDragOver(true)}
+        onDragLeave={() => setIsDragOver(false)}
+        onClick={() => inputRef.current?.click()}
+        className={`cursor-pointer rounded-lg border border-dashed px-6 py-8 text-center transition ${
+          isDragOver
+            ? 'border-sand-300/40 bg-white/[0.06]'
+            : 'border-white/15 bg-white/[0.02] hover:border-white/25 hover:bg-white/[0.04]'
+        }`}
+      >
+        <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-400">
+          {uploading > 0 ? labels.uploading : labels.dropHint}
+        </p>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          aria-label={labels.dropHint}
+          onChange={handleChange}
+          className="hidden"
+        />
+      </div>
+
+      {error && (
+        <p className="mt-2 text-[12.5px] text-rose-300">{error}</p>
+      )}
+
+      {photos.length > 0 && (
+        <div className="mt-4 grid grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-8">
+          {photos.map((photo, i) => (
+            <div
+              key={photo.r2Key}
+              className="group relative aspect-square overflow-hidden rounded-md bg-white/[0.04]"
+            >
+              <Image
+                src={photo.previewUrl}
+                alt=""
+                fill
+                sizes="96px"
+                className="object-cover"
+                unoptimized
+              />
+              <button
+                type="button"
+                aria-label={labels.remove}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  removePhoto(i);
+                }}
+                className="absolute right-1 top-1 hidden rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] text-white group-hover:block"
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

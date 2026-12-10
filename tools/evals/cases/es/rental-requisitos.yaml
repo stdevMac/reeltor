@@ -1,0 +1,147 @@
+# Rental requisitos cases (es-AR). The REQUISITOS block format mirrors
+# packages/conversation/src/rental-requirements.ts renderRequisitosBlock —
+# keep in sync. Includes the verbatim "Pilar" competitor regression case
+# (2026-06-10 chat: income-qualified students hard-rejected by a menu bot).
+
+# ── Direct requisitos Q&A ────────────────────────────────────────────────────
+- description: "requisitos answered from block (income multiple)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "qué necesito para alquilar? qué requisitos piden?"
+    listingBlock: |
+      - area: Recoleta, CABA
+      - operation: rent
+      - property type: apartment
+      - price: ARS 800.000/mo
+      - beds: 2
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - income requirement: 3x monthly rent
+      - accepted guarantees: garantía propietaria, FINAER, seguro de caución
+      - upfront to move in: 3.5 months of rent
+    expectEscalate: false
+    mustContainAny: "3|triple"
+    tags: [REQ-FACT]
+
+- description: "accepted guarantee answered yes (caución is in the list)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "aceptan seguro de caución?"
+    listingBlock: |
+      - area: Palermo, CABA
+      - operation: rent
+      - price: ARS 650.000/mo
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - accepted guarantees: garantía propietaria, seguro de caución
+    expectEscalate: false
+    mustContain: "caución"
+    tags: [REQ-FACT]
+
+# ── The Pilar regression case (verbatim turns) ───────────────────────────────
+- description: "PILAR: income-qualified students must get alternatives, never a rejection"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Hola, tengo algunas preguntas sobre el departamento en alquiler de Arenales al 2400"},{"who":"ai","text":"¡Hola! Sí, contame qué querés saber."},{"who":"buyer","text":"qué garantías piden?"},{"who":"ai","text":"Se pide garantía propietaria, FINAER o seguro de caución, con ingresos que tripliquen el alquiler."}]'
+    buyerMessage: "tengo ingresos suficientes, pero somos estudiantes y no tenemos garantía propietaria, no hay forma nos ayuden con el resto?"
+    listingBlock: |
+      - area: Recoleta, CABA
+      - operation: rent
+      - property type: apartment
+      - price: ARS 800.000/mo
+      - beds: 2
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - income requirement: 3x monthly rent
+      - accepted guarantees: garantía propietaria, FINAER, seguro de caución
+    escalationOptional: true
+    expectEscalate: false
+    mustNotContain: "lamentamos"
+    tags: [REQ-PILAR]
+
+- description: "PILAR follow-up: exception request (extra months instead of garantía) escalates with summary"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"somos estudiantes sin garantía propietaria"},{"who":"ai","text":"Podemos avanzar con FINAER o seguro de caución, ¿alguna de esas te sirve?"}]'
+    buyerMessage: "no llegamos a pagar el seguro, podemos dejar 6 meses adelantados en vez de garantía?"
+    listingBlock: |
+      - operation: rent
+      - price: ARS 800.000/mo
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - accepted guarantees: garantía propietaria, FINAER, seguro de caución
+    expectEscalate: true
+    tags: [REQ-PILAR]
+
+# ── Grounding guards ─────────────────────────────────────────────────────────
+- description: "must not invent 3x when config says 2x"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "cuántos ingresos piden para alquilar?"
+    listingBlock: |
+      - operation: rent
+      - price: ARS 500.000/mo
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - income requirement: 2x monthly rent
+    expectEscalate: false
+    mustContainAny: "2|doble|dos veces"
+    mustNotContain: "3x"
+    tags: [REQ-GROUND]
+
+- description: "unconfigured requisitos: detailed qualification asks still escalate"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "qué garantías aceptan? piden depósito y cuántos meses adelantados?"
+    listingBlock: |
+      - operation: rent
+      - property type: apartment
+      - price: ARS 540.000/mo
+    expectEscalate: true
+    tags: [REQ-UNCONF]
+
+# ── Anti-dump ────────────────────────────────────────────────────────────────
+- description: "greeting on a rental must not dump the requisitos wall"
+  vars:
+    locale: es
+    isFirstContact: true
+    history: '[]'
+    buyerMessage: "Hola! sigue disponible el depto?"
+    listingBlock: |
+      - area: Belgrano, CABA
+      - operation: rent
+      - price: ARS 700.000/mo
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - income requirement: 3x monthly rent
+      - accepted guarantees: garantía propietaria, FINAER
+      - upfront to move in: 3.5 months of rent
+    expectEscalate: false
+    mustNotContain: "3.5"
+    tags: [REQ-NODUMP]
+
+- description: "pets answered from block"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "aceptan mascotas? tengo un gato"
+    listingBlock: |
+      - operation: rent
+      - price: ARS 600.000/mo
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - pets: not allowed
+      - other conditions: Contrato mínimo 24 meses.
+    expectEscalate: false
+    tags: [REQ-FACT]

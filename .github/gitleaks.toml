@@ -1,0 +1,41 @@
+# gitleaks configuration for CI (`audit` job) and cleanroom OSS export.
+# Extends upstream default rules with narrow allowlists for synthetic test
+# fixtures and documented example templates.
+title = "Realtor gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Unit and integration tests: silence generic-api-key heuristic only"
+targetRules = ["generic-api-key"]
+paths = [
+  '''(^|/)[^/]+\.test\.(?:[cm]?js|jsx|tsx?)$''',
+  '''(^|/)[^/]+\.spec\.(?:[cm]?js|jsx|tsx?)$''',
+  '''(^|/)tests/''',
+  '''(^|/)__tests__/''',
+]
+
+[[allowlists]]
+description = "Tests and fixtures: visibly synthetic placeholder values"
+condition = "AND"
+paths = [
+  '''(^|/)[^/]+\.test\.(?:[cm]?js|jsx|tsx?)$''',
+  '''(^|/)[^/]+\.spec\.(?:[cm]?js|jsx|tsx?)$''',
+  '''(^|/)tests/''',
+  '''(^|/)__tests__/''',
+]
+regexes = [
+  '''(?i)(?:fake|dummy|example|placeholder|mock|sample|invalid|redacted|notreal|hermetic|changeme|x{6,}|0{8,}|1234567|abcdef)''',
+]
+
+[[allowlists]]
+description = "Example env templates with explicit changeme/dev-only placeholders"
+condition = "AND"
+paths = [
+  '''^\.env\.example$''',
+  '''^deploy/\.env\.example$''',
+]
+regexes = [
+  '''(?i)(?:changeme|dev-only|placeholder|example)''',
+]

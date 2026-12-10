@@ -1,0 +1,32 @@
+{
+  "name": "@reeltor/listings",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./markets": "./src/markets.ts",
+    "./money": "./src/money.ts",
+    "./public-title": "./src/public-title.ts",
+    "./qualification": "./src/qualification.ts",
+    "./feeds": "./src/feeds/index.ts",
+    "./geo": "./src/geo/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run --no-file-parallelism --maxWorkers=1 --minWorkers=1",
+    "typecheck": "tsc --noEmit",
+    "build": "echo 'source-mode workspace; no build'"
+  },
+  "dependencies": {
+    "@reeltor/db": "workspace:*",
+    "drizzle-orm": "0.45.2",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.5"
+  }
+}

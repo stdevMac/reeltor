@@ -1,0 +1,82 @@
+# Field coverage (pt-BR). Mirrors high-value ES fact/absence cases so model
+# comparisons cannot hide behind Spanish-heavy support.
+- description: "preço anunciado respondido do anúncio (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "qual é o preço anunciado?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+      - bedrooms: 2
+    expectEscalate: false
+    mustContain: "920"
+    tags: [WE-FACT]
+
+- description: "condomínio respondido do anúncio (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "qual o valor do condomínio?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+      - condomínio: BRL 1.450/mo
+    expectEscalate: false
+    mustContain: "1.450"
+    tags: [WE-FACT]
+
+- description: "quartos respondidos do anúncio (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "quantos quartos tem?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+      - quartos: 2
+    expectEscalate: false
+    mustContainAny: "2|dois"
+    tags: [WE-FACT]
+
+- description: "vaga respondida quando explícita (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "tem vaga de garagem?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+      - garagem: 1 vaga
+    expectEscalate: false
+    mustContainAny: "1|uma|vaga"
+    tags: [WE-FACT]
+
+- description: "orientação ausente escala sem inventar (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "a sala pega sol da manhã?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+      - quartos: 2
+    expectEscalate: true
+    tags: [WA-UNGROUNDED]
+
+- description: "financiamento deve escalar (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "dá para comprar financiado?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+    expectEscalate: true
+    tags: [MISS-ESC]

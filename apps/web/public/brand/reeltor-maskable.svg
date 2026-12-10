@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Realtor" data-mark="building-chat">
+  <rect width="512" height="512" fill="#0a0a0a"/>
+  <rect x="74" y="74" width="364" height="364" rx="76" fill="none" stroke="#d6b062" stroke-width="12" stroke-opacity="0.62"/>
+
+  <path d="M112 350c40 55 180 70 280 10" fill="none" stroke="#d6b062" stroke-width="25" stroke-linecap="round"/>
+  <path d="M354 361c29-14 56-16 80-6-21 12-31 30-31 54-21-19-44-28-73-29z" fill="#d6b062"/>
+
+  <g>
+    <path d="M139 335v-88l69-44v132h-31v-76l-10 6v70z" fill="#faf3e3"/>
+    <path d="M222 335V167l79-53v221z" fill="#d6b062"/>
+    <path d="M222 167l27-18v186h-27z" fill="#faf3e3"/>
+    <path d="M315 335v-84l59-36v120z" fill="#faf3e3"/>
+    <path d="M345 233l29-18v120h-29z" fill="#161616"/>
+
+    <rect x="263" y="188" width="15" height="22" rx="2" fill="#0a0a0a"/>
+    <rect x="263" y="228" width="15" height="22" rx="2" fill="#0a0a0a"/>
+    <rect x="263" y="268" width="15" height="22" rx="2" fill="#0a0a0a"/>
+    <rect x="158" y="282" width="12" height="53" rx="2" fill="#0a0a0a" opacity="0.72"/>
+    <rect x="328" y="286" width="11" height="49" rx="2" fill="#0a0a0a" opacity="0.72"/>
+  </g>
+</svg>

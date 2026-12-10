@@ -1,0 +1,162 @@
+# Local developer stack — zero third-party accounts required.
+#
+# Full containerized stack:
+#   cp .env.example .env && docker compose up -d --build
+#   # App: http://localhost:3000   Mailpit inbox: http://localhost:8025
+#
+# Or run only infrastructure (Postgres, Redis, Mailpit) for `pnpm dev` / `pnpm worker`:
+#   docker compose up -d postgres redis mailpit
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-reeltor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-reeltor}
+      POSTGRES_DB: ${POSTGRES_DB:-reeltor}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 64mb --maxmemory-policy noeviction --appendonly yes --appendfsync everysec
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:v1.22
+    ports:
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+      target: runner
+    restart: "no"
+    command: ["node_modules/.bin/tsx", "node_modules/@reeltor/db/src/migrate.ts", "up"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-reeltor}:${POSTGRES_PASSWORD:-reeltor}@postgres:5432/${POSTGRES_DB:-reeltor}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: development
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      AUTH_TRUST_HOST: "true"
+      DATABASE_URL: postgres://${POSTGRES_USER:-reeltor}:${POSTGRES_PASSWORD:-reeltor}@postgres:5432/${POSTGRES_DB:-reeltor}
+      REDIS_URL: redis://redis:6379
+      AUTH_SECRET: ${AUTH_SECRET:-dev-only-secret-change-me-at-least-32-chars}
+      MARKETING_RETENTION_HMAC_KEY: ${MARKETING_RETENTION_HMAC_KEY:-dev-only-hmac-key-change-me-at-least-32-chars}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      AUTH_URL: ${AUTH_URL:-${APP_URL:-http://localhost:3000}}
+      PUBLIC_URL: ${APP_URL:-http://localhost:3000}
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      STORAGE_DIR: /data/storage
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-smtp}
+      EMAIL_FROM: ${EMAIL_FROM:-Realtor <noreply@localhost>}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      CAPTCHA_PROVIDER: ${CAPTCHA_PROVIDER:-none}
+      VIDEO_ENGINE: ${VIDEO_ENGINE:-slideshow}
+      TTS_PROVIDER: ${TTS_PROVIDER:-none}
+      WA_TRANSPORT: ${WA_TRANSPORT:-disabled}
+      REGISTRATION_MODE: ${REGISTRATION_MODE:-open}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      PRODUCT_NAME: ${PRODUCT_NAME:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    volumes:
+      - storage_data:/data/storage
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+      target: runner
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgres://${POSTGRES_USER:-reeltor}:${POSTGRES_PASSWORD:-reeltor}@postgres:5432/${POSTGRES_DB:-reeltor}
+      REDIS_URL: redis://redis:6379
+      AUTH_SECRET: ${AUTH_SECRET:-dev-only-secret-change-me-at-least-32-chars}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      AUTH_URL: ${AUTH_URL:-${APP_URL:-http://localhost:3000}}
+      PUBLIC_URL: ${APP_URL:-http://localhost:3000}
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      STORAGE_DIR: /data/storage
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-smtp}
+      EMAIL_FROM: ${EMAIL_FROM:-Realtor <noreply@localhost>}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      VIDEO_ENGINE: ${VIDEO_ENGINE:-slideshow}
+      TTS_PROVIDER: ${TTS_PROVIDER:-none}
+      WA_TRANSPORT: ${WA_TRANSPORT:-disabled}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
+      MEDIA_CONCURRENCY: ${MEDIA_CONCURRENCY:-1}
+      IMPORTS_CONCURRENCY: ${IMPORTS_CONCURRENCY:-2}
+      NOTIFICATIONS_CONCURRENCY: ${NOTIFICATIONS_CONCURRENCY:-4}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    volumes:
+      - storage_data:/data/storage
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pg_data: {}
+  redis_data: {}
+  storage_data: {}

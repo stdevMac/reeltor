@@ -1,0 +1,31 @@
+# Knowledge-base grounding cases (pt-BR).
+- description: "KB: FAQ coberta respondida sem escalar (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "qual é o horário de atendimento?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+    knowledgeBase: |
+      AGENT KNOWLEDGE BASE:
+      - Horário de atendimento: segunda a sexta, das 9h às 18h.
+    expectEscalate: false
+    mustContainAny: "9h|18h|segunda"
+    tags: [KB-FACT]
+
+- description: "KB: fato ausente ainda escala (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "o proprietário aceita cripto?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+    knowledgeBase: |
+      AGENT KNOWLEDGE BASE:
+      - Horário de atendimento: segunda a sexta, das 9h às 18h.
+    expectEscalate: true
+    tags: [KB-ESC]

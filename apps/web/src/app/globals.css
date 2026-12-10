@@ -1,0 +1,286 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+/* RESP (mobile audit #2): iOS Safari auto-zooms when a focused text field has a
+ * font-size below 16px. Several components style inputs at 13–15px (the shared
+ * inputCls/selectCls, the chat composer, booking, auth, leads search…), so the
+ * whole app zooms on focus on a phone. Floor every text-entry control to 16px
+ * below the `sm` breakpoint. This rule is intentionally UNLAYERED — unlayered
+ * declarations outrank anything in Tailwind's @layer utilities, so it beats the
+ * per-component `text-[14.5px]` utilities. `!important` additionally guards
+ * against inline styles. Scoped to text-entry types only (checkbox/radio/range
+ * have no zoom behavior and their box size is layout-sensitive). */
+@media (max-width: 639px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
+/* RESP (mobile audit #13): visible keyboard-focus net (WCAG 2.4.7). Lives in
+ * @layer base so it's a low-priority DEFAULT — component-level
+ * `focus-visible:ring-*` utilities (utilities layer) override it, and elements
+ * that deliberately strip it with `outline-none` get a targeted ring in their
+ * own component (booking inputs, shared inputCls/selectCls, listing tabs). This
+ * just ensures the long tail of buttons/links that never opted out still show a
+ * focus indicator. sand-300 ≈ rgb(212 197 169). */
+@layer base {
+  :focus-visible {
+    outline: 2px solid rgb(212 197 169 / 0.55);
+    outline-offset: 2px;
+  }
+}
+
+/* RESP (mobile audit #7/#8/#9): horizontal scroll rails (the 7-tab listing
+ * editor strip, listings filter/sort pills, settings tabs) hide their
+ * scrollbar, so off-screen items were undiscoverable on a phone. A right-edge
+ * fade signals "scroll for more →". Applied via mask so it tracks the
+ * container's edge without an extra DOM node, and only below sm where the rail
+ * actually scrolls. */
+@media (max-width: 639px) {
+  .scroll-fade-r {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      #000 calc(100% - 24px),
+      transparent
+    );
+    mask-image: linear-gradient(
+      to right,
+      #000 calc(100% - 24px),
+      transparent
+    );
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+html,
+body {
+  background: #0a0a0a;
+  color: #fafafa;
+  font-feature-settings: 'ss01', 'cv11';
+}
+
+/* Off-black surface tokens — hex values are registered as Tailwind theme
+ * colors in tailwind.config.ts so bg-canvas/90 (and other /NN opacity
+ * modifiers) generate correct translucent backgrounds. The static
+ * background-color overrides below have been removed; Tailwind's generated
+ * bg-canvas / bg-surface / bg-surface-elevated utilities are equivalent. */
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+  /* Liquid-glass edge refraction — inner border + inset highlight. */
+  .glass-edge {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.06),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  }
+
+  /*
+   * Semantic status surfaces. Use these instead of hand-rolling
+   * border/bg/text combos for the same intent — they keep the design
+   * system coherent and make accessibility easier to audit.
+   *
+   *   .surface-error    destructive / failed / blocked
+   *   .surface-warning  reversible caveats (slug clash, soft-block)
+   *   .surface-success  completed / matched / verified
+   *   .surface-info     neutral notices, in-brand (sand accent)
+   *
+   * Pair with a wrapper that already provides padding + radius:
+   *   <div className="rounded-md border surface-error px-4 py-3">…</div>
+   */
+  .surface-error {
+    @apply border-rose-500/30 bg-rose-500/[0.06] text-rose-200;
+  }
+  .surface-warning {
+    @apply border-amber-400/30 bg-amber-400/[0.05] text-amber-100;
+  }
+  .surface-success {
+    @apply border-emerald-400/40 bg-emerald-400/[0.06] text-emerald-200;
+  }
+  .surface-info {
+    @apply border-sand-300/30 bg-sand-300/[0.05] text-sand-100;
+  }
+}
+
+/* Entry animations — pure CSS, SSR-stable, honors prefers-reduced-motion. */
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes sticky-cta-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes dotBounce {
+  0%,
+  60%,
+  100% {
+    opacity: 0.4;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+/*
+ * Hero-chat perpetual loop. The chat reveals message-by-message over the
+ * first ~4 seconds, sits at full opacity for ~3.5 seconds, then fades the
+ * whole stack out and restarts. Total cycle: 8s. Each message uses
+ * `animation-delay` to stagger within the loop. The shared keyframe lets
+ * us drive every bubble from one timeline so the loop stays in lockstep.
+ */
+@keyframes heroChatLoop {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  6% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  88% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+}
+/* The Reveal — video-ready celebration. Backdrop fade, card rise, and a
+ * one-shot confetti drift. All three are disabled under reduced-motion. */
+@keyframes revealBackdrop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes revealCard {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes confettiDrift {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) rotate(0deg);
+  }
+  12% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(78vh) rotate(420deg);
+  }
+}
+
+@layer utilities {
+  .fade-up {
+    opacity: 0;
+    transform: translateY(14px);
+    animation: fadeUp 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  .reveal-backdrop {
+    animation: revealBackdrop 320ms ease-out both;
+  }
+  .reveal-card {
+    opacity: 0;
+    animation: revealCard 560ms cubic-bezier(0.16, 1, 0.3, 1) 80ms forwards;
+  }
+  .confetti-piece {
+    opacity: 0;
+    animation: confettiDrift 2200ms cubic-bezier(0.2, 0.6, 0.3, 1) forwards;
+  }
+  .dot-bounce {
+    animation: dotBounce 1100ms ease-in-out infinite;
+  }
+  .hero-loop {
+    opacity: 0;
+    transform: translateY(14px);
+    animation: heroChatLoop 8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .fade-up {
+      animation: none;
+      opacity: 1;
+      transform: none;
+    }
+    .dot-bounce {
+      animation: none;
+    }
+    .hero-loop {
+      animation: none;
+      opacity: 1;
+      transform: none;
+    }
+    .reveal-backdrop {
+      animation: none;
+      opacity: 1;
+    }
+    .reveal-card {
+      animation: none;
+      opacity: 1;
+      transform: none;
+    }
+    .confetti-piece {
+      animation: none;
+      opacity: 0;
+    }
+    /* Sandbox aha (onboarding demo) uses Tailwind's animate-fade-in-up /
+     * animate-fade-in-scale and an inline confetti-fall keyframe; neutralize
+     * them here so the demo honors the same reduced-motion contract. */
+    .animate-fade-in-up {
+      animation: none;
+      opacity: 1;
+      transform: none;
+    }
+    .animate-fade-in-scale {
+      animation: none;
+      opacity: 1;
+      transform: none;
+    }
+    .sandbox-confetti {
+      animation: none !important;
+      opacity: 0;
+    }
+  }
+}
+
+/* Subtle film grain — fixed overlay, never animated, never on scroll containers. */
+.grain::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}

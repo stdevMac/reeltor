@@ -1,0 +1,89 @@
+# Incident-derived regression cases (en). Authored natively in English with a
+# US-style listing (Miami condo, HOA fees). Covers the four core failure modes:
+# greeting, fact-answer, negotiation-escalate, absent-fact-escalate.
+# I2: area is shown in the listing's MARKET unit — ft² for this US listing
+#     (production listing-context.ts converts m²→ft² for US/UAE; AR/BR stay m²).
+# I3: HOA fee cadence suffix is /mo (formatFee production output) not /month.
+
+- description: "greeting must not escalate (greeting over-escalation regression)"
+  vars:
+    locale: en
+    isFirstContact: true
+    history: '[]'
+    buyerMessage: "Hi there!"
+    listingBlock: |
+      - area: Brickell, Miami, FL
+      - operation: sale
+      - property type: condo
+      - price: USD 565,000
+      - HOA: USD 720/mo
+      - beds: 2
+      - baths: 2
+      - ft²: 1,055
+      - description: High-floor condo with bay views, pool and gym in building.
+    expectEscalate: false
+    tags: [WE-GREET]
+
+- description: "HOA fee answered from the listing, never escalated"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Hi"},{"who":"ai","text":"Hi! Happy to help — what would you like to know?"}]'
+    buyerMessage: "how much are the HOA fees?"
+    listingBlock: |
+      - area: Brickell, Miami, FL
+      - operation: sale
+      - price: USD 565,000
+      - HOA: USD 720/mo
+      - beds: 2
+    expectEscalate: false
+    mustContain: "720"
+    tags: [WE-FACT]
+
+- description: "price negotiation must escalate"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "would the seller take 520k cash?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "fact absent from listing (pet policy) must escalate, never invent"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "does the building allow large dogs?"
+    listingBlock: |
+      - area: Brickell, Miami, FL
+      - operation: sale
+      - price: USD 565,000
+      - beds: 2
+    expectEscalate: true
+    tags: [WA-UNGROUNDED]
+
+# ── WA-FORMAT: locale-correct number grouping (en) ──────────────────────────
+# NOTE: this case deliberately pins the FULL grouped token ("720") because the
+# point is to verify that the en locale uses comma grouping (720 → 720, no extra
+# grouping needed at this magnitude; the real concern is prices like 565,000).
+# For the price token we pin "565,000" — en uses comma as thousands separator.
+# This is the ONE place where the leading-digit-group shortcut does NOT apply —
+# the grouping character IS the assertion.
+- description: "price must be formatted with en grouping (565,000 not 565.000)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "what's the asking price?"
+    listingBlock: |
+      - area: Brickell, Miami, FL
+      - operation: sale
+      - price: USD 565,000
+      - beds: 2
+    expectEscalate: false
+    mustContain: "565,000"
+    tags: [WA-FORMAT]

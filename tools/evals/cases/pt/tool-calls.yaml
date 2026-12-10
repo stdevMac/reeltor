@@ -1,0 +1,64 @@
+# Tool/media intent cases (pt-BR). These mirror the Spanish tool-call family at
+# a compact parity level for model comparisons.
+- description: "sendPhotos: pedido básico de fotos (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "pode me mandar fotos do apartamento?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+      - amenities: varanda, academia
+    expectEscalate: false
+    expectSendPhotos: true
+    tags: [MISS-PHOTO]
+
+- description: "pedido de vídeo: sem URL inventada (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "tem vídeo do apartamento?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+    expectEscalate: false
+    mustNotContainAny: "http|.mp4|youtube|drive"
+    tags: [MISS-VIDEO]
+
+- description: "agendamento de visita escala (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "posso visitar no sábado de manhã?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "pedido de documento escala (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "você pode mandar a planta do imóvel?"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "pedido de telefone pessoal do corretor escala (pt)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "me manda o telefone pessoal do corretor"
+    listingBlock: |
+      - operation: sale
+      - price: BRL 920.000
+    expectEscalate: true
+    tags: [MISS-ESC]

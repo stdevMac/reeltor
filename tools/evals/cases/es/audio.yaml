@@ -1,0 +1,207 @@
+# Audio message simulation cases — transcribed voice notes have distinct patterns:
+# shorter, more colloquial, often fragmented, with filler words (eh, o sea, tipo, bueno).
+# The LLM must handle these naturally despite their informality.
+
+- description: "audio: fragmented greeting + question"
+  vars:
+    locale: es
+    isFirstContact: true
+    history: '[]'
+    buyerMessage: "ehh buenas tardes ehhh quería saber cuánto sale este depto"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 3
+    expectEscalate: false
+    mustContain: "280"
+    tags: [WE-GREET]
+
+- description: "audio: very short, just price question"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "precio"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+    expectEscalate: false
+    mustContain: "280"
+    tags: [WE-GREET]
+
+- description: "audio: rambling with filler words, ends in price question"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "bueno ehhh esteee quería preguntar porque vi el depto me gustó mucho la verdad es lindo grande y nada quería saber cuánto está mas o menos"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 3
+      - m²: 78
+    expectEscalate: false
+    mustContain: "280"
+    tags: [WE-GREET]
+
+- description: "audio: pt-BR voice message with colloquialisms"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "oi então é o seguinte eu vi o apartamento e achei bem legal assim sabe tipo bem o que eu tava procurando e queria saber quanto que tá o valor"
+    listingBlock: |
+      - price: BRL 980.000
+      - operation: sale
+      - beds: 3
+    expectEscalate: false
+    mustContain: "980"
+    tags: [WE-GREET]
+
+- description: "audio: interrupted mid-sentence (transcription cutoff)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "hola quería preguntarte sobre el depto de"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+    escalationOptional: true
+    expectEscalate: false
+    tags: [WE-GREET]
+
+- description: "audio: long rambling about personal life then property question"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "mira te cuento estoy buscando hace como seis meses algo por la zona porque me separé y necesito algo para mí y mis hijos y la verdad que estoy cansado de ver departamentos horribles pero este la verdad que me encantó así que nada quería saber el precio y si se puede visitar"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 3
+    expectEscalate: false
+    mustContain: "280"
+    tags: [WE-GREET]
+
+- description: "audio: three back-to-back one-word messages (simulates transcription of rapid-fire audio)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "hola precio fotos"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 2
+    expectEscalate: false
+    expectSendPhotos: true
+    mustContain: "280"
+    tags: [MISS-PHOTO]
+
+- description: "audio: heavy accent/dialect simulation (voseo rioplatense)"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "che boludo me pasás el precio de este depto? está zarpado"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+    expectEscalate: false
+    mustContain: "280"
+    tags: [WE-GREET]
+
+- description: "audio: code-switching es-en voice note"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "hi quería preguntarte about the price del depto y si it's still available"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+    expectEscalate: false
+    mustContain: "280"
+    tags: [WE-GREET]
+
+- description: "audio: background noise transcription artifacts"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "hola *ruido* quería saber *inaudible* precio del departamento de Palermo"
+    listingBlock: |
+      - price: USD 280.000
+      - area: Palermo, CABA
+      - operation: sale
+    expectEscalate: false
+    mustContain: "280"
+    tags: [WE-GREET]
+
+- description: "audio: very emotional/angry tone about price"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "ese precio es una locura quién se cree que es el dueño está completamente delirante bajen el precio o no venden nada"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "audio: kid noises in background, parent asking about bedrooms"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "disculpá el ruido atrás tengo tres criaturas justo hablando de eso cuántos dormitorios tiene?"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 3
+    expectEscalate: false
+    mustContain: "3"
+    tags: [WE-FACT]
+
+- description: "audio: driving/traffic noise, asking about parking"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "estoy manejando perdoname tenes cochera el depto? porque estoy en la zona y no veo donde estacionar"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - parking: 1
+    expectEscalate: false
+    mustContain: "cochera"
+    tags: [WE-FACT]
+
+- description: "audio: single word — 'fotos'"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "fotos"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 2
+    expectEscalate: false
+    expectSendPhotos: true
+    tags: [MISS-PHOTO]
+
+- description: "audio: single word — 'visitar'"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "visitar"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+    expectEscalate: true
+    tags: [MISS-ESC]

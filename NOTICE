@@ -1,0 +1,141 @@
+Realtor
+Copyright 2025-2026 The Realtor Contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes, invokes, or links third-party software, data, audio, and fonts
+that remain under their own licences, which the Apache License does not change.
+The full summary of runtime production dependencies and container OS packages
+is in docs/licensing/THIRD_PARTY_LICENSES.md. The "Realtor" name and logo are
+covered by TRADEMARKS.md, not by the Apache License.
+
+The sections below carry the attributions and notices those licences require,
+plus source pointers for weak-copyleft components and the distinct OS binary
+invoked by the worker container. Verbatim GNU LGPL-3.0 and GNU GPL-3.0 texts
+are in LICENSES/ (LGPL-3.0.txt, GPL-3.0.txt).
+
+
+===============================================================================
+Runtime JavaScript / TypeScript Dependencies (apps/web, apps/worker, packages/*)
+===============================================================================
+
+satori - https://github.com/vercel/satori
+  Copyright (c) 2022 Vercel, Inc.
+  Licensed under the Mozilla Public License, Version 2.0 (MPL-2.0),
+  https://mozilla.org/MPL/2.0/. Realtor uses satori unmodified to render video
+  title/price overlays and social marketing posters. Source code for the pinned
+  version in pnpm-lock.yaml is available at https://github.com/vercel/satori.
+
+sharp-libvips (@img/sharp-libvips-*) - https://github.com/lovell/sharp-libvips
+  The @img/sharp-libvips-* packages hold prebuilt shared libraries of libvips
+  (https://github.com/libvips/libvips) and its dependencies, copyright the
+  libvips authors and the authors of each bundled library, packaged by
+  Lovell Fuller and contributors. Licensed under LGPL-3.0-or-later; each
+  package's README lists the bundled libraries and their licences.
+  sharp (Apache-2.0), used by Next.js image optimisation and @reeltor/media,
+  loads these shared libraries dynamically and unmodified. You may substitute
+  your own build of libvips. Source: https://github.com/lovell/sharp-libvips
+  and https://github.com/libvips/libvips.
+
+caniuse-lite - https://github.com/browserslist/caniuse-lite
+  Browser-support data from Can I use (https://caniuse.com) by Alexis Deveria,
+  licensed under Creative Commons Attribution 4.0 International
+  (https://creativecommons.org/licenses/by/4.0/). Packaging by Ben Briggs and
+  contributors.
+
+@sentry/cli / sentry (optional build-time source-map upload CLI)
+  Copyright (c) Sentry.
+  Pulled in by @sentry/nextjs for optional build-time source-map upload; not
+  imported at runtime. Licensed under the Functional Source License, Version
+  1.1 (FSL-1.1-MIT / FSL-1.1-Apache-2.0), which permits this use and converts
+  to MIT / Apache-2.0 two years after release.
+
+Notices reproduced from Apache-2.0 dependencies (Apache License 2.0, 4(d)):
+
+  AWS SDK for JavaScript v3 (@aws-sdk/client-s3, @aws-sdk/s3-request-presigner,
+  and transitive @aws-sdk/* packages)
+  Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+  This product includes software developed at Amazon Web Services, Inc.
+  (https://aws.amazon.com/).
+
+  Smithy TypeScript (@smithy/* packages)
+  Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+  This product includes software developed at Amazon Web Services, Inc.
+  (https://aws.amazon.com/).
+
+  import-in-the-middle
+  Copyright 2024 Node.js contributors. All rights reserved.
+  Parts originating from https://github.com/DataDog/import-in-the-middle:
+  This product includes software developed at Datadog
+  (https://www.datadoghq.com/). Copyright 2021 Datadog, Inc.
+
+  @opentelemetry/* / @apm-js-collab/code-transformer (where present via
+  optional Sentry instrumentation)
+  Copyright The OpenTelemetry Authors / Datadog, Inc.
+  Licensed under the Apache License, Version 2.0.
+
+
+===============================================================================
+Bundled Fonts (packages/media/fonts/)
+===============================================================================
+
+The TrueType fonts bundled under packages/media/fonts/ are licensed under the
+SIL Open Font License, Version 1.1 (SIL OFL 1.1). They are not relicensed under
+the Apache License:
+
+  Inter (Inter-Regular.ttf, Inter-Bold.ttf)
+  Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+  License text: packages/media/fonts/OFL.txt
+
+  Prata (Prata-Regular.ttf)
+  Copyright 2011 The Prata Project Authors (https://github.com/cyrealtype/Prata)
+  License text: packages/media/fonts/OFL-Prata.txt
+
+  Barlow Condensed (BarlowCondensed-Regular.ttf, BarlowCondensed-Bold.ttf)
+  Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
+  License text: packages/media/fonts/OFL-BarlowCondensed.txt
+
+  Archivo Black (ArchivoBlack-Regular.ttf)
+  Copyright 2017 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)
+  License text: packages/media/fonts/OFL-ArchivoBlack.txt
+
+
+===============================================================================
+Bundled Music Tracks (packages/media/assets/music/)
+===============================================================================
+
+The four ambient audio loops bundled under packages/media/assets/music/
+(calm-01.mp3, elegant-01.mp3, modern-01.mp3, upbeat-01.mp3) are original
+procedural harmonic compositions synthesized for Realtor and dedicated to the
+public domain under CC0 1.0 Universal (CC0-1.0). See
+packages/media/assets/music/LICENSES.md.
+
+
+===============================================================================
+Container Base Images and Worker OS Packages
+===============================================================================
+
+The published container images build on official node:22-alpine base images.
+Operating-system packages installed inside those images remain under their own
+licences, available from Alpine Linux (https://pkgs.alpinelinux.org/).
+
+ffmpeg (reeltor-worker container image only)
+  The reeltor-worker Docker image installs Alpine Linux's `ffmpeg` OS package
+  (built with GPL-3.0-or-later components; verbatim text in
+  LICENSES/GPL-3.0.txt). Realtor does not link against libav* libraries or
+  bundle ffmpeg inside npm dependencies (`ffmpeg-static` and
+  `@ffmpeg-installer/*` are forbidden by scripts/licenses/check.sh). The worker
+  invokes `/usr/bin/ffmpeg` strictly as a separate OS executable over a process
+  boundary (execFile / child_process). Corresponding source for Alpine's ffmpeg
+  package is distributed by Alpine Linux via its aports repository
+  (https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/community/ffmpeg).
+
+
+===============================================================================
+Third-Party Marks
+===============================================================================
+
+Names and logos of AI providers, messaging platforms, cloud storage vendors,
+calendar providers, and hosting platforms mentioned in this repository are
+trademarks of their respective owners. They are used only to identify
+integrations and do not imply endorsement.

@@ -1,0 +1,45 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { PhotoUpload } from './_photo-upload';
+
+vi.mock('next/image', () => ({
+  // Test double for next/image; the real optimizer is irrelevant under happy-dom.
+  // eslint-disable-next-line @next/next/no-img-element
+  default: (props: Record<string, unknown>) => <img alt="" src={String(props.src)} />,
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+it('submits each uploaded key with its matching one-time intent', async () => {
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:photo');
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input) === '/api/upload-url') {
+      return new Response(JSON.stringify({
+        key: 'uploads/u1/new.jpg',
+        url: 'https://r2.example.test/put',
+        intentToken: '11111111-1111-4111-8111-111111111111',
+      }), { status: 200 });
+    }
+    return new Response(null, { status: 200 });
+  }));
+  const { container } = render(<PhotoUpload labels={{
+    dropHint: 'Drop', uploading: 'Uploading', remove: 'Remove',
+    tooLarge: 'Large', tooMany: 'Many', uploadFailed: 'Failed',
+  }} />);
+
+  fireEvent.change(container.querySelector('input[type="file"]')!, {
+    target: { files: [new File(['photo'], 'new.jpg', { type: 'image/jpeg' })] },
+  });
+
+  await waitFor(() => {
+    expect(container.querySelector('input[name="photoKeys"]')).toBeTruthy();
+  });
+  expect((container.querySelector('input[name="photoKeys"]') as HTMLInputElement).value)
+    .toBe('uploads/u1/new.jpg');
+  expect((container.querySelector('input[name="photoIntentTokens"]') as HTMLInputElement).value)
+    .toBe('11111111-1111-4111-8111-111111111111');
+});

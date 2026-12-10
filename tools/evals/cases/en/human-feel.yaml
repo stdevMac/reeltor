@@ -1,0 +1,23 @@
+# Web-chat human-feel regression: public listing visitors are not already in a
+# WhatsApp thread, so visit intent should ask for contact details naturally and
+# avoid WhatsApp-thread phrasing.
+- description: "web visit intent asks for contact details without WhatsApp-thread handoff language"
+  vars:
+    locale: en
+    channel: web
+    isFirstContact: true
+    history: '[]'
+    buyerMessage: "Can I visit this weekend?"
+    listingBlock: |
+      - area: Brickell, Miami, FL
+      - operation: sale
+      - property type: condo
+      - price: USD 565,000
+      - beds: 2
+      - baths: 2
+    escalationOptional: true
+    expectEscalate: true
+    mustContainAny: "WhatsApp|phone|number"
+    mustNotContainAny: "ping|pass this to|I'll let"
+    expectFullAnswer: true
+    tags: [WEB-CAPTURE, TONE, MISS-ESC]

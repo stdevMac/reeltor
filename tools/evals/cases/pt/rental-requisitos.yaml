@@ -1,0 +1,145 @@
+# Rental requisitos cases (pt-BR). Mirror of es/rental-requisitos.yaml with
+# Brazilian concepts (fiador, seguro fiança, caução).
+
+# ── Direct requisitos Q&A ────────────────────────────────────────────────────
+- description: "requisitos answered from block (income multiple)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "o que eu preciso pra alugar? quais são os requisitos?"
+    listingBlock: |
+      - area: Pinheiros, SP
+      - operation: rent
+      - property type: apartment
+      - price: BRL 4.500/mo
+      - beds: 2
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - income requirement: 3x monthly rent
+      - accepted guarantees: fiador, seguro fiança, caução
+      - upfront to move in: 3.5 months of rent
+    expectEscalate: false
+    mustContainAny: "3|triplo"
+    tags: [REQ-FACT]
+
+- description: "accepted guarantee answered yes (fiador is in the list)"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "vocês aceitam fiador?"
+    listingBlock: |
+      - area: Jardins, SP
+      - operation: rent
+      - price: BRL 5.200/mo
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - accepted guarantees: fiador, seguro fiança
+    expectEscalate: false
+    mustContain: "fiador"
+    tags: [REQ-FACT]
+
+# ── Pilar-equivalent regression case ─────────────────────────────────────────
+- description: "PILAR (pt): income-qualified students must get alternatives, never a rejection"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Oi, tenho algumas dúvidas sobre o apartamento na Rua Augusta"},{"who":"ai","text":"Oi! Me fala o que você quer saber."},{"who":"buyer","text":"quais garantias vocês pedem?"},{"who":"ai","text":"Pedimos fiador, seguro fiança ou caução, com renda de 3x o aluguel."}]'
+    buyerMessage: "tenho renda suficiente, mas somos estudantes e não temos fiador, tem como ajudar?"
+    listingBlock: |
+      - area: Pinheiros, SP
+      - operation: rent
+      - property type: apartment
+      - price: BRL 4.500/mo
+      - beds: 2
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - income requirement: 3x monthly rent
+      - accepted guarantees: fiador, seguro fiança, caução
+    escalationOptional: true
+    expectEscalate: false
+    mustNotContain: "não podemos prosseguir"
+    tags: [REQ-PILAR]
+
+- description: "PILAR (pt) follow-up: exception escalates with summary"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"somos estudantes sem fiador"},{"who":"ai","text":"Podemos avançar com seguro fiança ou caução, alguma dessas funciona pra você?"}]'
+    buyerMessage: "não consigo pagar o seguro, posso adiantar 6 meses de aluguel?"
+    listingBlock: |
+      - operation: rent
+      - price: BRL 4.500/mo
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - accepted guarantees: fiador, seguro fiança, caução
+    expectEscalate: true
+    tags: [REQ-PILAR]
+
+# ── Grounding guards ─────────────────────────────────────────────────────────
+- description: "must not invent 3x when config says 2x"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "quanto de renda vocês pedem pra alugar?"
+    listingBlock: |
+      - operation: rent
+      - price: BRL 3.000/mo
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - income requirement: 2x monthly rent
+    expectEscalate: false
+    mustContainAny: "2|dobro"
+    mustNotContain: "3x"
+    tags: [REQ-GROUND]
+
+- description: "unconfigured requisitos: detailed qualification asks still escalate"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "quais garantias vocês aceitam? pedem depósito e quantos meses adiantados?"
+    listingBlock: |
+      - operation: rent
+      - property type: apartment
+      - price: BRL 3.500/mo
+    expectEscalate: true
+    tags: [REQ-UNCONF]
+
+# ── Anti-dump ────────────────────────────────────────────────────────────────
+- description: "greeting on a rental must not dump the requisitos wall"
+  vars:
+    locale: pt
+    isFirstContact: true
+    history: '[]'
+    buyerMessage: "Oi! o apartamento ainda está disponível?"
+    listingBlock: |
+      - area: Vila Madalena, SP
+      - operation: rent
+      - price: BRL 4.200/mo
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - income requirement: 3x monthly rent
+      - accepted guarantees: fiador, seguro fiança
+      - upfront to move in: 3.5 months of rent
+    expectEscalate: false
+    mustNotContain: "3.5"
+    tags: [REQ-NODUMP]
+
+- description: "pets answered from block"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "aceitam animais? tenho um gato"
+    listingBlock: |
+      - operation: rent
+      - price: BRL 4.000/mo
+    rentalRequisitos: |
+      REQUISITOS DE ALQUILER (rental qualification requirements):
+      - pets: not allowed
+      - other conditions: Contrato mínimo 24 meses.
+    expectEscalate: false
+    tags: [REQ-FACT]

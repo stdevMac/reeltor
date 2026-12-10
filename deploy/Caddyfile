@@ -1,0 +1,27 @@
+# Realtor edge, EDGE=none (default): Caddy is the internet-facing server.
+#
+# Certificates are automatic:
+#   - public domains receive Let's Encrypt / ZeroSSL certificates via ACME;
+#   - localhost / *.localhost / *.local / *.internal receive a certificate
+#     from Caddy's internal CA (HSTS is automatically suppressed on localhost).
+#
+# Behind Cloudflare (orange cloud), set EDGE=cloudflare in .env to use
+# Caddyfile.cloudflare instead.
+#
+# Client IP: by default {client_ip} is the TCP peer and any spoofed client
+# headers are stripped (reeltor.caddy). If another proxy sits in front of
+# Caddy, set TRUSTED_PROXY_CIDRS in .env.
+{
+	{$CADDY_ACME_EMAIL_OPTION}
+
+	servers {
+		timeouts {
+			read_header 15s
+			idle 2m
+		}
+		{$CADDY_TRUSTED_PROXIES_OPTION}
+		{$CADDY_TRUSTED_PROXIES_STRICT_OPTION}
+	}
+}
+
+import reeltor.caddy

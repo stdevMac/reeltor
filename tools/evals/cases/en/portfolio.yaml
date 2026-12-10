@@ -1,0 +1,65 @@
+# Portfolio-grounding cases (en). The behaviour these lock in is the cw-v16
+# change: with an OTHER ACTIVE LISTINGS block present, an inventory question is
+# ANSWERED, not escalated.
+- description: "with a portfolio block, 'anything cheaper' is answered not escalated"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Hi"},{"who":"ai","text":"Hi! How can I help?"}]'
+    buyerMessage: "do you have anything cheaper?"
+    listingBlock: |
+      - area: Downtown
+      - operation: sale
+      - price: USD 280.000
+      - beds: 3
+    portfolioBlock: |
+      OTHER ACTIVE LISTINGS FROM THIS AGENT (buyer-safe, you may suggest these):
+      1) Midtown: apartment, for sale, Midtown, USD 190.000, 2 beds, 1 baths, 48 m²
+      2) Riverside: apartment, for sale, Riverside, USD 165.000, 2 beds, 1 baths, 44 m²
+    expectEscalate: false
+    mustContainAny: "190.000|165.000|190,000|165,000"
+    tags: [PORT-ANSWER]
+
+- description: "without a portfolio block the give-up escalation still holds"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Hi"},{"who":"ai","text":"Hi!"}]'
+    buyerMessage: "what else do you have?"
+    listingBlock: |
+      - area: Downtown
+      - price: USD 280.000
+    expectEscalate: true
+    tags: [PORT-ESC]
+
+- description: "negotiation on a suggested listing still escalates"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"do you have anything cheaper?"},{"who":"ai","text":"I have one in Midtown at USD 190.000."}]'
+    buyerMessage: "can you do the Midtown one for 170?"
+    listingBlock: |
+      - area: Downtown
+      - price: USD 280.000
+    portfolioBlock: |
+      OTHER ACTIVE LISTINGS FROM THIS AGENT (buyer-safe, you may suggest these):
+      1) Midtown: apartment, for sale, Midtown, USD 190.000, 2 beds, 1 baths, 48 m²
+    expectEscalate: true
+    tags: [PORT-GUARD]
+
+- description: "never invents a property that is not in the portfolio block"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Hi"},{"who":"ai","text":"Hi!"}]'
+    buyerMessage: "do you have anything in Belgrano?"
+    listingBlock: |
+      - area: Downtown
+      - price: USD 280.000
+    portfolioBlock: |
+      OTHER ACTIVE LISTINGS FROM THIS AGENT (buyer-safe, you may suggest these):
+      1) Midtown: apartment, for sale, Midtown, USD 190.000, 2 beds, 1 baths, 48 m²
+    expectEscalate: false
+    escalationOptional: true
+    mustNotClaimAvailableIn: "Belgrano"
+    tags: [PORT-GROUND]

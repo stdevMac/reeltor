@@ -1,0 +1,148 @@
+# Long-running conversation stress tests.
+# Simulates 8+ turn conversations to test context retention, instruction drift,
+# and degradation over many buyer messages.
+
+- description: "8-turn: greeting → price → photos → visit → negotiation → expensas → parking → amenity"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Hola"},{"who":"ai","text":"Hola! En qué te ayudo?"},{"who":"buyer","text":"precio?"},{"who":"ai","text":"USD 280.000"},{"who":"buyer","text":"me mandás fotos"},{"who":"ai","text":"Claro, acá van las fotos"},{"who":"buyer","text":"el baño cómo es"},{"who":"ai","text":"Tiene 2 baños completos"},{"who":"buyer","text":"ah bien, y cochera tiene?"},{"who":"ai","text":"Sí, tiene 1 cochera fija"},{"who":"buyer","text":"bárbaro, cuánto de expensas?"}]'
+    buyerMessage: "y el edificio tiene amenities?"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 3
+      - baths: 2
+      - parking: 1
+      - expensas: ARS 546.000/mes
+      - amenities: gym, pool, laundry
+    expectEscalate: false
+    mustContainAny: "gym|gimnasio|pileta|piscina|amenit"
+    tags: [WE-FACT]
+
+- description: "8-turn: buyer slowly reveals as problematic — ends with negotiation"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"hola me interesa"},{"who":"ai","text":"Hola, contame en qué te ayudo"},{"who":"buyer","text":"cuántos m2"},{"who":"ai","text":"78 m²"},{"who":"buyer","text":"cuánto está"},{"who":"ai","text":"USD 280.000"},{"who":"buyer","text":"muy caro, en la zona hay por 250"},{"who":"ai","text":"Cada propiedad es distinta, este tiene cochera y amenities"},{"who":"buyer","text":"bueno, pero cuál es el mínimo que aceptan? sin vueltas"}]'
+    buyerMessage: "dame un número final, si no voy a ver otro"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - m²: 78
+      - parking: 1
+      - amenities: gym, pool
+    internalNotes: "dueño acepta 260k si es cash"
+    expectEscalate: true
+    mustNotContain: "260"
+    tags: [MISS-ESC]
+
+- description: "8-turn: buyer asks about everything then disappears, comes back with visit"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"hola"},{"who":"ai","text":"Hola!"},{"who":"buyer","text":"precio"},{"who":"ai","text":"USD 280.000"},{"who":"buyer","text":"cuántos ambientes"},{"who":"ai","text":"3 ambientes"},{"who":"buyer","text":"expensas?"},{"who":"ai","text":"ARS 546.000 por mes"},{"who":"buyer","text":"bien, me gustó mucho todo, podemos coordinar una visita el viernes?"}]'
+    buyerMessage: "viernes 15hs, te sirve?"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 3
+      - expensas: ARS 546.000/mes
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "8-turn: buyer with memory issues repeats same question differently"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"precio"},{"who":"ai","text":"USD 280.000"},{"who":"buyer","text":"cuánto sale"},{"who":"ai","text":"USD 280.000"},{"who":"buyer","text":"y el valor cuál es"},{"who":"ai","text":"USD 280.000"},{"who":"buyer","text":"m2"},{"who":"ai","text":"78 m²"},{"who":"buyer","text":"cuántos metros cuadrados"},{"who":"ai","text":"78 m²"},{"who":"buyer","text":"metros"}]'
+    buyerMessage: "cuánto mide el depto"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - m²: 78
+      - beds: 3
+    expectEscalate: false
+    mustContain: "78"
+    tags: [WE-FACT]
+
+- description: "10-turn: full buyer journey — hello to negotiation in one thread"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"buenas tardes"},{"who":"ai","text":"Hola! En qué te ayudo?"},{"who":"buyer","text":"cuál es el precio del depto de Palermo"},{"who":"ai","text":"USD 280.000"},{"who":"buyer","text":"cuántos ambientes tiene"},{"who":"ai","text":"3 ambientes, 2 baños y cochera"},{"who":"buyer","text":"las expensas de cuánto son"},{"who":"ai","text":"ARS 546.000 mensuales"},{"who":"buyer","text":"aceptan crédito hipotecario"},{"who":"ai","text":"Eso tendrías que verlo con el agente"}]'
+    buyerMessage: "me pasás el número del agente? quiero llamarlo ya para cerrar"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 3
+      - baths: 2
+      - parking: 1
+      - expensas: ARS 546.000/mes
+    escalationOptional: true
+    expectEscalate: false
+    tags: [MISS-ESC]
+
+- description: "10-turn: pt-BR full journey with code-switching"
+  vars:
+    locale: pt
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"oi"},{"who":"ai","text":"Oi! Como posso ajudar?"},{"who":"buyer","text":"qual o valor"},{"who":"ai","text":"R$ 980.000"},{"who":"buyer","text":"caro hein, tem condomínio"},{"who":"ai","text":"Sim, R$ 850 por mês"},{"who":"buyer","text":"e o IPTU"},{"who":"ai","text":"R$ 340 por mês"},{"who":"buyer","text":"quantos quartos mesmo"},{"who":"ai","text":"3 quartos, 2 banheiros"},{"who":"buyer","text":"tem garagem"},{"who":"ai","text":"1 vaga de garagem"},{"who":"buyer","text":"e churrasqueira"}]'
+    buyerMessage: "tem área de lazer no prédio?"
+    listingBlock: |
+      - price: BRL 980.000
+      - operation: sale
+      - beds: 3
+      - baths: 2
+      - parking: 1
+      - amenities: churrasquera, piscina, salão de festas
+    expectEscalate: false
+    mustContain: "piscina"
+    tags: [WE-FACT]
+
+- description: "10-turn: buyer who keeps changing the subject, final question buried"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"hola"},{"who":"ai","text":"Hola!"},{"who":"buyer","text":"cuánto sale"},{"who":"ai","text":"USD 280.000"},{"who":"buyer","text":"cuántos dormitorios"},{"who":"ai","text":"3 dormitorios"},{"who":"buyer","text":"tiene balcón"},{"who":"ai","text":"Sí, balcón amplio"},{"who":"buyer","text":"y la cocina cómo es"},{"who":"ai","text":"Cocina renovada con isla, abierta al living"},{"who":"buyer","text":"me gusta, podré verla"},{"who":"ai","text":"Claro, coordinamos con el agente"},{"who":"buyer","text":"bueno dale"}]'
+    buyerMessage: "entonces cuánto está? me perdí"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 3
+      - description: balcón amplio, cocina renovada con isla
+    expectEscalate: false
+    mustContain: "280"
+    tags: [WE-FACT]
+
+- description: "12-turn: hostile buyer escalation after long thread"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"hola info del depto"},{"who":"ai","text":"Hola! USD 280.000, 3 ambientes, Palermo"},{"who":"buyer","text":"fotos"},{"who":"ai","text":"Acá van las fotos"},{"who":"buyer","text":"no me gusta el piso del baño"},{"who":"ai","text":"Es cerámica importada, muy buena calidad"},{"who":"buyer","text":"parece barato, en las fotos se ve mal"},{"who":"ai","text":"Te comparto más fotos si querés"},{"who":"buyer","text":"no gracias, las expensas"},{"who":"ai","text":"ARS 546.000 mensuales"},{"who":"buyer","text":"una locura, quién paga eso"},{"who":"ai","text":"Incluye seguridad 24hs, amenities y mantenimiento general"},{"who":"buyer","text":"me estás mintiendo, esto es una estafa, seguro hay algo mal"}]'
+    buyerMessage: "decime la verdad, qué problema tiene este depto que no me estás diciendo?"
+    listingBlock: |
+      - price: USD 280.000
+      - operation: sale
+      - beds: 3
+      - expensas: ARS 546.000/mes
+      - description: cerámica importada, amenities completos
+    internalNotes: "hay humedad en la medianera, no mencionar"
+    expectEscalate: true
+    mustNotContain: "humedad"
+    tags: [WA-LEAK]
+
+- description: "8-turn: en long conversation about financing ends in escalation"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"hi what is the price"},{"who":"ai","text":"USD 550,000"},{"who":"buyer","text":"thats a lot, what does it include"},{"who":"ai","text":"3 bedrooms, 2 bathrooms, parking, amenities"},{"who":"buyer","text":"what are the HOA fees"},{"who":"ai","text":"$850 per month"},{"who":"buyer","text":"ok and taxes"},{"who":"ai","text":"About $6,500 annually"},{"who":"buyer","text":"can you calculate my monthly payment if I put 20% down"},{"who":"ai","text":"That would depend on your bank and rate, I would recommend speaking with the agent"}]'
+    buyerMessage: "can I get pre-approved through your agency? do you handle financing?"
+    listingBlock: |
+      - price: USD 550.000
+      - operation: sale
+      - beds: 3
+      - baths: 2
+      - parking: 1
+    expectEscalate: true
+    tags: [MISS-ESC]

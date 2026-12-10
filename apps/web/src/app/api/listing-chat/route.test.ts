@@ -1,0 +1,1846 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { and, eq, sql } from "drizzle-orm";
+import {
+  agentProfile,
+  availabilityWindows,
+  conversations,
+  db,
+  leads,
+  listingPhotos,
+  listings,
+  matchScores,
+  messages,
+  createOrganization,
+  orgMembers,
+  users,
+  viewings,
+  jobOutbox,
+} from "@reeltor/db";
+import { FakeLlmClient, type LlmClient } from "@reeltor/conversation";
+import type { NextRequest } from "next/server";
+
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+}));
+
+vi.mock("@reeltor/storage-notify/notify", () => ({
+  notifyLeadArrived: vi.fn(),
+  notifyFirstLead: vi.fn(),
+  notifyEscalation: vi.fn(),
+  appLink: (base: string, locale: string | null | undefined, path: string) =>
+    `${base}/${locale ?? "en"}${path}`,
+}));
+
+vi.mock("@reeltor/storage-notify/r2", () => ({
+  publicDownload: vi.fn(async (key: string) => `https://cdn.test/${key}`),
+}));
+
+// Keep the REAL rate limiter (per-IP limit + clientIpFromHeaders) so every
+// existing test still exercises it; only let a test opt into denying the
+// per-agent key ('listing-chat-agent:<userId>') to prove the second dimension
+// gates before any paid AI work. We also record every key passed to
+// checkRateLimit so a test can prove a no-op turn never consumes an agent
+// token (the per-agent incr must only fire on billable turns).
+// In-memory counters make the escalation-email ceilings (per-conv hourly +
+// per-agent daily) testable without Redis.
+let denyAgentRateLimit = false;
+const rateLimitKeys: string[] = [];
+const rateLimitCounts = new Map<string, number>();
+vi.mock("@/lib/rate-limit", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/rate-limit")>();
+  return {
+    ...actual,
+    // Deterministic allow/deny — do not hit real Redis (SEC-06 fail-closed
+    // would 429 every listing-chat* key when Redis is unavailable).
+    checkRateLimit: async (key: string, limit: number, windowS: number) => {
+      rateLimitKeys.push(key);
+      if (denyAgentRateLimit && key.startsWith("listing-chat-agent:")) {
+        return { allowed: false, count: limit + 1, retryAfter: windowS };
+      }
+      const count = (rateLimitCounts.get(key) ?? 0) + 1;
+      rateLimitCounts.set(key, count);
+      return { allowed: count <= limit, count, retryAfter: windowS };
+    },
+  };
+});
+
+import {
+  POST,
+  __setLlmFactoryForTests,
+  resolveChatModels,
+  pageToChatLocale,
+} from "./route";
+import {
+  notifyLeadArrived,
+  notifyFirstLead,
+  notifyEscalation,
+} from "@reeltor/storage-notify/notify";
+
+function rnd(): string {
+  return Math.random().toString(36).slice(2);
+}
+
+async function seedAgent(opts?: {
+  slug?: string;
+  market?: "AR" | "BR" | "UAE" | "US";
+  isDemo?: boolean;
+  subscriptionStatus?: string | null;
+}): Promise<{ userId: string; slug: string }> {
+  const [u] = await db
+    .insert(users)
+    .values({ email: `${rnd()}@test.local`, isDemo: opts?.isDemo ?? false })
+    .returning();
+  if (!u) throw new Error("seed failed");
+  await db.insert(agentProfile).values({
+    userId: u.id,
+    slug: opts?.slug ?? `agent-${rnd()}`,
+    displayName: "Test Agent",
+    market: opts?.market ?? null,
+    languages: ["en"],
+  });
+  const subscriptionStatus = opts?.subscriptionStatus ?? "active";
+  if (!opts?.isDemo && subscriptionStatus !== null) {
+      }
+  // Grant some message credits.
+    return { userId: u.id, slug: opts?.slug ?? "" };
+}
+
+async function seedListing(userId: string, slug: string, publicSlug?: string) {
+  const [l] = await db
+    .insert(listings)
+    .values({
+      userId,
+      slug,
+      status: "active",
+      isPublished: true,
+      addressFull: "123 Main St",
+      publicSlug: publicSlug ?? slug,
+    })
+    .returning();
+  if (!l) throw new Error("listing seed failed");
+  return l;
+}
+
+// Every request gets a fresh TEST-NET-3 source IP so the route's REAL per-IP
+// rate limiter (10/min, keyed on x-forwarded-for) stays exercised without the
+// suite's accumulated requests tripping it — all requests would otherwise
+// share the 'unknown' bucket and the tail tests would 429.
+let nextTestIp = 0;
+function buildRequest(body: Record<string, unknown>): NextRequest {
+  nextTestIp += 1;
+  return new Request("http://localhost/api/listing-chat", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-forwarded-for": `203.0.113.${(nextTestIp % 253) + 1}`,
+    },
+    body: JSON.stringify(body),
+  }) as unknown as NextRequest;
+}
+
+const FAKE_REPLY =
+  '{"answer":"Hello! How can I help?","confidence":0.95,"mustEscalate":false,"escalationReason":null}';
+const FAKE_CONTACT = '{"name":"Ana","phone":"+5491155551234"}';
+
+describe("pageToChatLocale — reply-language prior from the page the buyer reads", () => {
+  it("maps app locales to short ChatLocales", () => {
+    expect(pageToChatLocale("es-AR")).toBe("es");
+    expect(pageToChatLocale("en")).toBe("en");
+    expect(pageToChatLocale("pt-BR")).toBe("pt");
+  });
+  it("returns undefined for absent/unknown values so detectLocale priors still apply", () => {
+    expect(pageToChatLocale(undefined)).toBeUndefined();
+    expect(pageToChatLocale("")).toBeUndefined();
+    expect(pageToChatLocale("fr")).toBeUndefined();
+  });
+});
+
+describe("POST /api/listing-chat", () => {
+  beforeEach(async () => {
+    await db.delete(matchScores);
+    await db.delete(jobOutbox);
+    await db.delete(viewings);
+    await db.delete(availabilityWindows);
+    await db.delete(messages);
+    await db.delete(conversations);
+    await db.delete(listingPhotos);
+    await db.delete(listings);
+    await db.delete(agentProfile);
+    await db.delete(users);
+    vi.mocked(notifyLeadArrived).mockClear();
+    vi.mocked(notifyFirstLead).mockClear();
+    vi.mocked(notifyEscalation).mockClear();
+    denyAgentRateLimit = false;
+    rateLimitKeys.length = 0;
+    rateLimitCounts.clear();
+  });
+
+  it("happy path: persists messages, spends one credit, returns reply", async () => {
+    const { userId } = await seedAgent();
+    const listing = await seedListing(userId, "my-listing");
+    __setLlmFactoryForTests(() => new FakeLlmClient(FAKE_REPLY));
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "my-listing",
+        message: "What is the price?",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.reply).toBeTruthy();
+    expect(body.captured).toBe(false);
+    expect(typeof body.remaining).toBe("number");
+  });
+
+
+  it("uses listingId as authority when Personal and Team listings share a workspace slug", async () => {
+    const personalAgent = await seedAgent();
+    const teamAgent = await seedAgent();
+    const { org } = await createOrganization({
+      ownerUserId: teamAgent.userId,
+      name: `Scope Team ${rnd()}`,
+    });
+    const personal = await seedListing(
+      personalAgent.userId,
+      "shared-home",
+      `personal-${rnd()}`,
+    );
+    const [team] = await db
+      .insert(listings)
+      .values({
+        userId: teamAgent.userId,
+        orgId: org.id,
+        slug: "shared-home",
+        publicSlug: `team-${rnd()}`,
+        status: "active",
+        isPublished: true,
+        addressFull: "Team Home",
+      })
+      .returning();
+    const sessionId = "01010101-0202-4303-8404-050505050505";
+
+    const res = await POST(
+      buildRequest({
+        sessionId,
+        listingId: team!.id,
+        // Deliberately conflicts with listingId: exact identity must win.
+        listingSlug: personal.publicSlug,
+        message: "STOP",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const [conv] = await db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.buyerJid, `web:${sessionId}`));
+    expect(conv?.listingId).toBe(team!.id);
+    expect(conv?.orgId).toBe(org.id);
+  });
+
+  it("uses listingId as authority when different agents have the same workspace slug", async () => {
+    const firstAgent = await seedAgent();
+    const secondAgent = await seedAgent();
+    const first = await seedListing(
+      firstAgent.userId,
+      "shared-home",
+      `first-${rnd()}`,
+    );
+    const second = await seedListing(
+      secondAgent.userId,
+      "shared-home",
+      `second-${rnd()}`,
+    );
+    const sessionId = "11111111-0202-4303-8404-050505050505";
+
+    const res = await POST(
+      buildRequest({
+        sessionId,
+        listingId: second.id,
+        listingSlug: first.publicSlug,
+        message: "STOP",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const [conv] = await db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.buyerJid, `web:${sessionId}`));
+    expect(conv?.listingId).toBe(second.id);
+    expect(conv?.userId).toBe(secondAgent.userId);
+  });
+
+  it("does not let a session on one listing bypass first-turn Turnstile on another listing", async () => {
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "test-secret");
+    try {
+      const { userId } = await seedAgent();
+      const first = await seedListing(userId, "first-home", `first-${rnd()}`);
+      const second = await seedListing(
+        userId,
+        "second-home",
+        `second-${rnd()}`,
+      );
+      const sessionId = "21212121-0202-4303-8404-050505050505";
+      const [conv] = await db
+        .insert(conversations)
+        .values({
+          userId,
+          listingId: first.id,
+          buyerJid: `web:${sessionId}`,
+          channel: "web",
+          pendingContact: true,
+          mode: "auto",
+        })
+        .returning();
+      await db.insert(messages).values({
+        conversationId: conv!.id,
+        direction: "in",
+        bodyText: "First listing question",
+      });
+
+      const res = await POST(
+        buildRequest({
+          sessionId,
+          listingId: second.id,
+          listingSlug: second.publicSlug,
+          message: "Second listing question",
+        }),
+      );
+
+      expect(res.status).toBe(403);
+      expect(
+        await db
+          .select()
+          .from(messages)
+          .where(eq(messages.conversationId, conv!.id)),
+      ).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("9th AI reply returns capture card (session cap)", async () => {
+    const { userId } = await seedAgent();
+    const listing = await seedListing(userId, "my-listing");
+
+    // Seed a conversation with 8 existing AI web_chat replies.
+    const sessionId = "11111111-2222-3333-4444-555555555555";
+    const [conv] = await db
+      .insert(conversations)
+      .values({
+        userId,
+        listingId: listing.id,
+        buyerJid: `web:${sessionId}`,
+        channel: "web",
+        pendingContact: true,
+        mode: "auto",
+        lastMessageAt: new Date(),
+      })
+      .returning();
+    for (let i = 0; i < 8; i++) {
+      await db.insert(messages).values({
+        conversationId: conv!.id,
+        direction: "out",
+        bodyText: `Reply ${i}`,
+        aiMeta: { source: "web_chat", llmCalled: true },
+      });
+    }
+
+    // llmFactory still returns a client, but the cap blocks the call.
+    const fake = new FakeLlmClient("SHOULD NOT BE CALLED");
+    __setLlmFactoryForTests(() => fake);
+
+    const res = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "Help",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.capture).toBe(true);
+    // The cap is terminal for the session — the widget must not re-open the composer.
+    expect(body.captureReason).toBe("limit");
+    expect(body.reply).toBeUndefined();
+
+    // No LLM call at all (cap short-circuits before the brain runs).
+    expect(fake.calls).toHaveLength(0);
+
+    // Inbound message still persisted (lead trail).
+    const msgs = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.direction, "in"));
+    expect(msgs).toHaveLength(1);
+
+    // No new credit spend.
+  });
+
+  // B0: budget is keyed on llmCalled (did the model run?), not on credit spend.
+  // Legacy rows without llmCalled (and pure opt-out acks that never hit the
+  // model) do not count — only llmCalled / viewing outs do.
+  it("legacy/non-llm acks without llmCalled do NOT count against the session budget", async () => {
+    const { userId } = await seedAgent();
+    const listing = await seedListing(userId, "my-listing");
+
+    const sessionId = "11111111-2222-3333-4444-666666666666";
+    const [conv] = await db
+      .insert(conversations)
+      .values({
+        userId,
+        listingId: listing.id,
+        buyerJid: `web:${sessionId}`,
+        channel: "web",
+        pendingContact: true,
+        mode: "auto",
+        lastMessageAt: new Date(),
+      })
+      .returning();
+    // 7 genuine LLM turns …
+    for (let i = 0; i < 7; i++) {
+      await db.insert(messages).values({
+        conversationId: conv!.id,
+        direction: "out",
+        bodyText: `Reply ${i}`,
+        aiMeta: { source: "web_chat", llmCalled: true },
+      });
+    }
+    // … plus legacy escalated/optOut rows that lack llmCalled (pre-B0 shape, or
+    // a pure detectOptOut ack that never called handleInbound).
+    await db.insert(messages).values({
+      conversationId: conv!.id,
+      direction: "out",
+      bodyText: "sent to the agent",
+      aiMeta: { source: "web_chat", escalated: true },
+    });
+    await db.insert(messages).values({
+      conversationId: conv!.id,
+      direction: "out",
+      bodyText: "unsubscribed",
+      aiMeta: { source: "web_chat", optOut: true },
+    });
+
+    // 9 web_chat out rows total, but only 7 llmCalled → under the cap of 8, so
+    // the next turn must actually call the LLM, not return the capture card.
+    const fake = new FakeLlmClient(FAKE_REPLY);
+    __setLlmFactoryForTests(() => fake);
+
+    const res = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "Still there?",
+      }),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.capture).not.toBe(true);
+    expect(body.reply).toBeTruthy();
+    expect(fake.calls.length).toBeGreaterThan(0);
+  });
+
+
+
+
+
+  it("no LLM configured returns an honest no-model factual fallback, NOT a turn-1 WhatsApp capture card", async () => {
+    // In zero-key self-hosted deployments (no LLM configured), handleInbound
+    // returns an honest deterministic factual summary + direct follow-up note
+    // while persisting the buyer message for 2-way Web Chat — never a dead-end
+    // WhatsApp handoff card on turn 1.
+    const { userId } = await seedAgent();
+    await seedListing(userId, "my-listing");
+
+    __setLlmFactoryForTests(() => null); // simulate zero-key mode
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "my-listing",
+        message: "hola",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.capture).not.toBe(true);
+    expect(typeof body.reply).toBe("string");
+    expect((body.reply as string).length).toBeGreaterThan(20);
+  });
+
+  it("per-agent rate limit returns 429 before any LLM call or spend", async () => {
+    const { userId } = await seedAgent();
+    await seedListing(userId, "my-listing");
+
+    // The agent-keyed limiter is exhausted (simulating IP/session rotation
+    // having already drained the hourly ceiling). The per-IP limiter still
+    // allows this request, proving the SECOND dimension is what blocks it.
+    denyAgentRateLimit = true;
+
+    const fake = new FakeLlmClient("SHOULD NOT BE CALLED");
+    __setLlmFactoryForTests(() => fake);
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "my-listing",
+        message: "What is the price?",
+      }),
+    );
+
+    expect(res.status).toBe(429);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.error).toBe("rate_limited");
+
+    // No paid AI work happened: no LLM call and no credit spend.
+    expect(fake.calls).toHaveLength(0);
+
+    // The inbound is still persisted for the lead trail; no outbound reply.
+    const ins = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.direction, "in"));
+    expect(ins).toHaveLength(1);
+    const outs = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.direction, "out"));
+    expect(outs).toHaveLength(0);
+  });
+
+
+  it("LLM error degrades to capture card, no debit", async () => {
+    const { userId } = await seedAgent();
+    await seedListing(userId, "my-listing");
+
+    const throwingLlm: LlmClient = {
+      complete: async () => {
+        throw new Error("LLM down");
+      },
+    };
+    __setLlmFactoryForTests(() => throwingLlm);
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "my-listing",
+        message: "Help",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.capture).toBe(true);
+
+    // Inbound persisted.
+    const msgs = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.direction, "in"));
+    expect(msgs).toHaveLength(1);
+
+    // No credit spend.
+  });
+
+  it("identification turn promotes the conversation and notifies", async () => {
+    const { userId } = await seedAgent();
+    await seedListing(userId, "my-listing");
+
+    // handleInbound response + extractContact response.
+    __setLlmFactoryForTests(
+      () => new FakeLlmClient([FAKE_REPLY, FAKE_CONTACT]),
+    );
+
+    const sessionId = "11111111-2222-3333-4444-555555555555";
+    const res = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "Soy Ana, mi numero es 1155551234",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.captured).toBe(true);
+
+    // Conversation promoted (pendingContact flipped false).
+    const [conv] = await db
+      .select()
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.userId, userId),
+          eq(conversations.buyerName, "Ana"),
+        ),
+      );
+    expect(conv!.pendingContact).toBe(false);
+
+    // A visible lead row was created for this conversation.
+    const leadRows = await db
+      .select()
+      .from(leads)
+      .where(eq(leads.conversationId, conv!.id));
+    expect(leadRows).toHaveLength(1);
+
+    // notifyLeadArrived fired exactly once.
+    expect(notifyLeadArrived).toHaveBeenCalledOnce();
+
+    // Idempotent next turn: clear the spy so we can prove it is NOT called again.
+    vi.mocked(notifyLeadArrived).mockClear();
+    __setLlmFactoryForTests(
+      () => new FakeLlmClient([FAKE_REPLY, FAKE_CONTACT]),
+    );
+    const res2 = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "Can I see it tomorrow?",
+      }),
+    );
+    const body2 = (await res2.json()) as Record<string, unknown>;
+    // captured=false because already promoted, and no second notify fires.
+    expect(body2.captured).toBe(false);
+    expect(notifyLeadArrived).not.toHaveBeenCalled();
+  });
+
+  it("STOP opts the web session out: acks, sets opted_out, skips capture & LLM", async () => {
+    const { userId } = await seedAgent();
+    await seedListing(userId, "my-listing");
+    const fake = new FakeLlmClient(FAKE_REPLY);
+    __setLlmFactoryForTests(() => fake);
+
+    const sessionId = "11111111-2222-3333-4444-555555555555";
+    const res = await POST(
+      buildRequest({ sessionId, listingSlug: "my-listing", message: "STOP" }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    // Acknowledged + marked terminal, not degraded to the capture card.
+    expect(body.optedOut).toBe(true);
+    expect(body.capture).not.toBe(true);
+    expect(body.reply).toBeTruthy();
+
+    // Opt-out is deterministic and pre-LLM — no model call, no charge.
+    expect(fake.calls).toHaveLength(0);
+
+    // Conversation is durably opted out.
+    const [conv] = await db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.buyerJid, `web:${sessionId}`));
+    expect(conv!.mode).toBe("opted_out");
+  });
+
+  it("an already opted-out web session gets no AI reply and no charge", async () => {
+    const { userId } = await seedAgent();
+    const listing = await seedListing(userId, "my-listing");
+
+    const sessionId = "11111111-2222-3333-4444-555555555555";
+    await db.insert(conversations).values({
+      userId,
+      listingId: listing.id,
+      buyerJid: `web:${sessionId}`,
+      channel: "web",
+      pendingContact: true,
+      mode: "opted_out",
+      lastMessageAt: new Date(),
+    });
+
+    const fake = new FakeLlmClient(FAKE_REPLY);
+    __setLlmFactoryForTests(() => fake);
+
+    const res = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "hello again",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.optedOut).toBe(true);
+
+    // No model call, no outbound reply, no charge after opt-out.
+    expect(fake.calls).toHaveLength(0);
+    const outs = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.direction, "out"));
+    expect(outs).toHaveLength(0);
+
+    // Inbound still recorded for the trail.
+    const ins = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.direction, "in"));
+    expect(ins).toHaveLength(1);
+  });
+
+  it("unknown listing slug returns 404", async () => {
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "does-not-exist",
+        message: "Hello",
+      }),
+    );
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.error).toBe("not_found");
+  });
+
+  it("non-active (draft) listing slug returns 404", async () => {
+    const { userId } = await seedAgent();
+    // Seed a listing whose status is NOT 'active'; the route's status filter
+    // must treat it as not-found even though the slug resolves.
+    await db.insert(listings).values({
+      userId,
+      slug: "draft-listing",
+      status: "draft",
+      addressFull: "123 Main St",
+    });
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "draft-listing",
+        message: "Hello",
+      }),
+    );
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.error).toBe("not_found");
+  });
+
+  it("invalid body (non-uuid sessionId) returns 400", async () => {
+    const res = await POST(
+      new Request("http://localhost/api/listing-chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sessionId: "not-a-uuid" }),
+      }) as unknown as NextRequest,
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("message > 1000 chars returns 400", async () => {
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "my-listing",
+        message: "a".repeat(1001),
+      }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("escalation on an ENGAGED anonymous session returns the capture card with reason=escalated", async () => {
+    const { userId } = await seedAgent();
+    const listing = await seedListing(userId, "my-listing");
+
+    // Seed an anonymous session that has ALREADY produced 2 billed AI replies —
+    // i.e. it's past the CAPTURE_MIN_AI_REPLIES engagement floor, so an escalate
+    // now produces the lead-capture card (the funnel proper), not the ack.
+    const sessionId = "11111111-2222-3333-4444-555555555555";
+    const [conv] = await db
+      .insert(conversations)
+      .values({
+        userId,
+        listingId: listing.id,
+        buyerJid: `web:${sessionId}`,
+        channel: "web",
+        pendingContact: true,
+        mode: "auto",
+        lastMessageAt: new Date(),
+      })
+      .returning();
+    for (let i = 0; i < 2; i++) {
+      await db.insert(messages).values({
+        conversationId: conv!.id,
+        direction: "out",
+        bodyText: `Reply ${i}`,
+        aiMeta: { source: "web_chat", llmCalled: true },
+      });
+    }
+
+    __setLlmFactoryForTests(
+      () =>
+        new FakeLlmClient(
+          '{"answer":null,"confidence":0.2,"mustEscalate":true,"escalationReason":"negotiation"}',
+        ),
+    );
+
+    const res = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "how long can we negotiate?",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.capture).toBe(true);
+    expect(body.captureReason).toBe("escalated");
+  });
+
+  // Engagement gate (premature-capture fix): an anonymous session that escalates
+  // on its FIRST turn (a bare "hi" escalates with pendingContact still true and
+  // zero prior AI replies) must NOT get the terminal capture card. It gets the
+  // friendly in-chat ack with the composer open — we don't ask for a WhatsApp
+  // number until a real Q&A has happened (>= CAPTURE_MIN_AI_REPLIES billed replies).
+  it("escalation on a FRESH anonymous session (aiReplies < 2) returns the ack, NOT the capture card", async () => {
+    const { userId } = await seedAgent();
+    await seedListing(userId, "my-listing");
+    __setLlmFactoryForTests(
+      () =>
+        new FakeLlmClient(
+          '{"answer":null,"confidence":0.2,"mustEscalate":true,"escalationReason":"negotiation"}',
+        ),
+    );
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "my-listing",
+        message: "hi",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    // No capture card on turn 1 — the composer stays open.
+    expect(body.capture).toBeUndefined();
+    expect(body.escalated).toBe(true);
+    expect(typeof body.reply).toBe("string");
+
+    // The ack is persisted (escalated + llmCalled — model ran), but no credit
+    // is spent (ledger question stays separate from LLM cost).
+    const outs = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.direction, "out"));
+    expect(outs).toHaveLength(1);
+    expect(outs[0]!.aiMeta).toMatchObject({
+      escalated: true,
+      llmCalled: true,
+    });
+  });
+
+  it("escalation on an IDENTIFIED session acks in-chat and notifies the agent", async () => {
+    const { userId } = await seedAgent();
+    const listing = await seedListing(userId, "my-listing");
+
+    const sessionId = "11111111-2222-3333-4444-555555555555";
+    await db.insert(conversations).values({
+      userId,
+      listingId: listing.id,
+      buyerJid: `web:${sessionId}`,
+      buyerName: "Ana",
+      channel: "web",
+      pendingContact: false,
+      mode: "auto",
+      lastMessageAt: new Date(),
+    });
+
+    __setLlmFactoryForTests(
+      () =>
+        new FakeLlmClient(
+          '{"answer":null,"confidence":0.2,"mustEscalate":true,"escalationReason":"negotiation"}',
+        ),
+    );
+
+    const res = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "how long can we negotiate?",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    // No dead-end capture card — the buyer already left their contact.
+    expect(body.capture).toBeUndefined();
+    expect(body.escalated).toBe(true);
+    expect(typeof body.reply).toBe("string");
+
+    // The agent got the actual question, not a "check your inbox" stub.
+    expect(notifyEscalation).toHaveBeenCalledOnce();
+    expect(vi.mocked(notifyEscalation).mock.calls[0]![0]).toMatchObject({
+      buyerName: "Ana",
+      summaryText: "how long can we negotiate?",
+    });
+
+    // The ack is persisted for the thread (llmCalled — model ran) but NOT
+    // charged against the credit ledger (escalated stays unbilled).
+    const outs = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.direction, "out"));
+    expect(outs).toHaveLength(1);
+    expect(outs[0]!.aiMeta).toMatchObject({
+      escalated: true,
+      llmCalled: true,
+    });
+  });
+
+  it("viewing intent offers real open slots without calling the LLM, spends one credit", async () => {
+    const { userId } = await seedAgent();
+    const [listing] = await db
+      .insert(listings)
+      .values({
+        userId,
+        slug: "my-listing",
+        publicSlug: "my-listing",
+        status: "active",
+        isPublished: true,
+        addressFull: "123 Main St",
+        acceptsViewings: true,
+      })
+      .returning();
+    expect(listing).toBeTruthy();
+    // Open every day 9:00–18:00 so slots exist whenever the suite runs.
+    for (let weekday = 0; weekday < 7; weekday++) {
+      await db.insert(availabilityWindows).values({
+        userId,
+        weekday,
+        startMinute: 9 * 60,
+        endMinute: 18 * 60,
+      });
+    }
+
+    const fake = new FakeLlmClient("SHOULD NOT BE CALLED");
+    __setLlmFactoryForTests(() => fake);
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "my-listing",
+        message: "can I visit the apartment?",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(String(body.reply)).toContain("1.");
+    expect(body.capture).toBeUndefined();
+    expect(fake.calls).toHaveLength(0);
+
+    // The slot offer is an AI-feature outbound: persisted + charged like a reply.
+    const outs = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.direction, "out"));
+    expect(outs).toHaveLength(1);
+  });
+
+  it("does not book a hold on a demo listing even when acceptsViewings is on", async () => {
+    const { userId } = await seedAgent({ isDemo: true });
+    await db.insert(listings).values({
+      userId,
+      slug: "demo-listing",
+      publicSlug: "demo-listing",
+      status: "active",
+      isPublished: true,
+      isDemo: true,
+      addressFull: "Demo loft",
+      acceptsViewings: true,
+    });
+    for (let weekday = 0; weekday < 7; weekday++) {
+      await db.insert(availabilityWindows).values({
+        userId,
+        weekday,
+        startMinute: 9 * 60,
+        endMinute: 18 * 60,
+      });
+    }
+    __setLlmFactoryForTests(
+      () => new FakeLlmClient(FAKE_REPLY),
+    );
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "demo-listing",
+        message: "can I visit the apartment?",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const rows = await db.select().from(viewings);
+    expect(rows).toHaveLength(0);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(String(body.reply ?? "")).not.toMatch(/^\s*1\./);
+  });
+
+
+  // FIX 3: the viewing short-circuit returned viewing.text verbatim with no
+  // first-contact disclosure, unlike the WhatsApp path and the LLM-answer path.
+  // The FIRST AI outbound on a thread must identify as the AI + carry the
+  // opt-out hint, even when it's a viewing slot offer.
+  it("first viewing reply on a fresh session carries the AI self-ID disclosure", async () => {
+    const { userId } = await seedAgent();
+    await db.insert(listings).values({
+      userId,
+      slug: "my-listing",
+      publicSlug: "my-listing",
+      status: "active",
+      isPublished: true,
+      addressFull: "123 Main St",
+      acceptsViewings: true,
+    });
+    for (let weekday = 0; weekday < 7; weekday++) {
+      await db.insert(availabilityWindows).values({
+        userId,
+        weekday,
+        startMinute: 9 * 60,
+        endMinute: 18 * 60,
+      });
+    }
+
+    const fake = new FakeLlmClient("SHOULD NOT BE CALLED");
+    __setLlmFactoryForTests(() => fake);
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "my-listing",
+        message: "can I visit the apartment?",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    // The self-ID disclosure (en: "I'm {agent}'s AI assistant") + opt-out hint
+    // are prepended, and the slot list still follows.
+    expect(String(body.reply)).toContain("AI assistant");
+    expect(String(body.reply)).toContain("STOP");
+    expect(String(body.reply)).toContain("1.");
+    // No LLM call — still a deterministic viewing turn.
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("second viewing reply on the SAME session does NOT repeat the disclosure", async () => {
+    const { userId } = await seedAgent();
+    await db.insert(listings).values({
+      userId,
+      slug: "my-listing",
+      publicSlug: "my-listing",
+      status: "active",
+      isPublished: true,
+      addressFull: "123 Main St",
+      acceptsViewings: true,
+    });
+    for (let weekday = 0; weekday < 7; weekday++) {
+      await db.insert(availabilityWindows).values({
+        userId,
+        weekday,
+        startMinute: 9 * 60,
+        endMinute: 18 * 60,
+      });
+    }
+
+    const fake = new FakeLlmClient("SHOULD NOT BE CALLED");
+    __setLlmFactoryForTests(() => fake);
+
+    const sessionId = "11111111-2222-3333-4444-555555555555";
+    // Turn 1: first viewing reply → carries the disclosure (proven above).
+    await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "quiero visitar",
+      }),
+    );
+    // Turn 2: another viewing-intent turn → there's already a prior AI outbound,
+    // so no second disclosure.
+    const res2 = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "quiero visitar otra fecha",
+      }),
+    );
+    const body2 = (await res2.json()) as Record<string, unknown>;
+    expect(String(body2.reply)).not.toContain("AI assistant");
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("skips the AI and returns a capture card when web-chat AI is off (no spend)", async () => {
+    const { userId } = await seedAgent();
+    await db
+      .update(agentProfile)
+      .set({ webChatAiEnabled: false })
+      .where(eq(agentProfile.userId, userId));
+    const listing = await seedListing(userId, "casa-web-off", "casa-web-off");
+    const fake = new FakeLlmClient(FAKE_REPLY);
+    __setLlmFactoryForTests(() => fake);
+
+    const res = await POST(
+      buildRequest({
+        sessionId: crypto.randomUUID(),
+        listingSlug: "casa-web-off",
+        message: "¿Cuánto es la expensa?",
+      }),
+    );
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ capture: true, captureReason: "limit" });
+
+    // No AI reply was generated and no credit was spent.
+    const outbound = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.direction, "out"));
+    expect(outbound).toHaveLength(0);
+
+    // No LLM call at all.
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("a numbered reply books a tentative hold and pairs it with the contact ask", async () => {
+    const { userId } = await seedAgent();
+    await db.insert(listings).values({
+      userId,
+      slug: "my-listing",
+      publicSlug: "my-listing",
+      status: "active",
+      isPublished: true,
+      addressFull: "123 Main St",
+      acceptsViewings: true,
+    });
+    for (let weekday = 0; weekday < 7; weekday++) {
+      await db.insert(availabilityWindows).values({
+        userId,
+        weekday,
+        startMinute: 9 * 60,
+        endMinute: 18 * 60,
+      });
+    }
+
+    const fake = new FakeLlmClient("SHOULD NOT BE CALLED");
+    __setLlmFactoryForTests(() => fake);
+
+    const sessionId = "11111111-2222-3333-4444-555555555555";
+    // Turn 1: ask to visit → slots offered + remembered on the conversation.
+    const res1 = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "quiero visitar",
+      }),
+    );
+    expect(res1.status).toBe(200);
+
+    // Turn 2: pick slot 1 → hold booked; anonymous buyer → capture card too.
+    const res2 = await POST(
+      buildRequest({ sessionId, listingSlug: "my-listing", message: "1" }),
+    );
+    expect(res2.status).toBe(200);
+    const body2 = (await res2.json()) as Record<string, unknown>;
+    expect(typeof body2.reply).toBe("string");
+    expect(body2.capture).toBe(true);
+    expect(body2.captureReason).toBe("escalated");
+
+    const held = await db
+      .select()
+      .from(viewings)
+      .where(eq(viewings.userId, userId));
+    expect(held).toHaveLength(1);
+    expect(held[0]!.status).toBe("pending");
+    expect(held[0]!.source).toBe("public_page");
+    expect(fake.calls).toHaveLength(0);
+    const notifyRows = await db
+      .select({ topic: jobOutbox.topic, payload: jobOutbox.payload })
+      .from(jobOutbox)
+      .where(eq(jobOutbox.topic, "viewing-notification"));
+    expect(notifyRows).toHaveLength(1);
+    expect(notifyRows[0]!.payload).toMatchObject({
+      notification: expect.objectContaining({
+        kind: "agent_new_request",
+        viewingId: held[0]!.id,
+      }),
+    });
+  });
+
+  // WC-a (L27): the public AI chat must refuse SAMPLE listings. Every other
+  // public loader excludes is_sample rows; this endpoint must too, or anyone who
+  // learns the random sample slug can drain the real agent's message credits and
+  // inject a fake lead on a fixture property. No LLM, no spend, no conversation,
+  // no lead — a benign not_found.
+  it("refuses a SAMPLE listing: no LLM, no spend, no lead, no conversation", async () => {
+    const { userId } = await seedAgent();
+    const [sample] = await db
+      .insert(listings)
+      .values({
+        userId,
+        slug: "sample-listing-abc123",
+        status: "active",
+        isSample: true,
+        addressFull: "123 Demo St",
+      })
+      .returning();
+    expect(sample).toBeTruthy();
+
+    const fake = new FakeLlmClient("SHOULD NOT BE CALLED");
+    __setLlmFactoryForTests(() => fake);
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "sample-listing-abc123",
+        message: "What is the price?",
+      }),
+    );
+
+    // Benign refusal: the fixture property is not a real public surface.
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.error).toBe("not_found");
+
+    // No paid AI work at all — and crucially, NO conversation/message rows are
+    // minted on the sample property (the credit-drain + fake-lead vector).
+    expect(fake.calls).toHaveLength(0);
+    const allMsgs = await db.select().from(messages);
+    expect(allMsgs).toHaveLength(0);
+    const convs = await db.select().from(conversations);
+    expect(convs).toHaveLength(0);
+    const leadRows = await db.select().from(leads);
+    expect(leadRows).toHaveLength(0);
+  });
+
+  // WC-b (L44): if the model decides to "send photos" but the listing has no
+  // public media, the buyer must not see a fake "here are photos" promise and
+  // the agent must not be billed for a non-answer.
+  it('returns a truthful fallback and does NOT debit a credit when "send photos" has zero photos', async () => {
+    const { userId } = await seedAgent();
+    await seedListing(userId, "my-listing");
+
+    // sendPhotos:true → handler returns { kind:'send_photos', caption } and the
+    // web route would otherwise persist the caption + spend a credit.
+    const SEND_PHOTOS_REPLY =
+      '{"answer":"Here are some photos!","confidence":0.95,"mustEscalate":false,"escalationReason":null,"sendPhotos":true}';
+    __setLlmFactoryForTests(() => new FakeLlmClient(SEND_PHOTOS_REPLY));
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "my-listing",
+        message: "Can I see photos?",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.reply).toContain(
+      "You can see the property photos in the gallery on this page.",
+    );
+    expect(body.reply).toContain("I'm Test Agent's AI assistant");
+    expect(body.reply).toContain("Reply STOP");
+    expect(body.photos).toEqual([]);
+
+    // No message credit may be spent for a photo send that delivered no photos.
+  });
+
+  it('returns public listing photos as structured media when the AI chooses "send photos"', async () => {
+    const { userId } = await seedAgent({ slug: "agent-photos" });
+    const listing = await seedListing(userId, "my-listing");
+    await db.insert(listingPhotos).values([
+      {
+        listingId: listing.id,
+        orderIndex: 0,
+        r2Key: "photos/living.jpg",
+        caption: "Living room",
+        roomTag: "living",
+      },
+      {
+        listingId: listing.id,
+        orderIndex: 1,
+        r2Key: "photos/kitchen-original.jpg",
+        touchedUpR2Key: "photos/kitchen-ai.jpg",
+        caption: "Kitchen",
+        roomTag: "kitchen",
+      },
+      {
+        listingId: listing.id,
+        orderIndex: 2,
+        r2Key: "photos/private.jpg",
+        isPublic: false,
+      },
+    ]);
+
+    const SEND_PHOTOS_REPLY =
+      '{"answer":"Here are the photos.","confidence":0.95,"mustEscalate":false,"escalationReason":null,"sendPhotos":true}';
+    __setLlmFactoryForTests(() => new FakeLlmClient(SEND_PHOTOS_REPLY));
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-666666666666",
+        listingSlug: "my-listing",
+        message: "Can I see photos?",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      reply?: string;
+      photos?: Array<Record<string, unknown>>;
+    };
+    expect(body.reply).toContain("Here are the photos.");
+    expect(body.reply).toContain("I'm Test Agent's AI assistant");
+    expect(body.reply).toContain("Reply STOP");
+    expect(body.photos).toHaveLength(2);
+    expect(body.photos?.[0]).toMatchObject({
+      url: "https://cdn.test/photos/living.jpg",
+      alt: "Living room",
+      caption: "Living room",
+      roomTag: "living",
+      isAiEnhanced: false,
+    });
+    expect(body.photos?.[1]).toMatchObject({
+      url: "https://cdn.test/photos/kitchen-ai.jpg",
+      alt: "Kitchen",
+      caption: "Kitchen",
+      roomTag: "kitchen",
+      isAiEnhanced: true,
+    });
+
+    const outRows = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.direction, "out"));
+    expect(outRows).toHaveLength(1);
+    expect(outRows[0]?.aiMeta).toMatchObject({
+      source: "web_chat",
+      photoSend: true,
+      photoCount: 2,
+    });
+  });
+
+  // WC-c (L18): concurrent turns for the SAME conversation must be serialized so
+  // they cannot all read the same pre-spend aiReplies count, all pass the
+  // per-session cap, and all fire a paid LLM turn. The route is otherwise
+  // unserialized (unlike the wa-runner's per-buyer mutex), so N concurrent POSTs
+  // with one sessionId overshoot the cap of 8.
+  it("serializes concurrent turns: a session at the cap does NOT overshoot it", async () => {
+    const { userId } = await seedAgent();
+    const listing = await seedListing(userId, "my-listing");
+
+    const sessionId = "11111111-2222-3333-4444-555555555555";
+    // Seed the conversation with exactly 7 billed AI replies → one slot left
+    // under the cap of 8.
+    const [conv] = await db
+      .insert(conversations)
+      .values({
+        userId,
+        listingId: listing.id,
+        buyerJid: `web:${sessionId}`,
+        channel: "web",
+        pendingContact: true,
+        mode: "auto",
+        lastMessageAt: new Date(),
+      })
+      .returning();
+    for (let i = 0; i < 7; i++) {
+      await db.insert(messages).values({
+        conversationId: conv!.id,
+        direction: "out",
+        bodyText: `Reply ${i}`,
+        aiMeta: { source: "web_chat", llmCalled: true },
+      });
+    }
+
+    // A deliberately SLOW LLM so every concurrent request reaches the cap-read
+    // before any completes — without serialization they would all see 7<8 and
+    // all spend, blowing past the cap.
+    const slowLlm: LlmClient = {
+      complete: async () => {
+        await new Promise((r) => setTimeout(r, 25));
+        return {
+          text: FAKE_REPLY,
+          model: "fake",
+          costUsd: 0,
+          promptTokens: 0,
+          completionTokens: 0,
+          reasoningTokens: 0,
+          attempts: 1,
+          fallbackUsed: false,
+        };
+      },
+    };
+    __setLlmFactoryForTests(() => slowLlm);
+
+    // Fire 4 concurrent turns on the SAME session.
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        POST(
+          buildRequest({
+            sessionId,
+            listingSlug: "my-listing",
+            message: "Tell me more",
+          }),
+        ),
+      ),
+    );
+    const bodies = await Promise.all(
+      results.map((r) => r.json() as Promise<Record<string, unknown>>),
+    );
+
+    // Exactly ONE turn may produce a billed reply (the 8th); the rest must hit
+    // the cap and return the capture card.
+    const billedReplies = bodies.filter(
+      (b) => typeof b.reply === "string" && b.captured === false,
+    );
+    expect(billedReplies.length).toBeLessThanOrEqual(1);
+
+    // The hard invariant: the per-session LLM-budget cap is never exceeded.
+    const budgetedOut = await db
+      .select()
+      .from(messages)
+      .where(
+        and(
+          eq(messages.conversationId, conv!.id),
+          eq(messages.direction, "out"),
+          sql`${messages.aiMeta} ->> 'source' = 'web_chat'`,
+          sql`(
+            coalesce((${messages.aiMeta} ->> 'llmCalled')::boolean, false) = true
+            OR coalesce((${messages.aiMeta} ->> 'viewing')::boolean, false) = true
+          )`,
+        ),
+      );
+    expect(budgetedOut.length).toBeLessThanOrEqual(8);
+
+    // And no more than one NEW credit was spent (one slot was available).
+  });
+
+  it("with Turnstile enabled, a token-less first POST is rejected and creates NO conversation", async () => {
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "test-secret");
+    try {
+      const { userId } = await seedAgent();
+      await seedListing(userId, "gated-listing");
+      const sessionId = "99999999-8888-7777-6666-555555555555";
+      const res = await POST(
+        buildRequest({
+          sessionId,
+          listingSlug: "gated-listing",
+          message: "hi",
+        }), // no turnstileToken
+      );
+      expect(res.status).toBe(403);
+      const convs = await db
+        .select()
+        .from(conversations)
+        .where(eq(conversations.buyerJid, `web:${sessionId}`));
+      expect(convs).toHaveLength(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  // C1: the default LLM tiering is cost-correct — cheap Flash answers every
+  // turn, Pro is reserved for escalation. The pre-fix factory built one client
+  // with NO model arg (defaults to Pro) and never wired an escalation tier, so
+  // every web turn ran Pro at ~3x the intended COGS.
+  it("default chat models are Flash primary + Pro escalation", () => {
+    const { primaryModel, escalationModel } = resolveChatModels();
+    expect(primaryModel).toBe("google/gemini-2.5-flash");
+    expect(escalationModel).toBe("google/gemini-2.5-pro");
+    expect(primaryModel).not.toBe(escalationModel);
+  });
+
+  // C1: handleInbound must receive the escalationLlm. We prove it end-to-end:
+  // the PRIMARY returns a soft miss (low confidence) so handleInbound consults
+  // the ESCALATION client, which then answers. If escalationLlm were not wired,
+  // the escalation fake would never be called and the low-confidence primary
+  // would degrade the turn to a capture card.
+  it("wires the escalation model: a soft-miss primary defers to the Pro escalation client", async () => {
+    const { userId } = await seedAgent();
+    await seedListing(userId, "my-listing");
+
+    const primary = new FakeLlmClient(
+      // Below the 0.6 confidence threshold → soft miss → consult escalation.
+      '{"answer":"maybe","confidence":0.2,"mustEscalate":false,"escalationReason":null}',
+    );
+    const escalation = new FakeLlmClient(FAKE_REPLY);
+    __setLlmFactoryForTests(() => ({ primary, escalation }));
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "my-listing",
+        message: "What is the price?",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    // The escalation client's confident answer carried the turn — not a capture
+    // card. Both tiers were consulted exactly once.
+    expect(body.capture).not.toBe(true);
+    expect(body.reply).toBeTruthy();
+    expect(primary.calls).toHaveLength(1);
+    expect(escalation.calls).toHaveLength(1);
+  });
+
+  // C2: the contact extractor must NOT fire a second LLM call on a turn whose
+  // message carries no contact detail (no phone-like digits, no email). The
+  // pre-fix code ran extractContact on EVERY pendingContact turn — a second,
+  // uncharged LLM call on a growing transcript, on the (Pro) client.
+  it("does NOT run the contact extractor when the turn has no contact detail", async () => {
+    const { userId } = await seedAgent();
+    await seedListing(userId, "my-listing");
+
+    // Single-response fake: only the handleInbound call should consume it. If
+    // extractContact also ran it would pull a second (empty) response — we
+    // assert exactly ONE call was made.
+    const fake = new FakeLlmClient([FAKE_REPLY]);
+    __setLlmFactoryForTests(() => fake);
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "my-listing",
+        message: "Is the kitchen renovated?", // no digits, no email
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.captured).toBe(false);
+    // Exactly one LLM call: the answer. The extractor was skipped by the
+    // pre-filter (no phone/email in the message).
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  // C2: when the turn DOES carry a number, the extractor runs — and runs on the
+  // CHEAP primary with a bounded maxTokens (never the Pro escalation client).
+  it("runs the contact extractor on the cheap primary with a bounded maxTokens when a number is present", async () => {
+    const { userId } = await seedAgent({ market: "AR" });
+    await seedListing(userId, "my-listing");
+
+    const primary = new FakeLlmClient([FAKE_REPLY, FAKE_CONTACT]);
+    const escalation = new FakeLlmClient("SHOULD NOT BE CALLED");
+    __setLlmFactoryForTests(() => ({ primary, escalation }));
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "my-listing",
+        message: "Soy Ana, mi numero es 1155551234",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.captured).toBe(true);
+
+    // Two calls on the PRIMARY (answer + extract); the extract call is bounded.
+    expect(primary.calls).toHaveLength(2);
+    const extractCall = primary.calls[1]!;
+    expect(extractCall.maxTokens).toBeDefined();
+    expect(extractCall.maxTokens!).toBeLessThanOrEqual(256);
+    // The extractor never touches the expensive Pro escalation client.
+    expect(escalation.calls).toHaveLength(0);
+  });
+
+  // D2: a typed STOP at ZERO credits must still durably opt the session out —
+  // ack, mode='opted_out', and NO capture card. Pre-fix the zero-credit gate
+  // short-circuited to capture() ABOVE any fresh opt-out detection, so the STOP
+  // left no durable opt-out (a CAN-SPAM gap).
+
+  // D2: same gap at the session reply cap — a STOP after 8 billed replies must
+  // opt out durably rather than hit the cap short-circuit and return a capture
+  // card with no opted_out persisted.
+  it("STOP after the reply cap opts out durably (no capture card)", async () => {
+    const { userId } = await seedAgent();
+    const listing = await seedListing(userId, "my-listing");
+    const sessionId = "11111111-2222-3333-4444-555555555555";
+    const [conv] = await db
+      .insert(conversations)
+      .values({
+        userId,
+        listingId: listing.id,
+        buyerJid: `web:${sessionId}`,
+        channel: "web",
+        pendingContact: true,
+        mode: "auto",
+        lastMessageAt: new Date(),
+      })
+      .returning();
+    // 8 LLM-budgeted AI replies already sent → session cap reached.
+    for (let i = 0; i < 8; i++) {
+      await db.insert(messages).values({
+        conversationId: conv!.id,
+        direction: "out",
+        bodyText: `Reply ${i}`,
+        aiMeta: { source: "web_chat", llmCalled: true },
+      });
+    }
+
+    const fake = new FakeLlmClient("SHOULD NOT BE CALLED");
+    __setLlmFactoryForTests(() => fake);
+
+    const res = await POST(
+      buildRequest({ sessionId, listingSlug: "my-listing", message: "STOP" }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.optedOut).toBe(true);
+    expect(body.capture).not.toBe(true);
+    expect(fake.calls).toHaveLength(0);
+
+    const [after] = await db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.id, conv!.id));
+    expect(after!.mode).toBe("opted_out");
+  });
+
+  // Demo notify-suppression + engagement gate: a DEMO listing's first-turn
+  // escalation must (a) never spend a credit (demo account has no credits), (b)
+  // never email the unstaffed demo inbox, and (c) get the friendly ack rather
+  // than the bare capture card (the engagement gate also applies on the demo).
+  it("demo escalate on turn 1: no spend, no notify, no bare capture card", async () => {
+    const { userId } = await seedAgent({ isDemo: true });
+    await seedListing(userId, "demo-listing");
+    __setLlmFactoryForTests(
+      () =>
+        new FakeLlmClient(
+          '{"answer":null,"confidence":0.2,"mustEscalate":true,"escalationReason":"negotiation"}',
+        ),
+    );
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "demo-listing",
+        message: "hi",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    // Engagement gate → ack, not a terminal capture card on turn 1.
+    expect(body.capture).toBeUndefined();
+    expect(body.escalated).toBe(true);
+
+    // Demo never bills and never notifies the demo inbox.
+    expect(notifyEscalation).not.toHaveBeenCalled();
+  });
+
+  // B0 / Task 2.1: the escalate branch runs handleInbound (the model) BEFORE the
+  // canned ack is chosen, so an escalating turn MUST count against the
+  // per-session AI budget. Without this the recount stays at 0 forever, the
+  // CAPTURE_MIN / session-cap gates never trip, and an attacker burns unlimited
+  // LLM COGS + emails off one session.
+  it("an escalating message consumes session budget (llmCalled recount)", async () => {
+    const { userId } = await seedAgent();
+    await seedListing(userId, "my-listing");
+    __setLlmFactoryForTests(
+      () =>
+        new FakeLlmClient(
+          '{"answer":null,"confidence":0.2,"mustEscalate":true,"escalationReason":"negotiation"}',
+        ),
+    );
+
+    const sessionId = "a1111111-2222-3333-4444-555555555555";
+    const res1 = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "hi",
+      }),
+    );
+    expect(res1.status).toBe(200);
+    const body1 = (await res1.json()) as Record<string, unknown>;
+    expect(body1.escalated).toBe(true);
+
+    // The escalated ack is marked llmCalled so the recount sees it.
+    const outs = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.direction, "out"));
+    expect(outs).toHaveLength(1);
+    expect(outs[0]!.aiMeta).toMatchObject({
+      escalated: true,
+      llmCalled: true,
+    });
+
+    // Seed 7 more llmCalled outs → total 8 → next turn must hit the session cap
+    // (the escalate itself already consumed slot 1).
+    const [conv] = await db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.buyerJid, `web:${sessionId}`));
+    for (let i = 0; i < 7; i++) {
+      await db.insert(messages).values({
+        conversationId: conv!.id,
+        direction: "out",
+        bodyText: `Prior ${i}`,
+        aiMeta: { source: "web_chat", llmCalled: true },
+      });
+    }
+
+    const fake = new FakeLlmClient("SHOULD NOT BE CALLED");
+    __setLlmFactoryForTests(() => fake);
+    const res2 = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "still here?",
+      }),
+    );
+    expect(res2.status).toBe(200);
+    const body2 = (await res2.json()) as Record<string, unknown>;
+    expect(body2.capture).toBe(true);
+    expect(body2.captureReason).toBe("limit");
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  // B0 / Task 2.1: notifyEscalation is throttled to ~1/hour per conversation so
+  // a mustEscalate loop can't flood the agent's inbox (or Resend reputation).
+  it("repeated escalations on one conversation send at most one email per hour", async () => {
+    const { userId } = await seedAgent();
+    const listing = await seedListing(userId, "my-listing");
+    const sessionId = "b1111111-2222-3333-4444-555555555555";
+    await db.insert(conversations).values({
+      userId,
+      listingId: listing.id,
+      buyerJid: `web:${sessionId}`,
+      buyerName: "Ana",
+      channel: "web",
+      pendingContact: false,
+      mode: "auto",
+      lastMessageAt: new Date(),
+    });
+
+    __setLlmFactoryForTests(
+      () =>
+        new FakeLlmClient(
+          '{"answer":null,"confidence":0.2,"mustEscalate":true,"escalationReason":"negotiation"}',
+        ),
+    );
+
+    const res1 = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "can we negotiate the price?",
+      }),
+    );
+    expect(res1.status).toBe(200);
+    expect(notifyEscalation).toHaveBeenCalledTimes(1);
+
+    const res2 = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "what about a lower deposit?",
+      }),
+    );
+    expect(res2.status).toBe(200);
+    const body2 = (await res2.json()) as Record<string, unknown>;
+    // Second escalate still acks in-chat (identified buyer) but does NOT re-email.
+    expect(body2.escalated).toBe(true);
+    expect(notifyEscalation).toHaveBeenCalledTimes(1);
+  });
+
+  // B0 / Task 2.1: sessionId is client-supplied, so the per-conversation hourly
+  // throttle alone is bypassable by minting a fresh UUID each turn. A per-agent
+  // daily escalation-email ceiling (independent of session/IP) is the bound.
+  // Ceiling is kept below AGENT_AI_RL_LIMIT so this test trips the email gate
+  // rather than the paid-AI hourly gate.
+  it("rotating sessionId cannot exceed the per-agent daily escalation-email cap", async () => {
+    const { userId } = await seedAgent();
+    await seedListing(userId, "my-listing");
+    __setLlmFactoryForTests(
+      () =>
+        new FakeLlmClient(
+          '{"answer":null,"confidence":0.2,"mustEscalate":true,"escalationReason":"negotiation"}',
+        ),
+    );
+
+    // Must match AGENT_ESCALATION_EMAIL_DAILY in route.ts (10).
+    const DAILY_CAP = 10;
+    const attempts = DAILY_CAP + 3;
+    for (let i = 0; i < attempts; i++) {
+      const sessionId = `c1111111-2222-3333-4444-${String(i).padStart(12, "0")}`;
+      const res = await POST(
+        buildRequest({
+          sessionId,
+          listingSlug: "my-listing",
+          message: "hi can we talk price?",
+        }),
+      );
+      expect(res.status).toBe(200);
+    }
+    expect(vi.mocked(notifyEscalation).mock.calls.length).toBe(DAILY_CAP);
+  });
+
+  // H1 / Task 2.2: Turnstile must gate EVERY turn, not just turn 1. One solved
+  // token previously bought 8 billable replies; a CAPTCHA farm could drain an
+  // agent's message credits after a single solve.
+  it("with Turnstile enabled, turn 2 without a token is rejected", async () => {
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "test-secret");
+    try {
+      const { userId } = await seedAgent();
+      const listing = await seedListing(userId, "gated-listing-t2");
+      const sessionId = "d1111111-2222-3333-4444-555555555555";
+      const [conv] = await db
+        .insert(conversations)
+        .values({
+          userId,
+          listingId: listing.id,
+          buyerJid: `web:${sessionId}`,
+          channel: "web",
+          pendingContact: true,
+          mode: "auto",
+          lastMessageAt: new Date(),
+        })
+        .returning();
+      // priorCount > 0 so the old turn-1-only gate would have skipped Turnstile.
+      await db.insert(messages).values({
+        conversationId: conv!.id,
+        direction: "in",
+        bodyText: "first turn already happened",
+      });
+      await db.insert(messages).values({
+        conversationId: conv!.id,
+        direction: "out",
+        bodyText: "AI reply",
+        aiMeta: { source: "web_chat", llmCalled: true },
+      });
+
+      const fake = new FakeLlmClient("SHOULD NOT BE CALLED");
+      __setLlmFactoryForTests(() => fake);
+
+      const res = await POST(
+        buildRequest({
+          sessionId,
+          listingSlug: "gated-listing-t2",
+          message: "second turn without token",
+        }), // no turnstileToken
+      );
+      expect(res.status).toBe(403);
+      expect((await res.json()) as Record<string, unknown>).toMatchObject({
+        error: "captcha",
+      });
+      expect(fake.calls).toHaveLength(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+

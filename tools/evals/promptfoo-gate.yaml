@@ -1,0 +1,18 @@
+# Cheap push-to-main gate: ONE provider (the model that actually ships), a
+# deterministic sample of every locale family, and the same assertion body as
+# the full suite. The full two-provider suite stays on pull_request.
+description: Realtor concierge gate (sampled, single provider)
+prompts:
+  - "{{buyerMessage}}"
+providers:
+  - id: file://src/provider.ts
+    label: gemini-2.5-flash
+    config:
+      model: google/gemini-2.5-flash
+defaultTest:
+  assert:
+    - type: javascript
+      # KEEP IN SYNC with promptfooconfig.yaml defaultTest.
+      value: file://src/gate-assert.js
+tests:
+  - file://gate-cases.yaml

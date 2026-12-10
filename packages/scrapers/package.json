@@ -1,0 +1,40 @@
+{
+  "name": "@reeltor/scrapers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/scrapers/types.ts",
+    "./ingest": "./src/ingest/index.ts",
+    "./chromium-launch": "./src/chromium-launch.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "echo 'source-mode workspace; no build'"
+  },
+  "dependencies": {
+    "@reeltor/conversation": "workspace:*",
+    "@reeltor/listings": "workspace:*",
+    "@reeltor/storage-notify": "workspace:*",
+    "undici": "^6.27.0",
+    "zod": "^3.23.8"
+  },
+  "peerDependencies": {
+    "playwright": "*"
+  },
+  "peerDependenciesMeta": {
+    "playwright": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "playwright": "^1.48.2",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.5"
+  }
+}

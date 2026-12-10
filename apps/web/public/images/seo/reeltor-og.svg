@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="Realtor AI WhatsApp assistant for real estate agents">
+  <defs>
+    <linearGradient id="shade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#050505" stop-opacity="0.96"/>
+      <stop offset="0.36" stop-color="#050505" stop-opacity="0.86"/>
+      <stop offset="0.68" stop-color="#050505" stop-opacity="0.26"/>
+      <stop offset="1" stop-color="#050505" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="bottom" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#050505" stop-opacity="0"/>
+      <stop offset="1" stop-color="#050505" stop-opacity="0.62"/>
+    </linearGradient>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="16" stdDeviation="22" flood-color="#000000" flood-opacity="0.46"/>
+    </filter>
+  </defs>
+
+  <image href="./reeltor-og-background.png" width="1200" height="630" preserveAspectRatio="xMidYMid slice"/>
+  <rect width="1200" height="630" fill="url(#shade)"/>
+  <rect width="1200" height="630" fill="url(#bottom)"/>
+
+  <g transform="translate(72 58) scale(0.1328125)" data-mark="building-chat">
+    <rect width="512" height="512" rx="112" fill="#0a0a0a"/>
+    <rect x="40" y="40" width="432" height="432" rx="88" fill="none" stroke="#d6b062" stroke-width="12" stroke-opacity="0.62"/>
+    <path d="M96 352c42 64 188 84 292 16" fill="none" stroke="#d6b062" stroke-width="27" stroke-linecap="round"/>
+    <path d="M354 369c31-16 60-18 86-7-22 13-33 32-33 57-22-20-47-30-80-31z" fill="#d6b062"/>
+    <path d="M129 337V242l76-48v143h-33v-84l-13 8v76z" fill="#faf3e3"/>
+    <path d="M217 337V157l86-58v238z" fill="#d6b062"/>
+    <path d="M217 157l29-20v200h-29z" fill="#faf3e3"/>
+    <path d="M318 337v-91l65-40v131z" fill="#faf3e3"/>
+    <path d="M351 226l32-20v131h-32z" fill="#161616"/>
+    <rect x="263" y="178" width="17" height="24" rx="2" fill="#0a0a0a"/>
+    <rect x="263" y="221" width="17" height="24" rx="2" fill="#0a0a0a"/>
+    <rect x="263" y="264" width="17" height="24" rx="2" fill="#0a0a0a"/>
+    <rect x="151" y="277" width="13" height="60" rx="2" fill="#0a0a0a" opacity="0.72"/>
+    <rect x="332" y="284" width="12" height="53" rx="2" fill="#0a0a0a" opacity="0.72"/>
+  </g>
+
+  <g filter="url(#softShadow)" font-family="Arial, Helvetica, sans-serif">
+    <text x="158" y="100" fill="#faf3e3" font-size="31" font-weight="800">Realtor</text>
+    <text x="73" y="172" fill="#d6b062" font-size="18" font-weight="800" letter-spacing="2.8">YOUR AI MULTIPLIER</text>
+    <text x="72" y="250" fill="#faf3e3" font-size="70" font-weight="900">Hire your AI.</text>
+    <text x="72" y="326" fill="#faf3e3" font-size="70" font-weight="900">Multiply yourself.</text>
+    <text x="75" y="385" fill="#e9dfca" font-size="28" font-weight="500">Answers WhatsApp enquiries, qualifies leads,</text>
+    <text x="75" y="423" fill="#e9dfca" font-size="28" font-weight="500">and manages listings in ES / EN / PT.</text>
+  </g>
+
+  <g transform="translate(72 506)" font-family="Arial, Helvetica, sans-serif">
+    <rect width="176" height="42" rx="21" fill="#faf3e3" opacity="0.13"/>
+    <circle cx="25" cy="21" r="5.5" fill="#25d366"/>
+    <text x="45" y="27" fill="#faf3e3" font-size="15" font-weight="800">WhatsApp inbox</text>
+
+    <g transform="translate(194 0)">
+      <rect width="138" height="42" rx="21" fill="#faf3e3" opacity="0.13"/>
+      <circle cx="25" cy="21" r="5.5" fill="#d6b062"/>
+      <text x="45" y="27" fill="#faf3e3" font-size="15" font-weight="800">Lead bank</text>
+    </g>
+
+    <g transform="translate(350 0)">
+      <rect width="132" height="42" rx="21" fill="#faf3e3" opacity="0.13"/>
+      <circle cx="25" cy="21" r="5.5" fill="#d6b062"/>
+      <text x="45" y="27" fill="#faf3e3" font-size="15" font-weight="800">Listings</text>
+    </g>
+  </g>
+</svg>

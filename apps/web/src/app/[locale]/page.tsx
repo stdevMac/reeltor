@@ -1,0 +1,299 @@
+import Link from 'next/link';
+import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
+import { getTranslations, setRequestLocale } from 'next-intl/server';
+import { and, asc, eq, ne, sql } from 'drizzle-orm';
+import { agentProfile, db, listings, needsInitialSetup } from '@reeltor/db';
+import { publicDownload } from '@reeltor/storage-notify/r2';
+import { auth } from '@/auth';
+import { getInstanceConfig } from '@/lib/instance-config';
+import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
+import { loadAgentProfilePage } from '@/lib/public-page-loaders';
+import { AgentProfileView } from '@/components/public/agent-profile-view';
+import { RouteMessagesProvider } from '@/components/route-messages';
+
+export const dynamic = 'force-dynamic';
+
+const DEMO_SLUG = 'reeltor-demo';
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  setRequestLocale(locale);
+  const instance = await getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG);
+  const brand = instance.companyName || instance.productName || 'Realtor';
+  return {
+    title: brand,
+  };
+}
+
+export default async function StorefrontRootPage({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
+  setRequestLocale(locale);
+
+  // 1. Uninitialized instance (COUNT(users) === 0) → First-Run Setup Wizard.
+  const setupNeeded = await needsInitialSetup().catch(() => false);
+  if (setupNeeded) {
+    redirect(`/${locale}/setup`);
+  }
+
+  const [instance, tListings, tPublic, tSetup, tCommon, tNav] = await Promise.all([
+    getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
+    getTranslations({ locale, namespace: 'listings' }),
+    getTranslations({ locale, namespace: 'publicSite' }),
+    getTranslations({ locale, namespace: 'setup' }),
+    getTranslations({ locale, namespace: 'common' }),
+    getTranslations({ locale, namespace: 'nav' }),
+  ]);
+  const productBrand = instance.productName || 'Realtor';
+
+  // 2. PRIMARY_AGENT explicitly configured → render that storefront directly at /.
+  if (instance.primaryAgent) {
+    const res = await loadAgentProfilePage({
+      slug: instance.primaryAgent,
+      includeDemo: false,
+      tPublic,
+    });
+    if (res.kind === 'ok') {
+      return (
+        <RouteMessagesProvider route="public" locale={locale}>
+          <AgentProfileView
+            data={res.data}
+            locale={locale}
+            slug={res.data.profile.slug}
+            t={{ listings: tListings, public: tPublic }}
+            brand={productBrand}
+          />
+        </RouteMessagesProvider>
+      );
+    }
+  }
+
+  // 3. Query published agent profiles (excluding demo agent).
+  const agents = await db
+    .select({
+      userId: agentProfile.userId,
+      slug: agentProfile.slug,
+      displayName: agentProfile.displayName,
+      bio: agentProfile.bio,
+      specialty: agentProfile.specialty,
+      city: agentProfile.city,
+      avatarR2Key: agentProfile.avatarR2Key,
+      activeListingCount: sql<number>`(
+        SELECT count(*)::int FROM ${listings}
+        WHERE ${listings.userId} = ${agentProfile.userId}
+          AND ${listings.isPublished} = true
+          AND ${listings.status} = 'active'
+          AND ${listings.isSample} = false
+          AND ${listings.isDemo} = false
+      )`,
+    })
+    .from(agentProfile)
+    .where(and(ne(agentProfile.slug, DEMO_SLUG)))
+    .orderBy(asc(agentProfile.displayName));
+
+  // Sort agents with active listings first, then alphabetically by display name.
+  agents.sort(
+    (a, b) =>
+      b.activeListingCount - a.activeListingCount ||
+      a.displayName.localeCompare(b.displayName),
+  );
+  const allAgentsEmpty = agents.every((a) => a.activeListingCount === 0);
+
+  // Single published agent → render their storefront directly at /.
+  if (agents.length === 1 && agents[0]) {
+    const res = await loadAgentProfilePage({
+      slug: agents[0].slug,
+      includeDemo: false,
+      tPublic,
+    });
+    if (res.kind === 'ok') {
+      return (
+        <RouteMessagesProvider route="public" locale={locale}>
+          <AgentProfileView
+            data={res.data}
+            locale={locale}
+            slug={res.data.profile.slug}
+            t={{ listings: tListings, public: tPublic }}
+            brand={productBrand}
+          />
+        </RouteMessagesProvider>
+      );
+    }
+  }
+
+  // 4. Zero published agents (users exist) → dashboard if signed in, else sign-in.
+  if (agents.length === 0) {
+    const session = await auth().catch(() => null);
+    if (session?.user?.id) {
+      redirect(`/${locale}/app`);
+    }
+    redirect(`/${locale}/sign-in`);
+  }
+
+  // 5. Multiple published agents → clean brokerage / agent directory.
+  const session = await auth().catch(() => null);
+  const brand = instance.companyName || instance.productName || 'Realtor';
+  const agentsWithAvatars = await Promise.all(
+    agents.map(async (a) => {
+      let avatarUrl: string | null = null;
+      if (a.avatarR2Key) {
+        try {
+          avatarUrl = await publicDownload(a.avatarR2Key, 3600);
+        } catch {
+          avatarUrl = null;
+        }
+      }
+      return { ...a, avatarUrl };
+    }),
+  );
+
+  return (
+    <RouteMessagesProvider route="public" locale={locale}>
+      <div className="min-h-[100dvh] bg-canvas text-neutral-100">
+        <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-canvas/90 backdrop-blur-md">
+          <div className="mx-auto flex max-w-[1160px] items-center justify-between px-6 py-4">
+            <Link
+              href={`/${locale}`}
+              className="flex items-center gap-3 font-display text-[19px] font-semibold tracking-tight text-neutral-50"
+            >
+              {instance.logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={instance.logoUrl}
+                  alt={brand}
+                  className="h-8 w-auto max-w-[140px] object-contain"
+                />
+              ) : null}
+              <span>{brand}</span>
+            </Link>
+            <div className="flex items-center gap-3">
+              {session?.user?.id ? (
+                <Link
+                  href={`/${locale}/app`}
+                  className="inline-flex min-h-10 items-center rounded-full bg-sand-200 px-4 text-[13.5px] font-medium text-neutral-950 transition hover:bg-sand-100"
+                >
+                  {tNav('home')} →
+                </Link>
+              ) : (
+                <Link
+                  href={`/${locale}/sign-in`}
+                  className="inline-flex min-h-10 items-center rounded-full border border-white/15 px-4 text-[13.5px] font-medium text-neutral-200 transition hover:border-white/30 hover:text-neutral-50"
+                >
+                  {tCommon('signIn')}
+                </Link>
+              )}
+            </div>
+          </div>
+        </header>
+
+        <main className="mx-auto max-w-[1160px] px-6 py-14 md:py-20">
+          <div className="max-w-2xl">
+            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-sand-300/80">
+              {instance.companyName ? instance.productName : tSetup('storefrontDirectory.title')}
+            </p>
+            <h1 className="mt-3 font-display text-[32px] font-semibold leading-[1.08] tracking-tight text-neutral-50 md:text-[42px]">
+              {brand}
+            </h1>
+            <p className="mt-3 text-[15px] leading-relaxed text-neutral-400">
+              {tSetup('storefrontDirectory.subtitle')}
+            </p>
+          </div>
+
+          {allAgentsEmpty && (
+            <div className="mt-8 rounded-2xl border border-white/[0.08] bg-white/[0.02] px-5 py-4 text-[13.5px] text-neutral-300">
+              {tSetup('storefrontDirectory.emptyBody')}
+            </div>
+          )}
+
+          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {agentsWithAvatars.map((agent) => {
+              const subtitle = [agent.specialty, agent.city].filter(Boolean).join(' · ');
+              const initials = agent.displayName
+                .trim()
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((p) => p[0]?.toUpperCase() ?? '')
+                .join('');
+              return (
+                <Link
+                  key={agent.slug}
+                  href={`/${locale}/u/${agent.slug}`}
+                  className="group flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-white/[0.02] p-6 transition hover:border-sand-300/35 hover:bg-white/[0.04]"
+                >
+                  <div>
+                    <div className="flex items-center gap-3.5">
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-sand-300/15 font-display text-[15px] font-semibold text-sand-100">
+                        {agent.avatarUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={agent.avatarUrl}
+                            alt={agent.displayName}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          initials || '?'
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <h2 className="truncate font-display text-[18px] font-medium text-neutral-50 transition group-hover:text-sand-100">
+                          {agent.displayName}
+                        </h2>
+                        {subtitle && (
+                          <p className="truncate text-[13px] text-neutral-400">
+                            {subtitle}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    {agent.bio && (
+                      <p className="mt-4 line-clamp-3 text-[13.5px] leading-relaxed text-neutral-300">
+                        {agent.bio}
+                      </p>
+                    )}
+                  </div>
+                  <div className="mt-5 flex items-center justify-between border-t border-white/[0.06] pt-4 text-[12.5px]">
+                    <span className="font-mono text-neutral-400">
+                      {tListings('count', { count: agent.activeListingCount })}
+                    </span>
+                    <span className="font-medium text-sand-200 transition group-hover:translate-x-0.5">
+                      {tSetup('storefrontDirectory.viewListings')} →
+                    </span>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </main>
+
+        <footer className="border-t border-white/[0.06] py-8">
+          <div className="mx-auto flex max-w-[1160px] flex-wrap items-center justify-between gap-4 px-6 text-[12.5px] text-neutral-500">
+            <span>
+              © {new Date().getFullYear()} {brand}
+            </span>
+            <div className="flex items-center gap-5">
+              {instance.supportEmail && (
+                <a
+                  href={`mailto:${instance.supportEmail}`}
+                  className="transition hover:text-neutral-200"
+                >
+                  {instance.supportEmail}
+                </a>
+              )}
+              <Link href={`/${locale}/sign-in`} className="transition hover:text-neutral-200">
+                {tSetup('storefrontDirectory.signInCta')}
+              </Link>
+            </div>
+          </div>
+        </footer>
+      </div>
+    </RouteMessagesProvider>
+  );
+}

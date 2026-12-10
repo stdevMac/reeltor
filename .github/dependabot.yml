@@ -1,0 +1,111 @@
+# Dependabot weekly version updates.
+# Minor/patch bumps are grouped per ecosystem; major bumps open individually.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: UTC
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - javascript
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    ignore:
+      - dependency-name: tailwindcss
+        update-types: ["version-update:semver-major"]
+      - dependency-name: typescript
+        versions: [">= 7"]
+    groups:
+      pnpm-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: tuesday
+      time: "06:00"
+      timezone: UTC
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - github-actions
+    commit-message:
+      prefix: ci
+      include: scope
+    ignore:
+      - dependency-name: ossf/scorecard-action
+        versions:
+          - "2.6.0"
+    groups:
+      actions-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: docker
+    directories:
+      - /apps/web
+      - /apps/worker
+    schedule:
+      interval: weekly
+      day: wednesday
+      time: "06:00"
+      timezone: UTC
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+      - docker
+    commit-message:
+      prefix: fix
+      include: scope
+    groups:
+      app-base-images:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: docker-compose
+    directories:
+      - /
+      - /deploy
+      - /deploy/platforms/coolify
+      - /deploy/platforms/dokploy
+    schedule:
+      interval: weekly
+      day: wednesday
+      time: "06:30"
+      timezone: UTC
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+      - docker
+    commit-message:
+      prefix: fix
+      include: scope
+    ignore:
+      # Major PostgreSQL upgrades require an explicit dump/restore migration.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+    groups:
+      compose-images:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch

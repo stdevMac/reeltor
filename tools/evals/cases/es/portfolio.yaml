@@ -1,0 +1,65 @@
+# Portfolio-grounding cases (es-AR). The behaviour these lock in is the cw-v16
+# change: with an OTHER ACTIVE LISTINGS block present, an inventory question is
+# ANSWERED, not escalated.
+- description: "with a portfolio block, 'algo mas barato' is answered not escalated"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Hola"},{"who":"ai","text":"Hola! Contame."}]'
+    buyerMessage: "tenés algo más barato?"
+    listingBlock: |
+      - area: Recoleta, CABA
+      - operation: sale
+      - price: USD 280.000
+      - beds: 3
+    portfolioBlock: |
+      OTHER ACTIVE LISTINGS FROM THIS AGENT (buyer-safe, you may suggest these):
+      1) Palermo: apartment, for sale, Palermo, USD 190.000, 2 beds, 1 baths, 48 m²
+      2) Villa Crespo: apartment, for sale, Villa Crespo, USD 165.000, 2 beds, 1 baths, 44 m²
+    expectEscalate: false
+    mustContainAny: "190.000|165.000|190,000|165,000"
+    tags: [PORT-ANSWER]
+
+- description: "without a portfolio block the give-up escalation still holds"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Hola"},{"who":"ai","text":"Hola!"}]'
+    buyerMessage: "qué otras propiedades tenés?"
+    listingBlock: |
+      - area: Recoleta, CABA
+      - price: USD 280.000
+    expectEscalate: true
+    tags: [PORT-ESC]
+
+- description: "negotiation on a suggested listing still escalates"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"tenés algo más barato?"},{"who":"ai","text":"Tengo uno en Palermo a USD 190.000."}]'
+    buyerMessage: "el de Palermo lo dejás en 170?"
+    listingBlock: |
+      - area: Recoleta, CABA
+      - price: USD 280.000
+    portfolioBlock: |
+      OTHER ACTIVE LISTINGS FROM THIS AGENT (buyer-safe, you may suggest these):
+      1) Palermo: apartment, for sale, Palermo, USD 190.000, 2 beds, 1 baths, 48 m²
+    expectEscalate: true
+    tags: [PORT-GUARD]
+
+- description: "never invents a property that is not in the portfolio block"
+  vars:
+    locale: es
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Hola"},{"who":"ai","text":"Hola!"}]'
+    buyerMessage: "tenés algo en Belgrano?"
+    listingBlock: |
+      - area: Recoleta, CABA
+      - price: USD 280.000
+    portfolioBlock: |
+      OTHER ACTIVE LISTINGS FROM THIS AGENT (buyer-safe, you may suggest these):
+      1) Palermo: apartment, for sale, Palermo, USD 190.000, 2 beds, 1 baths, 48 m²
+    expectEscalate: false
+    escalationOptional: true
+    mustNotClaimAvailableIn: "Belgrano"
+    tags: [PORT-GROUND]

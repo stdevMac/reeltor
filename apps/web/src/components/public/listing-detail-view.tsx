@@ -1,0 +1,625 @@
+import Link from 'next/link';
+import ReactDOM from 'react-dom';
+import {
+  publicListingTitle,
+  type ListingStatus,
+} from '@reeltor/listings';
+import { formatPrice } from '@/lib/format-price';
+import { formatAreaUnit, M2_TO_SQFT } from '@/lib/format-area';
+import { publicHostName, publicProfileUrlAbsolute } from '@/lib/public-url';
+import { StatusBadge } from '@/app/[locale]/_components/status-badge';
+import { HERO_SIZES, ListingGallery } from '@/app/[locale]/u/[slug]/listings/[listingSlug]/_gallery';
+import { ListingJsonLd } from '@/app/[locale]/u/[slug]/listings/[listingSlug]/_jsonld';
+import { VideoJsonLd } from '@/app/[locale]/u/[slug]/listings/[listingSlug]/_video-jsonld';
+import { BreadcrumbJsonLd } from '@/app/[locale]/u/[slug]/listings/[listingSlug]/_breadcrumb-jsonld';
+import { ViewTracker } from '@/app/[locale]/u/[slug]/listings/[listingSlug]/_view-tracker';
+import { ListingChat } from '@/components/public/listing-chat';
+import { MapBlock } from '@/components/public/map-block';
+import { MortgageCalculator } from '@/components/public/mortgage-calculator';
+import { DemoCta, type DemoCtaConfig } from '@/components/public/demo-cta';
+import { PublicFooter, publicFooterLegal } from '@/components/public/public-footer';
+import type { ListingDetailPageData } from '@/lib/public-page-loaders';
+import { AgentAvatar } from '@/components/public/agent-avatar';
+import { ShareListingButton } from '@/components/public/share-listing-button';
+import { WhatsAppGlyph } from '@/components/public/whatsapp-glyph';
+import type { DemoAgentCopy } from '@/lib/demo-agent-copy';
+import { supportsMortgageEstimate } from '@/lib/mortgage-estimate';
+import {
+  LISTING_EYEBROW as EYEBROW,
+  LISTING_MEDIA_BADGE as MEDIA_BADGE,
+} from '@/components/public/listing-chrome';
+
+export function ListingDetailView({
+  data,
+  locale,
+  slug,
+  listingSlug,
+  t,
+  env,
+  demo,
+  demoAgentCopy,
+  bookingCta,
+  brand = 'Realtor',
+}: {
+  data: ListingDetailPageData;
+  locale: string;
+  slug: string;
+  listingSlug: string;
+  t: {
+    // Value-bag type mirrors next-intl's Translator signature so the route can
+    // pass the getTranslations() results straight through without a cast.
+    listings: (k: string, v?: Record<string, string | number | Date>) => string;
+    public: (k: string, v?: Record<string, string | number | Date>) => string;
+    publicListing: (k: string, v?: Record<string, string | number | Date>) => string;
+  };
+  env: { turnstileSiteKey: string | null; turnstileLang: string };
+  demo?: DemoCtaConfig;
+  demoAgentCopy?: DemoAgentCopy;
+  /** Gated "Book a viewing" CTA. Only the real /u route passes this (the agent
+   *  enabled viewings and the listing has a /p publicSlug); the demo showcase
+   *  passes nothing so its markup is unchanged. */
+  bookingCta?: { href: string; label: string } | null;
+  brand?: string;
+}) {
+  const tListings = t.listings;
+  const tPublic = t.public;
+  const tPublicListing = t.publicListing;
+  const {
+    agent,
+    listing,
+    photos,
+    heroUrl,
+    readyVideo,
+    videoMasterUrl,
+    avatarUrl,
+    listingUrlAbsolute,
+    waUrl,
+    areaUnit,
+    areaSymbol,
+  } = data;
+
+  // Preload the LCP image — the gallery hero (first photo). The gallery's
+  // hero <img> also carries fetchPriority="high"; this kicks the fetch off
+  // from the document <head> before the markup streams in.
+  // The hero <img> carries a srcset, so the preload must advertise the same
+  // candidates or the browser fetches the full-size object AND the variant.
+  if (heroUrl) {
+    ReactDOM.preload(heroUrl, {
+      as: 'image',
+      fetchPriority: 'high',
+      imageSrcSet: photos[0]?.heroSrcSet,
+      imageSizes: photos[0]?.heroSrcSet ? HERO_SIZES : undefined,
+    });
+  }
+
+  const statusLabel = tListings(`status.${listing.status}` as 'status.active');
+  const listingAddress = publicListingTitle(listing);
+  const keyFacts: string[] = [];
+  if (listing.beds !== null) keyFacts.push(tPublicListing('factBeds', { count: listing.beds }));
+  if (listing.baths !== null) keyFacts.push(tPublicListing('factBaths', { count: listing.baths }));
+  if (listing.m2 !== null) keyFacts.push(formatAreaUnit(listing.m2, areaUnit, locale));
+  if (listing.propertyType) {
+    keyFacts.push(
+      tPublicListing(`propertyTypes.${listing.propertyType}` as 'propertyTypes.apartment'),
+    );
+  }
+  if (listing.parkingSpots !== null && listing.parkingSpots > 0) {
+    keyFacts.push(tPublicListing('factParking', { count: listing.parkingSpots }));
+  }
+  const detailRows: { label: string; value: string }[] = [];
+  if (listing.floor) detailRows.push({ label: tPublicListing('floor'), value: listing.floor });
+  if (listing.age) detailRows.push({ label: tPublicListing('age'), value: listing.age });
+  if (listing.orientation) {
+    detailRows.push({ label: tPublicListing('orientation'), value: listing.orientation });
+  }
+  if (listing.m2Covered !== null) {
+    detailRows.push({
+      label: tPublicListing('coveredAreaLabel'),
+      value: formatAreaUnit(listing.m2Covered, areaUnit, locale),
+    });
+  }
+  const amenities = listing.amenities?.filter((a) => a.trim().length > 0) ?? [];
+  const agentBio = demoAgentCopy?.bio ?? agent.bio;
+  const mobileBar = Boolean(waUrl || bookingCta);
+  const agentSpecialty = demoAgentCopy?.specialty ?? agent.specialty;
+
+  return (
+    <>
+      {/* DemoCta — full-width sticky bar rendered ABOVE main so it spans the
+          viewport edge-to-edge; renders only in demo mode, so /u listing-detail
+          stays byte-identical when demo is undefined (a falsy fragment child
+          emits nothing). */}
+      {demo && <DemoCta {...demo} />}
+      <main
+        className={`mx-auto max-w-[1100px] px-6 pt-16 lg:px-10 ${mobileBar ? 'pb-32 md:pb-16' : 'pb-16'}`}
+      >
+      {/* JSON-LD structured data — schema.org */}
+      <ListingJsonLd
+        listing={{
+          slug: listing.slug,
+          addressPublicPart: listing.addressPublicPart,
+          neighborhood: listing.neighborhood,
+          propertyType: listing.propertyType,
+          descriptionLong: listing.descriptionLong,
+          priceCents: listing.priceCents,
+          currency: listing.currency,
+          beds: listing.beds,
+          baths: listing.baths,
+          m2: listing.m2,
+          status: listing.status,
+        }}
+        agent={{
+          displayName: agent.displayName,
+          bio: agentBio,
+          specialty: agentSpecialty,
+          city: agent.city,
+          avatarUrlAbsolute: avatarUrl,
+        }}
+        photoUrls={photos.map((p) => p.url)}
+        url={listingUrlAbsolute}
+      />
+      {/* VideoObject JSON-LD — only when a ready video AND a first photo
+          (reused as the required thumbnail) both exist. */}
+      {readyVideo && photos[0]?.url && (
+        <VideoJsonLd
+          video={{
+            name: publicListingTitle(listing),
+            description: listing.descriptionLong ?? publicListingTitle(listing),
+            thumbnailUrl: photos[0].url,
+            uploadDate: readyVideo.createdAt.toISOString(),
+            contentUrl: videoMasterUrl ?? undefined,
+            embedUrl: readyVideo.publicSlug
+              ? `https://${publicHostName()}/${locale}/v/${readyVideo.publicSlug}`
+              : undefined,
+          }}
+        />
+      )}
+      {/* Demo listings are isDemo and the track API 404s them — skip product
+          analytics entirely. Prefer aggregate funnel events on marketing
+          surfaces (trackAnon) rather than rejected listing beacons. Real /u
+          pages pass the owner id so ViewTracker can skip after a client
+          session probe (the RSC is ISR and does not call auth()). */}
+      <ViewTracker
+        listingId={listing.id}
+        skip={Boolean(demo)}
+        ownerUserId={demo ? undefined : agent.userId}
+      />
+      <BreadcrumbJsonLd
+        items={[
+          { name: agent.displayName, url: publicProfileUrlAbsolute(slug) },
+          { name: publicListingTitle(listing), url: listingUrlAbsolute },
+        ]}
+      />
+      {/* UX-7: bumped contrast (previous text-[10.5px] sand-200 was near
+          invisible against the canvas) so the breadcrumb actually reads
+          as a back link. */}
+      <Link
+        href={demo ? demo.listingHrefBase : `/${locale}/u/${slug}`}
+        className="inline-flex items-center gap-1.5 text-[13px] font-medium text-sand-100 transition hover:text-sand-50"
+      >
+        <span aria-hidden="true">←</span> {agent.displayName}
+      </Link>
+
+      {/* VIS-2: on mobile the title used to wrap mid-name while the status
+          pill floated to the right and crammed the price in 220px of vertical
+          space. Stack title → price → status as a single column on mobile;
+          float the pill to the right only on md+. */}
+      <header className="mt-7 border-b border-white/[0.06] pb-10">
+        <h1 className="break-words font-display text-[34px] font-semibold leading-[1.06] tracking-tighter text-neutral-50 md:text-[48px]">
+          {publicListingTitle(listing)}
+        </h1>
+        <div className="mt-5 flex flex-wrap items-baseline gap-4 md:mt-7 md:items-center md:justify-between md:gap-6">
+          {listing.priceCents !== null && (
+            <div className="font-display text-[30px] font-semibold tracking-tight text-sand-200 md:text-[36px]">
+              {formatPrice(listing.priceCents, listing.currency, locale)}
+              {listing.operationType === 'rent' && (
+                <span className="ml-2 font-sans text-[14px] font-normal text-neutral-400">
+                  {tPublicListing('perMonth')}
+                </span>
+              )}
+            </div>
+          )}
+          <div className="flex items-center gap-3">
+            <StatusBadge
+              status={listing.status as ListingStatus}
+              label={statusLabel}
+              size="md"
+            />
+            <ShareListingButton
+              url={listingUrlAbsolute}
+              title={publicListingTitle(listing)}
+              labels={{
+                share: tPublicListing('share'),
+                copied: tPublicListing('shareCopied'),
+              }}
+            />
+          </div>
+        </div>
+        {/* Key facts up front: buyers decide in the first screen whether a
+            place fits, so beds / baths / size / type sit under the price
+            instead of below the video and gallery. */}
+        {keyFacts.length > 0 && (
+          <ul className="mt-5 flex flex-wrap gap-2" data-testid="listing-key-facts">
+            {keyFacts.map((fact) => (
+              <li
+                key={fact}
+                className="rounded-full border border-white/[0.08] bg-white/[0.03] px-3.5 py-1.5 text-[13.5px] font-medium text-neutral-100"
+              >
+                {fact}
+              </li>
+            ))}
+          </ul>
+        )}
+      </header>
+
+      {/* Video hero — above the photo gallery when a ready video exists */}
+      {readyVideo && (
+        <section className="mt-10">
+          <h2 className={`mb-4 ${EYEBROW}`}>
+            {tPublicListing('videoTourLabel')}
+          </h2>
+          {readyVideo.streamableUrl ? (
+            <div className="overflow-hidden rounded-[24px] border border-white/[0.06] bg-white/[0.02]">
+              <div className="relative aspect-video w-full">
+                <iframe
+                  src={readyVideo.streamableUrl}
+                  title={tPublicListing('videoTourAlt')}
+                  className="absolute inset-0 h-full w-full"
+                  allowFullScreen
+                  allow="autoplay; fullscreen"
+                  loading="lazy"
+                />
+                <span className={`absolute bottom-4 left-4 ${MEDIA_BADGE}`}>
+                  {tPublic('aiVideoBadge')}
+                </span>
+              </div>
+            </div>
+          ) : videoMasterUrl ? (
+            <div className="relative overflow-hidden rounded-[24px] border border-white/[0.06] bg-white/[0.02]">
+              {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+              <video
+                src={videoMasterUrl}
+                controls
+                playsInline
+                preload="metadata"
+                // First photo as poster so the player shows the listing instead
+                // of a black box before the buyer presses play (this player has
+                // controls and does not autoplay, unlike the /p and /v heroes).
+                poster={photos[0]?.url ?? undefined}
+                className="aspect-video w-full"
+                aria-label={tPublicListing('videoTourAlt')}
+              />
+              <span className={`absolute bottom-4 left-4 ${MEDIA_BADGE}`}>
+                {tPublic('aiVideoBadge')}
+              </span>
+            </div>
+          ) : null}
+        </section>
+      )}
+
+      <ListingGallery
+        photos={photos}
+        titleFallback={listingAddress}
+        labels={{
+          openLabel: tPublic('galleryOpen'),
+          closeLabel: tPublic('galleryClose'),
+          prevLabel: tPublic('galleryPrev'),
+          nextLabel: tPublic('galleryNext'),
+          roomTagLabels: {
+            general: tListings('roomTag.general'),
+            kitchen: tListings('roomTag.kitchen'),
+            bathroom: tListings('roomTag.bathroom'),
+            bedroom: tListings('roomTag.bedroom'),
+            living: tListings('roomTag.living'),
+            dining: tListings('roomTag.dining'),
+            balcony: tListings('roomTag.balcony'),
+            hallway: tListings('roomTag.hallway'),
+            exterior: tListings('roomTag.exterior'),
+            pool: tListings('roomTag.pool'),
+            garage: tListings('roomTag.garage'),
+            laundry: tListings('roomTag.laundry'),
+            closet: tListings('roomTag.closet'),
+            office: tListings('roomTag.office'),
+          },
+          allFilterLabel: tListings('roomTag.allFilter'),
+        }}
+      />
+
+      <section className="mt-12 grid grid-cols-1 gap-12 md:grid-cols-[2fr_1fr] md:gap-16">
+        <div>
+          {listing.descriptionLong && (
+            <p className="max-w-[60ch] text-balance text-[15.5px] leading-relaxed text-neutral-200">
+              {listing.descriptionLong}
+            </p>
+          )}
+          {/* Beds / baths / size / type already sit under the price as key
+              facts; this grid keeps the derived numbers (price per area, fees). */}
+          <div className="mt-8 grid grid-cols-2 gap-3 md:grid-cols-3">
+            {listing.operationType === 'sale' && listing.priceCents !== null && listing.priceCents > 0 && listing.m2 !== null && listing.m2 >= 10 && (
+              <Stat
+                label={tPublicListing('pricePerArea', { unit: areaSymbol })}
+                rawLabel
+                value={formatPrice(
+                  Math.round(
+                    listing.priceCents /
+                      (areaUnit === 'sqft' ? listing.m2 * M2_TO_SQFT : listing.m2),
+                  ),
+                  listing.currency,
+                  locale,
+                )}
+              />
+            )}
+            {/* Market-aware fees */}
+            {Array.isArray(listing.fees) && listing.fees.map((f: { key: string; amountCents: number; currency: string; cadence: string }) => (
+              <Stat
+                key={f.key}
+                label={`${tListings(`fees.${f.key}` as 'fees.expensas')} ${tListings(f.cadence === 'annual' ? 'perYear' : 'perMonth')}`}
+                value={formatPrice(f.amountCents, f.currency, locale)}
+              />
+            ))}
+          </div>
+
+          {amenities.length > 0 && (
+            <section className="mt-10">
+              <h2 className={`mb-3 ${EYEBROW}`}>{tPublicListing('amenities')}</h2>
+              <ul className="flex flex-wrap gap-2">
+                {amenities.map((a) => (
+                  <li
+                    key={a}
+                    className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[13px] text-neutral-200"
+                  >
+                    {a}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {detailRows.length > 0 && (
+            <section className="mt-10">
+              <h2 className={`mb-3 ${EYEBROW}`}>{tPublicListing('details')}</h2>
+              <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
+                {detailRows.map((row) => (
+                  <div
+                    key={row.label}
+                    className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-3"
+                  >
+                    <dt className="text-[11px] font-medium uppercase tracking-[0.08em] text-neutral-400">
+                      {row.label}
+                    </dt>
+                    <dd className="mt-1 text-[15px] font-medium text-neutral-100">{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
+
+          {listing.lat !== null && listing.lng !== null && (
+            <section className="mt-10">
+              <h2 className={`mb-3 ${EYEBROW}`}>
+                {tPublicListing('mapTitle')}
+              </h2>
+              <MapBlock
+                lat={listing.lat}
+                lng={listing.lng}
+                title={tPublicListing('mapTitle')}
+                directionsLabel={tPublicListing('getDirections')}
+              />
+            </section>
+          )}
+
+          {listing.operationType === 'sale' &&
+            listing.priceCents !== null &&
+            listing.priceCents > 0 &&
+            supportsMortgageEstimate(listing.currency) && (
+              <section className="mt-10">
+                <h2 className={`mb-3 ${EYEBROW}`}>
+                  {tPublicListing('mortgageTitle')}
+                </h2>
+                <MortgageCalculator
+                  priceCents={listing.priceCents}
+                  currency={listing.currency ?? 'USD'}
+                  locale={locale}
+                  labels={{
+                    downPayment: tPublicListing('mortgageDownPayment'),
+                    interestRate: tPublicListing('mortgageInterestRate'),
+                    termYears: tPublicListing('mortgageTermYears'),
+                    monthlyPayment: tPublicListing('mortgageMonthly'),
+                    totalInterest: tPublicListing('mortgageTotalInterest'),
+                    loanAmount: tPublicListing('mortgageLoanAmount'),
+                    years: tPublicListing('mortgageYears'),
+                  }}
+                />
+              </section>
+            )}
+        </div>
+
+        <aside className="hidden md:sticky md:top-24 md:block md:self-start">
+          {/* Contact card: who the buyer is talking to, then the two actions.
+              Sticky so it follows the description, map and mortgage sections. */}
+          <div className="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-5">
+            <div className="flex items-center gap-3">
+              <AgentAvatar
+                name={agent.displayName}
+                src={avatarUrl}
+                className="h-11 w-11 bg-sand-200/15 font-display text-[18px] font-semibold text-sand-200 ring-1 ring-white/10"
+              />
+              <div className="min-w-0">
+                <div className="truncate text-[15px] font-medium text-neutral-50">
+                  {agent.displayName}
+                </div>
+                {(agentSpecialty || agent.city) && (
+                  <div className="truncate text-[12.5px] text-neutral-400">
+                    {[agentSpecialty, agent.city].filter(Boolean).join(' · ')}
+                  </div>
+                )}
+              </div>
+            </div>
+            {(waUrl || bookingCta) && (
+              <div className="mt-5 flex flex-col gap-2.5">
+                {waUrl && (
+                  <a
+                    href={waUrl}
+                    target="_blank"
+                    rel="noopener"
+                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-[14px] font-medium text-white transition active:scale-[0.98] hover:bg-[#166534]"
+                  >
+                    <WhatsAppGlyph />
+                    {tPublic('waCta.label')}
+                  </a>
+                )}
+                {bookingCta && (
+                  <a
+                    href={bookingCta.href}
+                    className="inline-flex min-h-11 w-full items-center justify-center rounded-full border border-white/20 bg-white/[0.05] px-4 text-[14px] font-medium text-neutral-100 transition hover:bg-white/[0.10] active:scale-[0.98]"
+                  >
+                    {bookingCta.label}
+                  </a>
+                )}
+              </div>
+            )}
+            {agentBio && (
+              <p className="mt-4 line-clamp-4 text-[13px] leading-relaxed text-neutral-400">
+                {agentBio}
+              </p>
+            )}
+          </div>
+        </aside>
+      </section>
+
+      {/* Phone contact bar: price + WhatsApp + booking pinned to the bottom so
+          the two conversion actions are one thumb away from anywhere on the
+          page. The desktop aside above is hidden on phones in its favour. */}
+      {mobileBar && (
+        <div
+          data-testid="listing-mobile-cta"
+          data-cookie-consent-avoid-bottom="true"
+          className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-white/[0.06] bg-neutral-950/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
+        >
+          {listing.priceCents !== null && (
+            <div className="min-w-0 shrink">
+              <div className="truncate font-display text-[17px] font-semibold tracking-tight text-sand-200">
+                {formatPrice(listing.priceCents, listing.currency, locale)}
+              </div>
+              {listing.operationType === 'rent' && (
+                <div className="text-[11px] text-neutral-400">{tPublicListing('perMonth')}</div>
+              )}
+            </div>
+          )}
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {bookingCta && (
+              <a
+                href={bookingCta.href}
+                className="inline-flex min-h-11 items-center justify-center rounded-full border border-white/20 bg-white/[0.05] px-4 text-[13.5px] font-medium text-neutral-100 transition hover:bg-white/[0.10] active:scale-[0.98]"
+              >
+                {bookingCta.label}
+              </a>
+            )}
+            {waUrl && (
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noopener"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-[13.5px] font-medium text-white transition hover:bg-[#166534] active:scale-[0.98]"
+              >
+                <WhatsAppGlyph />
+                {tPublic('waCta.label')}
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* VIS-01: sold/rented never get on-listing AI chat (API requires active).
+          Demo showcase always allows chat. */}
+      {(demo || listing.status === 'active') && (
+      <ListingChat
+        avoidMobileBottomBar={mobileBar}
+        listingId={listing.id}
+        listingSlug={listingSlug}
+        agentName={agent.displayName}
+        waUrl={waUrl}
+        turnstileSiteKey={env.turnstileSiteKey}
+        turnstileLang={env.turnstileLang}
+        locale={locale}
+        enableReset={!!demo}
+        demo={!!demo}
+        labels={{
+          bubble: tPublicListing('chat.bubble'),
+          close: tPublicListing('chat.close'),
+          greeting: (agent.webChatAiEnabled ?? true)
+            ? tPublicListing('chat.greeting', { agent: agent.displayName })
+            : tPublicListing('chat.greetingAiOff', { agent: agent.displayName }),
+          placeholder: tPublicListing('chat.placeholder'),
+          send: tPublicListing('chat.send'),
+          verifying: tPublicListing('chat.verifying'),
+          verificationFailed: tPublicListing('chat.verificationFailed'),
+          verificationRetry: tPublicListing('chat.verificationRetry'),
+          // On the demo the agent is "Realtor Demo" and no human staffs the
+          // inbox, so the personal-reply promise ("{agent} will reply") is a
+          // lie. Use AI-forward demo copy that sells the WhatsApp hand-off.
+          captureTitle: tPublicListing(demo ? 'chat.captureTitleDemo' : 'chat.captureTitle'),
+          captureBody: demo
+            ? tPublicListing('chat.captureBodyDemo')
+            : tPublicListing('chat.captureBody', { agent: agent.displayName }),
+          continueWa: tPublicListing('chat.continueWa'),
+          error: tPublicListing('chat.error'),
+          typing: tPublicListing('chat.typing'),
+          captureNamePlaceholder: tPublicListing('chat.captureNamePlaceholder'),
+          capturePhonePlaceholder: tPublicListing('chat.capturePhonePlaceholder'),
+          captureSubmit: tPublicListing('chat.captureSubmit'),
+          captureInvalidPhone: tPublicListing('chat.captureInvalidPhone'),
+          captureKeepAsking: tPublicListing('chat.captureKeepAsking'),
+          aiEnhancedBadge: tPublic('aiEnhancedBadge'),
+          remainingLabel: tPublicListing('chat.remaining', { count: '{count}' }),
+        }}
+      />
+      )}
+
+      <PublicFooter
+        homeHref={`/${locale}`}
+        brand={brand}
+        whatIs={tPublic('footer.whatIs', { brand })}
+        poweredBy={tPublic('poweredBy', { brand })}
+        rights={tPublic('footer.rights', {
+          year: new Date().getFullYear(),
+          brand,
+        })}
+        disclosure={tPublic('disclosure', {
+          agent: agent.displayName,
+          brand,
+        })}
+        cta={demo ? { href: demo.getYourOwnHref, label: demo.getYourOwnLabel } : undefined}
+        legal={publicFooterLegal(locale, {
+          terms: tPublic('footer.terms'),
+          privacy: tPublic('footer.privacy'),
+        })}
+      />
+    </main>
+    </>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  // When the label carries a unit (e.g. "m²", "/ft²"), skip the uppercase
+  // transform — CSS uppercase corrupts the SI symbol "m²" into "M²". Word
+  // labels (BEDS, BATHS, PROPERTY TYPE) keep the tracked small-caps aesthetic.
+  rawLabel = false,
+}: {
+  label: string;
+  value: string | number;
+  rawLabel?: boolean;
+}) {
+  return (
+    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-3">
+      <div
+        className={`text-[11px] font-medium tracking-[0.08em] text-neutral-400 ${rawLabel ? '' : 'uppercase'}`}
+      >
+        {label}
+      </div>
+      <div className="mt-1 text-[15px] font-medium text-neutral-100">{value}</div>
+    </div>
+  );
+}

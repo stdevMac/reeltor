@@ -1,0 +1,62 @@
+#cloud-config
+# 1-paste cloud-init bootstrap for Hetzner Cloud, DigitalOcean, Linode, or
+# Vultr (Ubuntu 24.04 LTS, 2 GB+ RAM VPS, ~$4-6/month).
+#
+# Before pasting into your cloud provider's "User data" box:
+#   1. Point your domain's DNS A/AAAA record to the server IP.
+#   2. Replace REELTOR_DOMAIN and REELTOR_ADMIN_EMAIL below.
+#   3. After boot, inspect /var/log/reeltor-install.log for your one-time
+#      admin password (removed from /opt/reeltor/.env automatically).
+
+package_update: true
+package_upgrade: true
+
+packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - ufw
+
+write_files:
+  - path: /root/bootstrap-reeltor.sh
+    permissions: "0700"
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+
+      # --- Customize these two values before launching the server ---
+      export REELTOR_DOMAIN="listings.example.com"
+      export REELTOR_ADMIN_EMAIL="admin@example.com"
+      export REELTOR_ACME_EMAIL="admin@example.com"
+      export REELTOR_DEMO="0"
+      # --------------------------------------------------------------
+
+      # Firewall: SSH, HTTP, HTTPS (TCP + HTTP/3 UDP).
+      ufw default deny incoming
+      ufw default allow outgoing
+      ufw allow OpenSSH
+      ufw allow 80/tcp
+      ufw allow 443/tcp
+      ufw allow 443/udp
+      ufw --force enable
+
+      # Install Docker Engine + Compose v2 plugin if absent.
+      if ! command -v docker >/dev/null 2>&1; then
+        curl -fsSL https://get.docker.com | sh
+      fi
+      systemctl enable --now docker
+
+      # Download and run the Realtor self-host installer unattended.
+      mkdir -p /opt/reeltor
+      curl -fsSL https://github.com/stdevMac/reeltor/releases/latest/download/install.sh \
+        -o /opt/reeltor/install.sh
+      chmod 755 /opt/reeltor/install.sh
+      bash /opt/reeltor/install.sh \
+        --dir /opt/reeltor \
+        --domain "$REELTOR_DOMAIN" \
+        --admin-email "$REELTOR_ADMIN_EMAIL" \
+        --acme-email "$REELTOR_ACME_EMAIL" \
+        --yes
+
+runcmd:
+  - ["/bin/bash", "-c", "/root/bootstrap-reeltor.sh > /var/log/reeltor-install.log 2>&1 && chmod 600 /var/log/reeltor-install.log"]

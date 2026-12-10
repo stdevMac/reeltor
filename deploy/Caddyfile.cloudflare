@@ -1,0 +1,22 @@
+# Realtor edge, EDGE=cloudflare: Cloudflare proxies DOMAIN (orange cloud,
+# SSL/TLS mode "Full (strict)") and connects to this Caddy origin.
+#
+# Client IP: {client_ip} is read from CF-Connecting-IP ONLY when the TCP peer
+# belongs to the checked-in Cloudflare CIDR list (cloudflare-cidrs.caddy).
+# Requests arriving directly at the origin cannot spoof CF-Connecting-IP or
+# X-Forwarded-For. reeltor.caddy forwards {client_ip} as the sole
+# X-Forwarded-For value and strips all other client-identity headers.
+{
+	{$CADDY_ACME_EMAIL_OPTION}
+
+	servers {
+		timeouts {
+			read_header 15s
+			idle 2m
+		}
+		import cloudflare-cidrs.caddy
+		trusted_proxies_strict
+	}
+}
+
+import reeltor.caddy

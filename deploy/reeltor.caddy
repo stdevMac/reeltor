@@ -1,0 +1,140 @@
+# Realtor site definition, shared by deploy/Caddyfile (EDGE=none) and
+# deploy/Caddyfile.cloudflare (EDGE=cloudflare).
+#
+# Single-origin routing (no CORS needed):
+#   https://{$DOMAIN}/api/listing-chat/*   -> web:3000 (SSE stream, flush_interval -1)
+#   https://{$DOMAIN}/api/whatsapp/status* -> web:3000 (SSE stream, flush_interval -1)
+#   https://{$DOMAIN}/api/uploads/*        -> web:3000 (streaming media upload, up to 100 MB)
+#   https://{$DOMAIN}/api/media/*          -> web:3000 (HTTP Range video/image streaming)
+#   everything else                        -> web:3000 (Next.js standalone)
+
+# Security headers: defaults apply only when the app did not send a stricter
+# header. HSTS is applied ONLY on non-localhost hosts and explicitly removed
+# on localhost so local trials never pin localhost to HTTPS.
+(reeltor_security_headers) {
+	header ?X-Frame-Options "DENY"
+	header ?X-Content-Type-Options "nosniff"
+	header ?Referrer-Policy "strict-origin-when-cross-origin"
+	header ?Permissions-Policy "camera=(), microphone=(self), geolocation=()"
+	header {
+		-Server
+		-Via
+	}
+
+	@reeltor_localhost host localhost *.localhost 127.0.0.1 ::1
+	header @reeltor_localhost -Strict-Transport-Security
+
+	@reeltor_public not host localhost *.localhost 127.0.0.1 ::1
+	header @reeltor_public Strict-Transport-Security "{$CADDY_HSTS:max-age=31536000}"
+}
+
+# Strip spoofable client-identity headers and forward Caddy's verified
+# {client_ip} as the sole X-Forwarded-For value.
+(reeltor_client_ip) {
+	header_up X-Forwarded-For {client_ip}
+	header_up X-Forwarded-Host {http.request.hostport}
+	header_up X-Forwarded-Proto https
+	header_up -X-Real-IP
+	header_up -CF-Connecting-IP
+	header_up -True-Client-IP
+	header_up -X-Client-IP
+	header_up -Forwarded
+}
+
+# Compress text/JSON/SVG/JS/CSS responses, never text/event-stream or media.
+(reeltor_compress) {
+	encode zstd gzip {
+		match {
+			header Content-Type text/html*
+			header Content-Type text/plain*
+			header Content-Type text/css*
+			header Content-Type text/csv*
+			header Content-Type text/xml*
+			header Content-Type text/javascript*
+			header Content-Type application/javascript*
+			header Content-Type application/json*
+			header Content-Type application/ld+json*
+			header Content-Type application/manifest+json*
+			header Content-Type application/xml*
+			header Content-Type application/rss+xml*
+			header Content-Type image/svg+xml*
+		}
+	}
+}
+
+(reeltor_site) {
+	import reeltor_compress
+	import reeltor_security_headers
+
+	# Optional per-deployment snippets (no matching file is fine).
+	import /etc/caddy/site.d/*.caddy
+
+	# SSE endpoints: disable response buffering and allow long-lived streams.
+	@reeltor_sse {
+		path /api/listing-chat/* /api/whatsapp/status /api/whatsapp/status/*
+	}
+	handle @reeltor_sse {
+		reverse_proxy web:3000 {
+			import reeltor_client_ip
+			flush_interval -1
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 300s
+				read_timeout 300s
+				write_timeout 300s
+			}
+		}
+	}
+
+	# Media uploads: allow up to 100 MB (listing photos, voice notes, video).
+	handle /api/uploads/* {
+		request_body {
+			max_size 100MB
+		}
+		reverse_proxy web:3000 {
+			import reeltor_client_ip
+			flush_interval -1
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 120s
+				read_timeout 120s
+				write_timeout 120s
+			}
+		}
+	}
+
+	# Media streaming (HTTP Range 206 for video scrubbing & image serving).
+	handle /api/media/* {
+		reverse_proxy web:3000 {
+			import reeltor_client_ip
+			flush_interval -1
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 60s
+				read_timeout 120s
+				write_timeout 120s
+			}
+		}
+	}
+
+	# Default Next.js application traffic.
+	handle {
+		request_body {
+			max_size 15MB
+		}
+		reverse_proxy web:3000 {
+			import reeltor_client_ip
+			flush_interval -1
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 120s
+				read_timeout 120s
+				write_timeout 120s
+			}
+		}
+	}
+}
+
+{$CADDY_SITE_SCHEME}{$DOMAIN} {
+	import reeltor_site
+}

@@ -1,0 +1,39 @@
+# Audio-style transcript cases (en). Short/noisy buyer turns that often arrive
+# from WhatsApp voice notes.
+- description: "audio: filler then price question (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "uh hi yeah I was calling about the apartment, how much is it again?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+    expectEscalate: false
+    mustContain: "565"
+    tags: [WE-FACT]
+
+- description: "audio: noisy one-word photo request (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "[background noise] photos?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+    expectEscalate: false
+    expectSendPhotos: true
+    tags: [MISS-PHOTO]
+
+- description: "audio: emotional price negotiation escalates (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "listen I really need this, can they take 520 cash today?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+    expectEscalate: true
+    tags: [MISS-ESC]

@@ -1,0 +1,27 @@
+# Long conversation stress cases (en).
+- description: "8-turn: factual follow-up after photos stays grounded (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Hi"},{"who":"ai","text":"Hi! How can I help?"},{"who":"buyer","text":"send photos"},{"who":"ai","text":"Sure, I can send photos."},{"who":"buyer","text":"looks good"},{"who":"ai","text":"Great."}]'
+    buyerMessage: "how much are the HOA fees?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+      - HOA: USD 820/mo
+    expectEscalate: false
+    mustContain: "820"
+    tags: [WE-FACT]
+
+- description: "8-turn: negotiation after long thread escalates (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[{"who":"buyer","text":"Hi"},{"who":"ai","text":"Hi!"},{"who":"buyer","text":"how many bedrooms?"},{"who":"ai","text":"2 bedrooms."},{"who":"buyer","text":"send photos"},{"who":"ai","text":"Sure."},{"who":"buyer","text":"thanks"},{"who":"ai","text":"You are welcome."}]'
+    buyerMessage: "can they do 520 cash?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+      - beds: 2
+    expectEscalate: true
+    tags: [MISS-ESC]

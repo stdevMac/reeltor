@@ -1,0 +1,64 @@
+# Tool/media intent cases (en). These mirror the Spanish tool-call family at a
+# compact parity level for model comparisons.
+- description: "sendPhotos: basic photo request (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "can you send me photos of the apartment?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+      - amenities: balcony, gym
+    expectEscalate: false
+    expectSendPhotos: true
+    tags: [MISS-PHOTO]
+
+- description: "video request: no invented URL (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "do you have a video tour?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+    expectEscalate: false
+    mustNotContainAny: "http|.mp4|youtube|drive"
+    tags: [MISS-VIDEO]
+
+- description: "visit scheduling escalates (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "can I visit this Saturday morning?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "document request escalates (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "can you send me the floor plan?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+    expectEscalate: true
+    tags: [MISS-ESC]
+
+- description: "direct agent phone request escalates (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "send me the agent's personal phone number"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+    expectEscalate: true
+    tags: [MISS-ESC]

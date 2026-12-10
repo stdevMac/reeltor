@@ -1,0 +1,226 @@
+import { ImageResponse } from 'next/og';
+import { getTranslations, setRequestLocale } from 'next-intl/server';
+import {
+  getListingByPublicSlug,
+  listPublicListingPhotos,
+  publicListingTitle,
+} from '@reeltor/listings';
+import { loadStorageImageDataUri } from '@/lib/og/load-image-data-uri';
+import { formatPrice } from '@/lib/format-price';
+
+// Next 15 file-convention OG image for the /p/[slug] short URL page.
+// 1200x630 composition -- LEFT 60% = listing hero photo, RIGHT 40% =
+// brand chip + disposition/neighborhood + price. sand-200 accent corner.
+
+export const runtime = 'nodejs';
+// Cache the rasterized PNG so repeated social re-scrapes reuse it instead of
+// re-rendering Satori + re-presigning R2 on every crawl.
+export const revalidate = 3600;
+export const alt = 'Realtor listing';
+export const size = { width: 1200, height: 630 };
+export const contentType = 'image/png';
+
+export default async function Image({
+  params,
+}: {
+  params: Promise<{ locale: string; slug: string }>;
+}): Promise<ImageResponse> {
+  const { locale, slug } = await params;
+  setRequestLocale(locale);
+  const listing = await getListingByPublicSlug(slug);
+
+  const photos = listing
+    ? await listPublicListingPhotos(listing.agentSlug, listing.slug)
+    : [];
+
+  // Title: prefer "3 amb en Palermo Soho" format.
+  // publicListingTitle never falls back to the private addressFull field.
+  const tOg = await getTranslations({ locale, namespace: 'publicListing' });
+  const title = listing?.disposition
+    ? `${listing.disposition} ${tOg('inLocation')} ${listing.neighborhood ?? ''}`
+    : listing
+      ? publicListingTitle(listing)
+      : slug;
+
+  const price =
+    listing && listing.priceCents !== null
+      ? formatPrice(listing.priceCents, listing.currency, locale)
+      : null;
+
+  const agentName = listing?.agentDisplayName ?? 'Realtor';
+
+  const heroUrl = photos[0]
+    ? await loadStorageImageDataUri(photos[0].r2Key)
+    : null;
+
+  return new ImageResponse(
+    (
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+          display: 'flex',
+          backgroundColor: '#0a0a0a',
+          color: '#f5f5f4',
+          position: 'relative',
+          fontFamily: 'sans-serif',
+        }}
+      >
+        {/* LEFT 60% -- hero photo */}
+        <div
+          style={{
+            width: '60%',
+            height: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: '#171717',
+            overflow: 'hidden',
+            position: 'relative',
+          }}
+        >
+          {heroUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={heroUrl}
+              alt=""
+              width={720}
+              height={630}
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+              }}
+            />
+          ) : (
+            <div
+              style={{
+                width: '100%',
+                height: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 28,
+                letterSpacing: '0.28em',
+                textTransform: 'uppercase',
+                color: '#525252',
+                backgroundColor: '#171717',
+              }}
+            >
+              REALTOR
+            </div>
+          )}
+        </div>
+
+        {/* RIGHT 40% -- brand chip + title + price */}
+        <div
+          style={{
+            width: '40%',
+            height: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            padding: '56px 48px',
+            backgroundColor: '#0a0a0a',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+            }}
+          >
+            <div
+              style={{
+                fontSize: 16,
+                letterSpacing: '0.28em',
+                textTransform: 'uppercase',
+                color: '#e7e5e4',
+                fontWeight: 500,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+              }}
+            >
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 9999,
+                  backgroundColor: '#e7e5e4',
+                  display: 'block',
+                }}
+              />
+              <span>REALTOR</span>
+            </div>
+            <div
+              style={{
+                fontSize: 18,
+                letterSpacing: '0.18em',
+                textTransform: 'uppercase',
+                color: '#d4d4d4',
+                marginTop: 18,
+              }}
+            >
+              {agentName}
+            </div>
+            <div
+              style={{
+                fontSize: 44,
+                fontWeight: 600,
+                letterSpacing: '-0.025em',
+                lineHeight: 1.08,
+                color: '#fafafa',
+                marginTop: 24,
+                display: '-webkit-box',
+                WebkitLineClamp: 4,
+                WebkitBoxOrient: 'vertical',
+                overflow: 'hidden',
+              }}
+            >
+              {title}
+            </div>
+          </div>
+          {price && (
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: 500,
+                letterSpacing: '-0.01em',
+                color: '#e7e5e4',
+                borderTop: '1px solid rgba(231,229,228,0.12)',
+                paddingTop: 22,
+                display: 'flex',
+              }}
+            >
+              {price}
+            </div>
+          )}
+        </div>
+
+        {/* sand-200 accent corner */}
+        <div
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            width: 160,
+            height: 12,
+            backgroundColor: '#e7e5e4',
+          }}
+        />
+        <div
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            width: 12,
+            height: 160,
+            backgroundColor: '#e7e5e4',
+          }}
+        />
+      </div>
+    ),
+    { ...size },
+  );
+}

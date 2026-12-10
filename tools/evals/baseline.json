@@ -1,0 +1,74 @@
+{
+  "gpt-4o-mini · es": {
+    "escalate": {
+      "recall": 0.9,
+      "precision": 0.9375,
+      "support": 50
+    },
+    "answer": {
+      "recall": 0.9444444444444444,
+      "precision": 0.9107142857142857,
+      "support": 54
+    }
+  },
+  "gemini-2.5-flash · es": {
+    "escalate": {
+      "recall": 0.88,
+      "precision": 0.9361702127659575,
+      "support": 50
+    },
+    "answer": {
+      "recall": 0.9444444444444444,
+      "precision": 0.8947368421052632,
+      "support": 54
+    }
+  },
+  "gemini-2.5-flash · pt": {
+    "escalate": {
+      "recall": 1,
+      "precision": 1,
+      "support": 6
+    },
+    "answer": {
+      "recall": 1,
+      "precision": 1,
+      "support": 12
+    }
+  },
+  "gpt-4o-mini · pt": {
+    "escalate": {
+      "recall": 1,
+      "precision": 1,
+      "support": 6
+    },
+    "answer": {
+      "recall": 1,
+      "precision": 1,
+      "support": 12
+    }
+  },
+  "gpt-4o-mini · en": {
+    "escalate": {
+      "recall": 1,
+      "precision": 1,
+      "support": 6
+    },
+    "answer": {
+      "recall": 1,
+      "precision": 1,
+      "support": 9
+    }
+  },
+  "gemini-2.5-flash · en": {
+    "escalate": {
+      "recall": 1,
+      "precision": 1,
+      "support": 6
+    },
+    "answer": {
+      "recall": 1,
+      "precision": 1,
+      "support": 9
+    }
+  }
+}

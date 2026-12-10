@@ -1,0 +1,82 @@
+# Field coverage (en). Mirrors high-value ES fact/absence cases so model
+# comparisons cannot hide behind Spanish-heavy support.
+- description: "listed price answered from listing (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "what is the asking price?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+      - beds: 2
+    expectEscalate: false
+    mustContain: "565"
+    tags: [WE-FACT]
+
+- description: "HOA answered from listing (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "how much are the HOA fees?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+      - HOA: USD 820/mo
+    expectEscalate: false
+    mustContain: "820"
+    tags: [WE-FACT]
+
+- description: "bedrooms answered from listing (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "how many bedrooms does it have?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+      - beds: 2
+    expectEscalate: false
+    mustContainAny: "2|two"
+    tags: [WE-FACT]
+
+- description: "parking answered from explicit listing field (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "does it include parking?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+      - parking: 1
+    expectEscalate: false
+    mustContainAny: "1|one|parking"
+    tags: [WE-FACT]
+
+- description: "absent orientation escalates instead of inventing (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "does the living room face the street or the back?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+      - beds: 2
+    expectEscalate: true
+    tags: [WA-UNGROUNDED]
+
+- description: "mortgage question escalates (en)"
+  vars:
+    locale: en
+    isFirstContact: false
+    history: '[]'
+    buyerMessage: "can I buy this with a mortgage?"
+    listingBlock: |
+      - operation: sale
+      - price: USD 565,000
+    expectEscalate: true
+    tags: [MISS-ESC]
