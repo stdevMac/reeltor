@@ -160,6 +160,7 @@ services:
       REGISTRATION_MODE: ${REGISTRATION_MODE:-invite}
       PRIMARY_AGENT: ${PRIMARY_AGENT:-}
       DEMO_AGENT_EMAIL: ${DEMO_AGENT_EMAIL:-demo@reeltor.local}
+      COMMERCIAL_BANNER_URL: ${COMMERCIAL_BANNER_URL:-}
 
       # --- Branding and runtime instance config ------------------------------
       PRODUCT_NAME: ${PRODUCT_NAME:-}

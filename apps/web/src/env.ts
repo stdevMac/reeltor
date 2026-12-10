@@ -125,6 +125,21 @@ const schema = z.object({
     emptyOrWhitespaceToUndefined,
     z.string().url().optional(),
   ),
+  COMMERCIAL_BANNER_URL: z.preprocess(
+    emptyOrWhitespaceToUndefined,
+    z
+      .string()
+      .url()
+      .refine((value) => {
+        try {
+          const parsedUrl = new URL(value);
+          return parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:';
+        } catch {
+          return false;
+        }
+      }, 'COMMERCIAL_BANNER_URL must be an http(s) URL')
+      .optional(),
+  ),
   OPS_ASSISTANT_PER_USER_DAILY_SPEND_CAP_USD: z.preprocess(
     emptyOrWhitespaceToUndefined,
     z.coerce.number().positive().optional(),

@@ -3569,5 +3569,11 @@
     },
     "flyerTab": "Flyer / Captura",
     "methodAria": "Método de importación"
+  },
+  "commercialBanner": {
+    "ariaLabel": "Instalación y hosting gestionado de {brand}",
+    "badge": "Demo pública",
+    "message": "¿Querés {brand} en tu dominio? Nos encargamos de la instalación y el hosting gestionado.",
+    "cta": "Pedir instalación"
   }
 }

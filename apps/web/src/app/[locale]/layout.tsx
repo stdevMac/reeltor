@@ -20,6 +20,7 @@ import {
   DEFAULT_PUBLIC_INSTANCE_CONFIG,
   InstanceProvider,
 } from '@/components/instance-provider';
+import { CommercialTopBanner } from '@/components/commercial-top-banner';
 import { getInstanceConfig } from '@/lib/instance-config';
 import { getSettings } from '@reeltor/db';
 import {
@@ -186,6 +187,7 @@ export default async function LocaleLayout({
     getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
   ]);
   const messages = pickClientMessages(allMessages, [...GLOBAL_CLIENT_NAMESPACES]);
+  const brand = instanceConfig.companyName || instanceConfig.productName || 'Realtor';
   const brandTheme = buildBrandAccentTheme(instanceConfig.brandColor);
   const htmlStyle = {
     '--brand-accent': brandTheme?.hex ?? DEFAULT_BRAND_ACCENT,
@@ -219,6 +221,7 @@ export default async function LocaleLayout({
         )}
         <NextIntlClientProvider locale={locale} messages={messages}>
           <InstanceProvider config={instanceConfig}>
+            <CommercialTopBanner locale={locale} brand={brand} />
             {children}
           </InstanceProvider>
         </NextIntlClientProvider>

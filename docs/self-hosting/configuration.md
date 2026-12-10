@@ -54,6 +54,7 @@ Recommended alongside bootstrap in production:
 | `LEGAL_TERMS_URL` | Optional external Terms of Service URL | Built-in `/terms` |
 | `LEGAL_PRIVACY_URL` | Optional external Privacy Policy URL | Built-in `/privacy` |
 | `PRIMARY_AGENT` | Agent slug pinned to `/` when multiple agents are published | Auto-detect |
+| `COMMERCIAL_BANNER_URL` | Env-only optional URL for a compact top CTA banner on hosted public demo instances (auto-prefixes `/es` and `/pt` for `es-AR`/`pt-BR`, or substitutes `{locale}`; not exposed in Admin UI) | Unset (disabled) |
 
 ---
 

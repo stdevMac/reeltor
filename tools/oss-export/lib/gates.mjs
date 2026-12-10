@@ -21,6 +21,9 @@ import {
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CANONICAL_APACHE_PATH = path.join(HERE, 'apache-2.0.txt');
+// Surgical exemption: allow only https://tryrealtor.app and https://demo.tryrealtor.app
+// links in README.md while keeping emails, other subdomains, and all other files blocked.
+const README_ALLOWED_PUBLIC_URL_RE = /https:\/\/(?:demo\.)?tryrealtor\.app(?:\/[^\s)"'<>]*)?/gi;
 
 function walkTree(rootDir) {
   const files = [];
@@ -142,7 +145,11 @@ function runGate2ForbiddenRaw(files, rules, { author, message }) {
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i];
       for (const rule of rules) {
-        if (rule.re.test(line)) {
+        const haystack =
+          f.rel === 'README.md' && rule.name === 'saas-domain'
+            ? line.replace(README_ALLOWED_PUBLIC_URL_RE, '')
+            : line;
+        if (rule.re.test(haystack)) {
           hits.push(`${f.rel}:${i + 1} [${rule.name}]`);
         }
       }

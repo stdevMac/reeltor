@@ -51,7 +51,20 @@ EXCLUDES=(
 hits=0
 
 for pat in "${PATTERNS[@]}"; do
-  matches="$(git -C "$ROOT" grep -nI -E "$pat" -- . "${EXCLUDES[@]}" 2>/dev/null || true)"
+  if [[ "$pat" == 'tryrealtor\.app' ]]; then
+    # Surgical exemption: allow https://tryrealtor.app and https://demo.tryrealtor.app
+    # links ONLY in README.md. All other files, emails (info@tryrealtor.app), http://,
+    # and other subdomains remain strictly blocked.
+    matches="$(git -C "$ROOT" grep -nI -E "$pat" -- . "${EXCLUDES[@]}" ':!README.md' 2>/dev/null || true)"
+    readme_matches="$(git -C "$ROOT" grep -nI -E "$pat" -- README.md 2>/dev/null \
+      | sed -E 's#https://(demo\.)?tryrealtor\.app(/[^[:space:])"'\''<>]*)?##g' \
+      | grep -E "$pat" || true)"
+    if [[ -n "$readme_matches" ]]; then
+      matches="${matches:+${matches}$'\n'}${readme_matches}"
+    fi
+  else
+    matches="$(git -C "$ROOT" grep -nI -E "$pat" -- . "${EXCLUDES[@]}" 2>/dev/null || true)"
+  fi
   if [[ -n "$matches" ]]; then
     printf 'FAIL [%s]:\n%s\n\n' "$pat" "$matches" >&2
     hits=$((hits + 1))

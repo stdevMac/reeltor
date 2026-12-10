@@ -21,6 +21,12 @@ you plug in any OpenAI-compatible LLM (Ollama, Gemini free tier, Groq,
 OpenRouter, OpenAI), AI video/TTS providers, S3 storage, or SMTP/Resend email
 directly from the browser settings UI.
 
+> **Live Demo, Managed Hosting & Done-For-You Setup:** Try the platform now on
+> the **[public live demo](https://demo.tryrealtor.app/)** (no signup required,
+> reset nightly). Want Realtor live on your domain without managing a server?
+> Request **[Done-For-You Setup or Managed Hosting](https://tryrealtor.app/deploy/)**,
+> or visit the **[project site](https://tryrealtor.app/)**.
+
 ---
 
 ## Screenshots

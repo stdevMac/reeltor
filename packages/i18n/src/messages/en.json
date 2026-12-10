@@ -3569,5 +3569,11 @@
     },
     "flyerTab": "Flyer / Screenshot",
     "methodAria": "Import method"
+  },
+  "commercialBanner": {
+    "ariaLabel": "{brand} managed setup and hosting",
+    "badge": "Public demo",
+    "message": "Want {brand} live on your domain? We handle setup and managed hosting.",
+    "cta": "Get it set up"
   }
 }
