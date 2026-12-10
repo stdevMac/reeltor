@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/stdevMac/reeltor/compare/v1.2.0...v1.3.0) (2026-12-10)
+
+
+### Features
+
+* **ui:** full-app unslop and impeccable UI/UX overhaul across all views ([3d6286c](https://github.com/stdevMac/reeltor/commit/3d6286c9a0218d3ad44d9d358bac51fe88ed3b42))
+
 ## [1.2.0](https://github.com/stdevMac/reeltor/compare/v1.1.0...v1.2.0) (2026-12-10)
 
 
