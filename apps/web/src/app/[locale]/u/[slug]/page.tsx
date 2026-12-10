@@ -1,14 +1,11 @@
 import { notFound, permanentRedirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
-import { eq } from 'drizzle-orm';
-import { db, whatsappSessions } from '@reeltor/db';
 import {
   getPublicAgentProfile,
   listPublicListings,
-  workJidToE164,
 } from '@reeltor/listings';
-import { buildLocaleAlternates, publicProfileUrlAbsolute } from '@/lib/public-url';
+import { buildLocaleAlternates } from '@/lib/public-url';
 import { buildPublicOpenGraph, PUBLIC_ROBOTS } from '@/lib/seo-og';
 import { loadAgentProfilePage } from '@/lib/public-page-loaders';
 import { AgentProfileView } from '@/components/public/agent-profile-view';
@@ -32,21 +29,23 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale, slug } = await params;
   setRequestLocale(locale);
-  const profile = await getPublicAgentProfile(slug);
+  const [profile, instance] = await Promise.all([
+    getPublicAgentProfile(slug),
+    getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
+  ]);
+  const brand = instance.companyName || instance.productName || 'Realtor';
   if (!profile) {
-    return { title: { absolute: 'Realtor' }, robots: { index: false, follow: false } };
+    return { title: { absolute: brand }, robots: { index: false, follow: false } };
   }
-  const tPublic = await getTranslations({ locale, namespace: 'publicSite' });
-  const publicListings = await listPublicListings(slug);
-  const [waRow] = await db
-    .select({ workJid: whatsappSessions.workJid })
-    .from(whatsappSessions)
-    .where(eq(whatsappSessions.userId, profile.userId))
-    .limit(1);
-  const contactEnabled = Boolean(workJidToE164(waRow?.workJid));
+  const [tPublic, publicListings] = await Promise.all([
+    getTranslations({ locale, namespace: 'publicSite' }),
+    listPublicListings(slug),
+  ]);
+  // Built-in 2-way Web Chat is always active on published listings, so agents
+  // without WhatsApp connected remain contactable and indexable.
   const indexable = isIndexableAgentProfile({
     displayName: profile.displayName,
-    contactEnabled,
+    contactEnabled: true,
     publicListingCount: publicListings.filter((l) => l.status === 'active').length,
   });
   const context =
@@ -62,18 +61,19 @@ export async function generateMetadata({
         bio: profile.bio,
       })
     : tPublic('metaDescription', { agent: profile.displayName });
+  const alternates = buildLocaleAlternates(locale, `/u/${slug}`);
   return {
     title,
     description,
-    alternates: buildLocaleAlternates(locale, `/u/${slug}`),
+    alternates,
     openGraph: {
       title,
       description,
       type: 'profile',
       // og:url tracks the page's self-referencing canonical (same host as the
       // hreflang alternates) so it doesn't fall back to the layout's homepage url.
-      url: buildLocaleAlternates(locale, `/u/${slug}`).canonical,
-      ...buildPublicOpenGraph(locale),
+      url: alternates.canonical,
+      ...buildPublicOpenGraph(locale, brand),
     },
     robots: indexable
       ? { index: true, follow: true, ...PUBLIC_ROBOTS }

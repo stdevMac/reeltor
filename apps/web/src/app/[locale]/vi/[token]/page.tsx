@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { eq } from 'drizzle-orm';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
@@ -17,6 +18,13 @@ interface Props {
 }
 
 const TOKEN_RE = /^[0-9a-f]{32}$/;
+
+// Buyer viewing confirmation links carry a private token and must never be
+// indexed or inherit the root layout's homepage canonical.
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+  alternates: { canonical: null },
+};
 
 export default async function ManageViewingPage({ params }: Props) {
   const { locale, token } = await params;

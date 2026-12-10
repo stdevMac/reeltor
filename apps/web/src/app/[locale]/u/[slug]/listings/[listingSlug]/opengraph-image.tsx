@@ -7,6 +7,8 @@ import {
 } from '@reeltor/listings';
 import { loadStorageImageDataUri } from '@/lib/og/load-image-data-uri';
 import { formatPrice } from '@/lib/format-price';
+import { getInstanceConfig } from '@/lib/instance-config';
+import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
 
 // Next 15 file-convention OG image for the public listing detail page.
 // 1200×630 composition — LEFT 60% = listing hero photo, RIGHT 40% =
@@ -28,11 +30,14 @@ export default async function Image({
   params: Promise<{ locale: string; slug: string; listingSlug: string }>;
 }): Promise<ImageResponse> {
   const { locale, slug, listingSlug } = await params;
-  const [agent, listing, rawPhotos] = await Promise.all([
+  const [agent, listing, rawPhotos, instance] = await Promise.all([
     getPublicAgentProfile(slug),
     getListingPublicBySlug(slug, listingSlug),
     listPublicListingPhotos(slug, listingSlug),
+    getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
   ]);
+  const brand = instance.companyName || instance.productName || 'Realtor';
+  const accent = instance.brandColor?.trim() || '#e7e5e4';
 
   const title = listing
     ? publicListingTitle(listing)
@@ -44,7 +49,7 @@ export default async function Image({
     listing && listing.priceCents !== null
       ? formatPrice(listing.priceCents, listing.currency, locale)
       : null;
-  const agentName = agent?.displayName ?? 'Realtor';
+  const agentName = agent?.displayName ?? brand;
 
   const heroUrl = rawPhotos[0]
     ? await loadStorageImageDataUri(rawPhotos[0].r2Key)
@@ -104,7 +109,7 @@ export default async function Image({
                 backgroundColor: '#171717',
               }}
             >
-              REALTOR
+              {brand.toUpperCase()}
             </div>
           )}
         </div>
@@ -144,11 +149,11 @@ export default async function Image({
                   width: 8,
                   height: 8,
                   borderRadius: 9999,
-                  backgroundColor: '#e7e5e4',
+                  backgroundColor: accent,
                   display: 'block',
                 }}
               />
-              <span>REALTOR</span>
+              <span>{brand.toUpperCase()}</span>
             </div>
             <div
               style={{
@@ -205,7 +210,7 @@ export default async function Image({
             right: 0,
             width: 160,
             height: 12,
-            backgroundColor: '#e7e5e4',
+            backgroundColor: accent,
           }}
         />
         <div
@@ -215,7 +220,7 @@ export default async function Image({
             right: 0,
             width: 12,
             height: 160,
-            backgroundColor: '#e7e5e4',
+            backgroundColor: accent,
           }}
         />
       </div>

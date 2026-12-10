@@ -45,6 +45,7 @@ const localePrefixRe = /^\/(en|es-AR|pt-BR)(?=\/|$)/;
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
+  alternates: { canonical: null },
 };
 
 type AppTranslation = (key: string) => string;

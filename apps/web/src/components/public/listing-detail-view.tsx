@@ -6,7 +6,7 @@ import {
 } from '@reeltor/listings';
 import { formatPrice } from '@/lib/format-price';
 import { formatAreaUnit, M2_TO_SQFT } from '@/lib/format-area';
-import { publicHostName, publicProfileUrlAbsolute } from '@/lib/public-url';
+import { publicHostName } from '@/lib/public-url';
 import { StatusBadge } from '@/app/[locale]/_components/status-badge';
 import { HERO_SIZES, ListingGallery } from '@/app/[locale]/u/[slug]/listings/[listingSlug]/_gallery';
 import { ListingJsonLd } from '@/app/[locale]/u/[slug]/listings/[listingSlug]/_jsonld';
@@ -147,6 +147,15 @@ export function ListingDetailView({
           baths: listing.baths,
           m2: listing.m2,
           status: listing.status,
+          operationType: listing.operationType,
+          market: listing.market,
+          areaUnit,
+          lat: listing.lat,
+          lng: listing.lng,
+          amenities: listing.amenities,
+          parkingSpots: listing.parkingSpots,
+          floor: listing.floor,
+          agentUrl: `https://${publicHostName()}/${locale}/u/${slug}`,
         }}
         agent={{
           displayName: agent.displayName,
@@ -154,9 +163,18 @@ export function ListingDetailView({
           specialty: agentSpecialty,
           city: agent.city,
           avatarUrlAbsolute: avatarUrl,
+          organizationName: brand,
         }}
-        photoUrls={photos.map((p) => p.url)}
-        url={listingUrlAbsolute}
+        photoUrls={photos.map((p) => {
+          const largestSrc = p.heroSrcSet?.split(',').pop()?.trim().split(/\s+/)[0];
+          const stable = largestSrc || p.thumbUrl || p.url;
+          return stable.startsWith('/') ? `https://${publicHostName()}${stable}` : stable;
+        })}
+        url={
+          listing.publicSlug && !demo
+            ? `https://${publicHostName()}/${locale}/p/${listing.publicSlug}`
+            : listingUrlAbsolute
+        }
       />
       {/* VideoObject JSON-LD — only when a ready video AND a first photo
           (reused as the required thumbnail) both exist. */}
@@ -165,9 +183,15 @@ export function ListingDetailView({
           video={{
             name: publicListingTitle(listing),
             description: listing.descriptionLong ?? publicListingTitle(listing),
-            thumbnailUrl: photos[0].url,
+            thumbnailUrl: (() => {
+              const p = photos[0]!;
+              const largestSrc = p.heroSrcSet?.split(',').pop()?.trim().split(/\s+/)[0];
+              const first = largestSrc || p.thumbUrl || p.url;
+              return first.startsWith('/') ? `https://${publicHostName()}${first}` : first;
+            })(),
             uploadDate: readyVideo.createdAt.toISOString(),
             contentUrl: videoMasterUrl ?? undefined,
+            encodingFormat: 'video/mp4',
             embedUrl: readyVideo.publicSlug
               ? `https://${publicHostName()}/${locale}/v/${readyVideo.publicSlug}`
               : undefined,
@@ -186,8 +210,14 @@ export function ListingDetailView({
       />
       <BreadcrumbJsonLd
         items={[
-          { name: agent.displayName, url: publicProfileUrlAbsolute(slug) },
-          { name: publicListingTitle(listing), url: listingUrlAbsolute },
+          { name: agent.displayName, url: `https://${publicHostName()}/${locale}/u/${slug}` },
+          {
+            name: publicListingTitle(listing),
+            url:
+              listing.publicSlug && !demo
+                ? `https://${publicHostName()}/${locale}/p/${listing.publicSlug}`
+                : listingUrlAbsolute,
+          },
         ]}
       />
       {/* UX-7: bumped contrast (previous text-[10.5px] sand-200 was near

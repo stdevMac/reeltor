@@ -172,6 +172,7 @@ function unexpectedOrigin(req: NextRequest): boolean {
     matchesPrefix(stripped, '/api/whatsapp/evolution/webhook') ||
     matchesPrefix(stripped, '/api/email/unsubscribe') ||
     matchesPrefix(stripped, '/api/listing-chat') ||
+    matchesPrefix(stripped, '/api/mcp') ||
     stripped.startsWith('/api/uploads/') ||
     stripped === '/api/health' ||
     stripped === '/api/ready'
@@ -303,5 +304,5 @@ export default async function middleware(req: NextRequest, evt: unknown) {
 }
 
 export const config = {
-  matcher: ['/((?!_next|.*\\..*).*)', '/(api|trpc)(.*)'],
+  matcher: ['/((?!_next|\\.well-known|.*\\..*).*)', '/(api|trpc)(.*)'],
 };

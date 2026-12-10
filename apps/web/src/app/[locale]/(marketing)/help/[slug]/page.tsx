@@ -4,9 +4,12 @@ import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { MarketingShellNav } from '../../_components/marketing-shell-nav';
 import { MarketingFooter } from '../../_components/marketing-footer';
-import { buildLocaleAlternates } from '@/lib/public-url';
-import { buildPublicOpenGraph } from '@/lib/seo-og';
+import { buildLocaleAlternates, publicHostName } from '@/lib/public-url';
+import { buildPublicOpenGraph, PUBLIC_ROBOTS } from '@/lib/seo-og';
+import { articleJsonLd, breadcrumbJsonLd, serializeJsonLd } from '@/lib/structured-data';
 import { HELP_SLUGS, getHelpArticle, getHelpArticles, helpHref } from '@/content/help';
+import { getInstanceConfig } from '@/lib/instance-config';
+import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
 
 export const revalidate = 3600;
 
@@ -21,22 +24,27 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale, slug } = await params;
   setRequestLocale(locale);
-  const article = getHelpArticle(locale, slug);
+  const [article, instance] = [
+    getHelpArticle(locale, slug),
+    await getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
+  ];
   if (!article) return {};
+  const brand = instance.companyName || instance.productName || 'Realtor';
   const alternates = buildLocaleAlternates(locale, `/help/${article.slug}`);
   return {
     title: article.title,
     description: article.summary,
     alternates,
     openGraph: {
-      title: `${article.title} · Realtor`,
+      title: `${article.title} · ${brand}`,
       description: article.summary,
       url: alternates.canonical,
       type: 'article',
       // No `images` here: the sibling opengraph-image.tsx supplies the card,
       // and an explicit images array would take precedence over it.
-      ...buildPublicOpenGraph(locale),
+      ...buildPublicOpenGraph(locale, brand),
     },
+    robots: { index: true, follow: true, ...PUBLIC_ROBOTS },
     twitter: {
       card: 'summary_large_image',
       title: article.title,
@@ -54,11 +62,44 @@ export default async function HelpArticlePage({
   setRequestLocale(locale);
   const article = getHelpArticle(locale, slug);
   if (!article) notFound();
-  const t = await getTranslations({ locale, namespace: 'help' });
+  const [t, instance] = await Promise.all([
+    getTranslations({ locale, namespace: 'help' }),
+    getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
+  ]);
+  const brand = instance.companyName || instance.productName || 'Realtor';
   const catalog = getHelpArticles(locale);
+  const host = `https://${publicHostName()}`;
+  const articleUrl = `${host}/${locale}/help/${article.slug}`;
+  const articleLd = serializeJsonLd(
+    articleJsonLd({
+      headline: article.title,
+      description: article.summary,
+      url: articleUrl,
+      inLanguage: locale,
+      publisherName: brand,
+      publisherUrl: host,
+    }),
+  );
+  const breadcrumbLd = serializeJsonLd(
+    breadcrumbJsonLd([
+      { name: brand, url: `${host}/${locale}` },
+      { name: t('indexTitle'), url: `${host}/${locale}/help` },
+      { name: article.title, url: articleUrl },
+    ]),
+  );
 
   return (
     <main id="main-content" tabIndex={-1} className="relative outline-none">
+      <script
+        type="application/ld+json"
+        // eslint-disable-next-line react/no-danger
+        dangerouslySetInnerHTML={{ __html: articleLd }}
+      />
+      <script
+        type="application/ld+json"
+        // eslint-disable-next-line react/no-danger
+        dangerouslySetInnerHTML={{ __html: breadcrumbLd }}
+      />
       {await MarketingShellNav({ locale })}
 
       <article className="mx-auto max-w-[760px] px-6 py-24">
@@ -120,12 +161,6 @@ export default async function HelpArticlePage({
               className="inline-flex min-h-9 items-center text-[13.5px] font-medium text-sand-200 hover:text-sand-100"
             >
               {t('backToIndex')} →
-            </Link>
-            <Link
-              href={`/${locale}/help`}
-              className="inline-flex min-h-9 items-center text-[13.5px] font-medium text-neutral-400 hover:text-neutral-100"
-            >
-              {t('backToIndex')}
             </Link>
           </div>
         </section>

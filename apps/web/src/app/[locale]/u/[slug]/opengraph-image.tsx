@@ -1,6 +1,8 @@
 import { ImageResponse } from 'next/og';
 import { getPublicAgentProfile } from '@reeltor/listings';
 import { loadStorageImageDataUri } from '@/lib/og/load-image-data-uri';
+import { getInstanceConfig } from '@/lib/instance-config';
+import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
 
 // Next 15 file-convention OG image for the public agent profile.
 // 1200×630 — sand-200 accent corner, left = avatar (or initials block),
@@ -38,8 +40,13 @@ export default async function Image({
   params: Promise<{ locale: string; slug: string }>;
 }): Promise<ImageResponse> {
   const { slug } = await params;
-  const profile = await getPublicAgentProfile(slug);
-  const displayName = profile?.displayName ?? 'Realtor';
+  const [profile, instance] = await Promise.all([
+    getPublicAgentProfile(slug),
+    getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
+  ]);
+  const brand = instance.companyName || instance.productName || 'Realtor';
+  const accent = instance.brandColor?.trim() || '#e7e5e4';
+  const displayName = profile?.displayName ?? brand;
   const context =
     profile && (profile.specialty || profile.city)
       ? [profile.specialty, profile.city].filter(Boolean).join(' · ')
@@ -69,7 +76,7 @@ export default async function Image({
             right: 0,
             width: 160,
             height: 12,
-            backgroundColor: '#e7e5e4',
+            backgroundColor: accent,
           }}
         />
         <div
@@ -79,7 +86,7 @@ export default async function Image({
             right: 0,
             width: 12,
             height: 160,
-            backgroundColor: '#e7e5e4',
+            backgroundColor: accent,
           }}
         />
 
@@ -160,11 +167,11 @@ export default async function Image({
                 width: 10,
                 height: 10,
                 borderRadius: 9999,
-                backgroundColor: '#e7e5e4',
+                backgroundColor: accent,
                 display: 'block',
               }}
             />
-            <span>REALTOR</span>
+            <span>{brand.toUpperCase()}</span>
           </div>
           <div
             style={{

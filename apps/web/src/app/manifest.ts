@@ -1,16 +1,23 @@
 import type { MetadataRoute } from 'next';
+import { getInstanceConfig } from '@/lib/instance-config';
+import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
+
+export const dynamic = 'force-dynamic';
 
 // Installed-app entry point. `/app` is locale-less on purpose: the middleware
 // adds the agent's NEXT_LOCALE (or bounces to sign-in), so the home-screen icon
 // opens the dashboard in whatever language they last used instead of a fixed
 // marketing locale.
-export default function manifest(): MetadataRoute.Manifest {
+export default async function manifest(): Promise<MetadataRoute.Manifest> {
+  const instance = await getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG);
+  const name = instance.companyName || instance.productName || 'Realtor';
+  const shortName = instance.productName || name;
+
   return {
     id: '/app',
-    name: 'Realtor',
-    short_name: 'Realtor',
-    description:
-      'AI WhatsApp assistant, lead bank, listings admin, and public agent site for real estate agents.',
+    name,
+    short_name: shortName,
+    description: `${name} — real estate listings, buyer chat, viewing calendar, video studio, and public storefront.`,
     start_url: '/app',
     scope: '/',
     display: 'standalone',

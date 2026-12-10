@@ -9,7 +9,8 @@ import { formatPrice } from '@/lib/format-price';
 import { formatAreaUnit } from '@/lib/format-area';
 import { languageName } from '@/lib/language-name';
 import { AgentAvatar } from '@/components/public/agent-avatar';
-import { publicProfileUrlAbsolute } from '@/lib/public-url';
+import { publicHostName } from '@/lib/public-url';
+import { itemListJsonLd, serializeJsonLd } from '@/lib/structured-data';
 import { AgentJsonLd } from '@/app/[locale]/u/[slug]/_jsonld';
 import { StatusBadge } from '@/app/[locale]/_components/status-badge';
 import {
@@ -92,9 +93,42 @@ export function AgentProfileView({
           telephone: waPhone,
           instagramHandle: profile.instagramHandle,
           tiktokHandle: profile.tiktokHandle,
+          organizationName: brand,
+          languages: profile.languages,
+          areasServed: displayTrustFields.areasServed,
         }}
-        url={publicProfileUrlAbsolute(profile.slug)}
+        url={`https://${publicHostName()}/${locale}/u/${profile.slug}`}
       />
+      {!demo && listings.length > 0 && (
+        <script
+          type="application/ld+json"
+          // eslint-disable-next-line react/no-danger
+          dangerouslySetInnerHTML={{
+            __html: serializeJsonLd(
+              itemListJsonLd(
+                profile.displayName,
+                listings.map((l) => {
+                  const origin = `https://${publicHostName()}`;
+                  const photo = listingPhotos[l.id]?.thumbUrl ?? null;
+                  const image = photo
+                    ? photo.startsWith('/')
+                      ? `${origin}${photo}`
+                      : photo
+                    : null;
+                  const url = l.publicSlug
+                    ? `${origin}/${locale}/p/${l.publicSlug}`
+                    : `${origin}/${locale}/u/${profile.slug}/listings/${l.slug}`;
+                  return {
+                    name: publicListingTitle(l),
+                    url,
+                    image,
+                  };
+                }),
+              ),
+            ),
+          }}
+        />
+      )}
       <header className="border-b border-white/[0.06] pb-8 text-center">
         <AgentAvatar
           name={profile.displayName}

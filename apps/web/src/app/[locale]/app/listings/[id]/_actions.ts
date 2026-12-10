@@ -14,6 +14,7 @@
  */
 
 import { revalidatePath } from "next/cache";
+import { notifyIndexNowPaths } from "@/lib/indexnow";
 import { redirect } from "next/navigation";
 import { and, eq, sql } from "drizzle-orm";
 import { locales } from "@reeltor/i18n";
@@ -462,6 +463,15 @@ async function revalidatePublicListingPaths(args: {
   agentSlug: string | null;
   videoPublicSlugs?: string[];
 }): Promise<void> {
+  const indexPaths: string[] = [];
+  if (args.publicSlug) {
+    indexPaths.push(`/p/${args.publicSlug}`);
+  } else if (args.agentSlug && args.listingSlug) {
+    indexPaths.push(`/u/${args.agentSlug}/listings/${args.listingSlug}`);
+  }
+  if (args.agentSlug) {
+    indexPaths.push(`/u/${args.agentSlug}`);
+  }
   for (const loc of locales) {
     if (args.publicSlug) {
       revalidatePath(`/${loc}/p/${args.publicSlug}`);
@@ -476,6 +486,9 @@ async function revalidatePublicListingPaths(args: {
       revalidatePath(`/${loc}/v/${vSlug}`);
     }
   }
+  // Fire-and-forget: invalidates sitemap cache immediately and submits to
+  // IndexNow when INDEXNOW_KEY is configured.
+  void notifyIndexNowPaths(indexPaths).catch(() => {});
 }
 
 /**

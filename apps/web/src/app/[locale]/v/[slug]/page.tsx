@@ -12,6 +12,7 @@ import {
   computePricePerArea,
 } from '@reeltor/listings';
 import { publicDownload } from '@reeltor/storage-notify/r2';
+import { publicCoverUrl } from '@/lib/public-cover';
 import { formatPrice } from '@/lib/format-price';
 import { formatAreaUnit } from '@/lib/format-area';
 import { buildLocaleAlternates, publicHostName } from '@/lib/public-url';
@@ -78,9 +79,8 @@ const getVideoData = cache(async (slug: string) => {
     resolveMarket(data.listing.market, data.listing.agentMarket),
   ).areaUnit;
 
-  // Thumbnail for VideoObject JSON-LD — the /v page renders no listing photo,
-  // so resolve the linked listing's first public photo through its public slug
-  // (same path the OG image route uses). Absent → VideoObject is skipped.
+  // Thumbnail for VideoObject JSON-LD — use a stable permanent public cover URL
+  // so crawlers never hit an expired 1-hour presigned S3 link.
   let thumbnailUrl: string | null = null;
   if (data.listing.publicSlug) {
     try {
@@ -91,8 +91,7 @@ const getVideoData = cache(async (slug: string) => {
           listing.slug,
         );
         if (photos[0]) {
-          const u = await publicDownload(photos[0].r2Key, 3600);
-          if (/^https?:\/\//.test(u)) thumbnailUrl = u;
+          thumbnailUrl = `https://${publicHostName()}${publicCoverUrl(listing.id, photos[0].r2Key, 960)}`;
         }
       }
     } catch {
@@ -148,7 +147,7 @@ export async function generateMetadata({
       // Track the same host as the canonical/hreflang alternates (derived from
       // publicHostName/APP_URL) so og:url doesn't diverge from canonical in prod.
       url: `https://${publicHostName()}/${locale}/v/${slug}`,
-      ...buildPublicOpenGraph(locale),
+      ...buildPublicOpenGraph(locale, instance.companyName || brand),
     },
     robots: { index: true, follow: true, ...PUBLIC_ROBOTS },
     twitter: {
@@ -262,6 +261,7 @@ export default async function PublicVideoPage({
             thumbnailUrl: data.thumbnailUrl,
             uploadDate: data.createdAt.toISOString(),
             ...(videoUrl ? { contentUrl: videoUrl } : {}),
+            encodingFormat: 'video/mp4',
             embedUrl: `https://${publicHostName()}/${locale}/v/${slug}`,
           }}
         />

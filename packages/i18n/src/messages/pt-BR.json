@@ -1573,6 +1573,10 @@
         "branding": {
           "title": "Marca da instância e White-Label",
           "description": "Personalize o nome do produto, imobiliária, logotipo, cor de destaque, corretor principal, e-mail de suporte e links legais ao vivo sem recompilar."
+        },
+        "seo": {
+          "title": "SEO, AEO e descoberta por IA",
+          "description": "Configure verificação do Google/Bing, indexação instantânea IndexNow, política de rastreadores IA no robots.txt e o catálogo público MCP e OpenAPI."
         }
       },
       "eyebrow": "Admin · Criptografado no Postgres",
@@ -1654,7 +1658,12 @@
         "GEOCODER_API_KEY": "Chave API do geocoder (opcional)",
         "CAPTCHA_PROVIDER": "Captcha de formulários públicos",
         "TURNSTILE_SITE_KEY": "Site Key Turnstile",
-        "TURNSTILE_SECRET_KEY": "Secret Key Turnstile"
+        "TURNSTILE_SECRET_KEY": "Secret Key Turnstile",
+        "GOOGLE_SITE_VERIFICATION": "Verificação do Google Search Console",
+        "BING_SITE_VERIFICATION": "Verificação do Bing Webmaster",
+        "INDEXNOW_KEY": "Chave IndexNow (indexação instantânea)",
+        "AI_CRAWLERS_POLICY": "Política de bots de IA (robots.txt)",
+        "PUBLIC_AI_DISCOVERY_ENABLED": "Catálogo IA e MCP público (/api/mcp)"
       },
       "placeholders": {
         "PRODUCT_NAME": "Meu Estúdio Imobiliário",
@@ -1691,7 +1700,12 @@
         "regClosed": "Fechado (apenas administradores criam contas)",
         "captchaNone": "Nenhum (apenas honeypot + limite de taxa)",
         "captchaAltcha": "ALTCHA ($0 auto-hospedado SHA-256 PoW)",
-        "captchaTurnstile": "Cloudflare Turnstile"
+        "captchaTurnstile": "Cloudflare Turnstile",
+        "aiCrawlersAllow": "Permitir todos os bots de busca e treinamento IA (recomendado)",
+        "aiCrawlersSearchOnly": "Permitir apenas bots de busca IA (bloquear treinamento)",
+        "aiCrawlersBlock": "Bloquear bots de IA no robots.txt",
+        "aiDiscoveryEnabled": "Ativado (MCP somente leitura, OpenAPI e catálogo JSON)",
+        "aiDiscoveryDisabled": "Desativado"
       }
     },
     "adminInvites": {

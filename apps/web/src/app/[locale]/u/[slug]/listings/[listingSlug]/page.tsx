@@ -37,12 +37,14 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale, slug, listingSlug } = await params;
   setRequestLocale(locale);
-  const [agent, listing] = await Promise.all([
+  const [agent, listing, instance] = await Promise.all([
     getPublicAgentProfile(slug),
     getListingPublicBySlug(slug, listingSlug),
+    getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
   ]);
+  const brand = instance.companyName || instance.productName || 'Realtor';
   if (!agent || !listing) {
-    return { title: { absolute: 'Realtor' }, robots: { index: false } };
+    return { title: { absolute: brand }, robots: { index: false } };
   }
 
   const video = await getReadyVideoForListing(listing.id);
@@ -57,25 +59,31 @@ export async function generateMetadata({
     : `${titleText} · ${agent.displayName}`;
   const description = listing.descriptionLong
     ? listing.descriptionLong.slice(0, 200)
-    : `${titleText} · ${agent.displayName} · Realtor`;
+    : `${titleText} · ${agent.displayName} · ${brand}`;
 
   const ogVideos = video?.streamableUrl
     ? [{ url: video.streamableUrl, type: 'text/html' as const }]
     : undefined;
 
+  // Consolidate canonical equity onto `/p/<publicSlug>` when available so
+  // search engines and AI answer engines do not index two competing URLs for
+  // the exact same property.
+  const canonicalPath = listing.publicSlug
+    ? `/p/${listing.publicSlug}`
+    : `/u/${slug}/listings/${listingSlug}`;
+  const alternates = buildLocaleAlternates(locale, canonicalPath);
+
   return {
     title,
     description,
-    alternates: buildLocaleAlternates(locale, `/u/${slug}/listings/${listingSlug}`),
+    alternates,
     openGraph: {
       title,
       description,
       type: 'article',
-      // og:url tracks the page's self-referencing canonical (same host as the
-      // hreflang alternates) so it doesn't fall back to the layout's homepage url.
-      url: buildLocaleAlternates(locale, `/u/${slug}/listings/${listingSlug}`).canonical,
+      url: alternates.canonical,
       ...(ogVideos ? { videos: ogVideos } : {}),
-      ...buildPublicOpenGraph(locale),
+      ...buildPublicOpenGraph(locale, brand),
     },
     robots: { index: true, follow: true, ...PUBLIC_ROBOTS },
     twitter: { card: 'summary_large_image', title, description },

@@ -67,8 +67,12 @@ export const revalidate = 1800; // < 3600s R2 presign TTL
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, slug } = await params;
   setRequestLocale(locale);
-  const listing = await getListingByPublicSlug(slug);
-  if (!listing) return { title: { absolute: 'Realtor' }, robots: { index: false } };
+  const [listing, instance] = await Promise.all([
+    getListingByPublicSlug(slug),
+    getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
+  ]);
+  const brand = instance.companyName || instance.productName || 'Realtor';
+  if (!listing) return { title: { absolute: brand }, robots: { index: false } };
   const safeTitle = publicListingTitle(listing);
   const headline = publicListingHeadline({
     disposition: listing.disposition,
@@ -80,18 +84,26 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     : null;
   const title = price ? `${headline} · ${price}` : headline;
   const description = listing.descriptionLong?.slice(0, 150) ?? title;
+  const baseAlternates = buildLocaleAlternates(locale, `/p/${slug}`);
+  const origin = `https://${publicHostName()}`;
   return {
     title,
     description,
-    alternates: buildLocaleAlternates(locale, `/p/${slug}`),
+    alternates: {
+      ...baseAlternates,
+      types: {
+        'text/markdown': `${origin}/api/public/listings/${encodeURIComponent(slug)}/markdown`,
+        'application/json': `${origin}/api/public/listings/${encodeURIComponent(slug)}`,
+      },
+    },
     openGraph: {
       title,
       description,
       type: 'article',
       // og:url tracks the page's self-referencing canonical (same host as the
       // hreflang alternates) so it doesn't fall back to the layout's homepage url.
-      url: buildLocaleAlternates(locale, `/p/${slug}`).canonical,
-      ...buildPublicOpenGraph(locale),
+      url: baseAlternates.canonical,
+      ...buildPublicOpenGraph(locale, brand),
     },
     robots: { index: true, follow: true, ...PUBLIC_ROBOTS },
     twitter: { card: 'summary_large_image', title, description },
@@ -295,6 +307,14 @@ export default async function PublicListingShortPage({ params }: Props) {
   };
   const showAgentTrust = hasAgentTrustSignals(agentTrustFields);
 
+  // Stable, non-expiring public photo URLs for JSON-LD structured data so
+  // Googlebot and AI crawlers never hit expired 1-hour presigned S3 URLs.
+  const hostOrigin = `https://${publicHostName()}`;
+  const stablePhotoUrls = rawPhotos.map(
+    (p) => `${hostOrigin}${publicPhotoUrl(listing.id, p.id, p.r2Key, 1600)}`,
+  );
+  const agentProfileUrl = `${hostOrigin}/${locale}/u/${listing.agentSlug}`;
+
   return (
     <main className="bg-neutral-950 text-neutral-100">
       {/* JSON-LD structured data — schema.org (parity with the /u listing route) */}
@@ -311,6 +331,15 @@ export default async function PublicListingShortPage({ params }: Props) {
           baths: listing.baths,
           m2: listing.m2,
           status: listing.status,
+          operationType: listing.operationType,
+          market: resolveMarket(listing.market, listing.agentMarket),
+          areaUnit,
+          lat: listing.lat,
+          lng: listing.lng,
+          amenities: listing.amenities,
+          parkingSpots: listing.parkingSpots,
+          floor: listing.floor,
+          agentUrl: agentProfileUrl,
         }}
         agent={{
           displayName: listing.agentDisplayName,
@@ -318,22 +347,25 @@ export default async function PublicListingShortPage({ params }: Props) {
           specialty: agentSpecialty,
           city: listing.agentCity,
           avatarUrlAbsolute: agentAvatarUrl,
+          telephone: listing.agentWhatsappE164,
+          organizationName: instance.companyName || brand,
         }}
-        photoUrls={photos.map((p) => p.url)}
+        photoUrls={stablePhotoUrls.length > 0 ? stablePhotoUrls : photos.map((p) => p.url)}
         url={publicPageUrl}
       />
       {/* VideoObject JSON-LD — only when a ready video AND a first photo
           (reused as the required thumbnail) both exist. */}
-      {video && photos[0]?.url && (
+      {video && (stablePhotoUrls[0] || photos[0]?.url) && (
         <VideoJsonLd
           video={{
             name: publicListingTitle(listing),
             description: listing.descriptionLong ?? publicListingTitle(listing),
-            thumbnailUrl: photos[0].url,
+            thumbnailUrl: stablePhotoUrls[0] ?? photos[0]!.url,
             uploadDate: video.createdAt.toISOString(),
             contentUrl: videoUrl ?? undefined,
+            encodingFormat: 'video/mp4',
             embedUrl: video.publicSlug
-              ? `https://${publicHostName()}/${locale}/v/${video.publicSlug}`
+              ? `${hostOrigin}/${locale}/v/${video.publicSlug}`
               : undefined,
           }}
         />
@@ -341,16 +373,7 @@ export default async function PublicListingShortPage({ params }: Props) {
       <ViewTracker listingId={listing.id} />
       <BreadcrumbJsonLd
         items={[
-          // Crumb 1 must be locale-prefixed to match crumb 2 (publicPageUrl is
-          // /<locale>/p/...). publicProfileUrlAbsolute returns the locale-LESS
-          // /u/<slug> (the agent's canonical profile URL used elsewhere), which
-          // would 308-redirect to a locale and break a redirect-free breadcrumb
-          // — build the locale-prefixed URL at the call site instead of mutating
-          // the shared helper.
-          {
-            name: listing.agentDisplayName,
-            url: `https://${publicHostName()}/${locale}/u/${listing.agentSlug}`,
-          },
+          { name: listing.agentDisplayName, url: agentProfileUrl },
           { name: publicListingTitle(listing), url: publicPageUrl },
         ]}
       />
@@ -415,7 +438,7 @@ export default async function PublicListingShortPage({ params }: Props) {
           ) : (
             <div className="flex h-[44vh] max-h-[400px] min-h-[280px] w-full items-center justify-center rounded-[20px] bg-neutral-900">
               <span className="font-display text-[14px] font-medium uppercase tracking-[0.18em] text-neutral-500">
-                REALTOR
+                {brand.toUpperCase()}
               </span>
             </div>
           )}

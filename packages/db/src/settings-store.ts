@@ -18,7 +18,8 @@ export type SettingGroup =
   | 'video'
   | 'tts'
   | 'google_calendar'
-  | 'geocoding';
+  | 'geocoding'
+  | 'seo';
 
 export interface SettingDefinition {
   key: string;
@@ -174,6 +175,13 @@ export const SETTINGS_CATALOG: readonly SettingDefinition[] = [
   { key: 'GEOCODER_EMAIL', group: 'geocoding', isSecret: false },
   { key: 'GEOCODER_API_KEY', group: 'geocoding', isSecret: true },
   { key: 'GEOCODER_USER_AGENT', group: 'geocoding', isSecret: false },
+
+  // SEO, AEO & AI Discovery
+  { key: 'GOOGLE_SITE_VERIFICATION', group: 'seo', isSecret: false },
+  { key: 'BING_SITE_VERIFICATION', group: 'seo', isSecret: false },
+  { key: 'INDEXNOW_KEY', group: 'seo', isSecret: false },
+  { key: 'AI_CRAWLERS_POLICY', group: 'seo', isSecret: false, defaultValue: 'allow' },
+  { key: 'PUBLIC_AI_DISCOVERY_ENABLED', group: 'seo', isSecret: false, defaultValue: 'true' },
 ];
 
 export const SETTINGS_CATALOG_BY_KEY = new Map<string, SettingDefinition>(

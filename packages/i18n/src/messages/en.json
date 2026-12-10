@@ -1573,6 +1573,10 @@
         "branding": {
           "title": "Instance & White-Label Branding",
           "description": "Customize the product name, brokerage name, logo, accent color, primary storefront agent, support email, and legal URLs live with zero rebuilds."
+        },
+        "seo": {
+          "title": "SEO, AEO & AI Discovery",
+          "description": "Configure Google/Bing verification tags, IndexNow instant indexing, AI crawler access in robots.txt, and the public read-only MCP & OpenAPI property catalog."
         }
       },
       "eyebrow": "Admin · Encrypted in Postgres",
@@ -1654,7 +1658,12 @@
         "GEOCODER_API_KEY": "Geocoder API Key (optional)",
         "CAPTCHA_PROVIDER": "Public Form Captcha",
         "TURNSTILE_SITE_KEY": "Turnstile Site Key",
-        "TURNSTILE_SECRET_KEY": "Turnstile Secret Key"
+        "TURNSTILE_SECRET_KEY": "Turnstile Secret Key",
+        "GOOGLE_SITE_VERIFICATION": "Google Search Console Verification",
+        "BING_SITE_VERIFICATION": "Bing Webmaster Verification",
+        "INDEXNOW_KEY": "IndexNow Key (instant indexing)",
+        "AI_CRAWLERS_POLICY": "AI Crawler Policy (robots.txt)",
+        "PUBLIC_AI_DISCOVERY_ENABLED": "Public AI Catalog & MCP (/api/mcp)"
       },
       "placeholders": {
         "PRODUCT_NAME": "My Brokerage Studio",
@@ -1691,7 +1700,12 @@
         "regClosed": "Closed (admin creates accounts)",
         "captchaNone": "None (honeypot + rate-limit only)",
         "captchaAltcha": "ALTCHA ($0 self-hosted SHA-256 PoW)",
-        "captchaTurnstile": "Cloudflare Turnstile"
+        "captchaTurnstile": "Cloudflare Turnstile",
+        "aiCrawlersAllow": "Allow all AI search & training crawlers (recommended)",
+        "aiCrawlersSearchOnly": "Allow AI search bots only (block training crawlers)",
+        "aiCrawlersBlock": "Block AI crawlers in robots.txt",
+        "aiDiscoveryEnabled": "Enabled (public read-only MCP, OpenAPI & JSON catalog)",
+        "aiDiscoveryDisabled": "Disabled"
       }
     },
     "adminInvites": {

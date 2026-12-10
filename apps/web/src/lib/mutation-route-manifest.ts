@@ -87,6 +87,7 @@ export const MUTATION_ROUTE_MANIFEST = [
   { method: 'POST', path: '/api/listings/import-from-profile', source: 'src/app/api/listings/import-from-profile/route.ts', policy: deny },
   { method: 'POST', path: '/api/listings/import-from-image', source: 'src/app/api/listings/import-from-image/route.ts', policy: deny },
   { method: 'POST', path: '/api/listings/import-text', source: 'src/app/api/listings/import-text/route.ts', policy: deny },
+  { method: 'POST', path: '/api/mcp', source: 'src/app/api/mcp/route.ts', policy: allow('public', 'public read-only Model Context Protocol catalog endpoint') },
   { method: 'DELETE', path: '/api/me/delete', source: 'src/app/api/me/delete/route.ts', policy: allow('account_control', 'user-owned privacy and account control') },
   { method: 'PATCH', path: '/api/me', source: 'src/app/api/me/route.ts', policy: deny },
   { method: 'POST', path: '/api/ops-assistant/chat', source: 'src/app/api/ops-assistant/chat/route.ts', policy: deny },

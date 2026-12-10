@@ -21,6 +21,7 @@ import {
   InstanceProvider,
 } from '@/components/instance-provider';
 import { getInstanceConfig } from '@/lib/instance-config';
+import { getSettings } from '@reeltor/db';
 import {
   GLOBAL_CLIENT_NAMESPACES,
   pickClientMessages,
@@ -92,20 +93,33 @@ export async function generateMetadata({
   const { locale } = await params;
   setRequestLocale(locale);
   if (!isLocale(locale)) return {};
-  const [t, instance] = await Promise.all([
+  const [t, instance, seoSettings] = await Promise.all([
     getTranslations({ locale, namespace: 'meta' }),
     getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
+    getSettings(['GOOGLE_SITE_VERIFICATION', 'BING_SITE_VERIFICATION']).catch(
+      () => ({} as Record<string, string | undefined>),
+    ),
   ]);
-  const brand = instance.productName || 'Realtor';
+  const brand = instance.companyName || instance.productName || 'Realtor';
   const origin = safeOrigin(instance.appUrl);
   const title = t('title', { brand });
   const description = t('description', { brand });
+  const googleVerification = seoSettings.GOOGLE_SITE_VERIFICATION?.trim();
+  const bingVerification = seoSettings.BING_SITE_VERIFICATION?.trim();
+  const verification: Metadata['verification'] =
+    googleVerification || bingVerification
+      ? {
+          ...(googleVerification ? { google: googleVerification } : {}),
+          ...(bingVerification ? { other: { 'msvalidate.01': bingVerification } } : {}),
+        }
+      : undefined;
   return {
     metadataBase: origin,
     title: { default: title, template: `%s · ${brand}` },
     description,
     applicationName: brand,
     manifest: '/manifest.webmanifest',
+    ...(verification ? { verification } : {}),
     icons: {
       icon: [
         { url: '/favicon.ico', sizes: 'any' },
@@ -125,6 +139,11 @@ export async function generateMetadata({
         en: '/en',
         'pt-BR': '/pt-BR',
         'x-default': '/es-AR',
+      },
+      types: {
+        'application/rss+xml': `${origin.origin}/feed.xml`,
+        'application/feed+json': `${origin.origin}/feed.json`,
+        'text/markdown': `${origin.origin}/llms.txt`,
       },
     },
     openGraph: {

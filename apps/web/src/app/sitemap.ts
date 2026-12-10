@@ -3,10 +3,10 @@ import { eq, sql } from 'drizzle-orm';
 import {
   agentProfile,
   db,
+  listingPhotos,
   listings,
   users,
   videos,
-  whatsappSessions,
   type Listing,
 } from '@reeltor/db';
 import { defaultLocale, locales } from '@reeltor/i18n';
@@ -15,10 +15,11 @@ import {
   DEMO_AGENT_SLUG,
   isPublicListingVisible,
   isPublishable,
-  workJidToE164,
 } from '@reeltor/listings';
 import { isIndexableAgentProfile } from '@/lib/profile-indexability';
-import { competitorSlugs } from '@/content/competitors';
+import { getInstanceConfig } from '@/lib/instance-config';
+import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
+import { publicCoverUrl } from '@/lib/public-cover';
 import { HELP_SLUGS } from '@/content/help';
 
 // MISS-7 — public sitemap.xml so Google, Bing and DuckDuckGo can index
@@ -42,8 +43,13 @@ import { HELP_SLUGS } from '@/content/help';
 // once a day" property so crawler pings still don't hammer the DB.
 export const dynamic = 'force-dynamic';
 
-const CACHE_TTL_MS = 86_400_000; // one day
+const CACHE_TTL_MS = 300_000; // 5 minutes so newly published/updated listings appear fast
 let cache: { at: number; entries: MetadataRoute.Sitemap } | null = null;
+
+/** Clear the in-process sitemap cache (e.g. after listing publish/archive). */
+export function invalidateSitemapCache(): void {
+  cache = null;
+}
 
 // `/demo` is the public buyer-facing showcase hub (indexable). The per-listing
 // `/demo/<slug>` detail pages are intentionally NOT here — they are noindex and
@@ -73,7 +79,7 @@ function languagesFor(base: string, pathAfterLocale: string): Record<string, str
 
 type PageEntryOptions = Pick<
   MetadataRoute.Sitemap[number],
-  'changeFrequency' | 'priority' | 'lastModified'
+  'changeFrequency' | 'priority' | 'lastModified' | 'images'
 >;
 
 // One page → one <url> per locale, default locale first, all sharing the same
@@ -110,6 +116,7 @@ export function buildSitemapEntries({
     publicListingCount: number;
   }[];
   listingRows: {
+    id?: string;
     agentSlug: string;
     listingSlug: string;
     publicSlug: string | null;
@@ -118,6 +125,7 @@ export function buildSitemapEntries({
     isSample: boolean;
     isDemo: boolean;
     updatedAt: Date;
+    coverR2Key?: string | null;
   }[];
   videoRows: {
     slug: string | null;
@@ -146,19 +154,6 @@ export function buildSitemapEntries({
       ...pageEntries(base, path, {
         changeFrequency: isLegal ? 'yearly' : 'weekly',
         priority: path === '' ? 1 : isLegal ? 0.3 : 0.7,
-        lastModified: staticLastMod,
-      }),
-    );
-  }
-
-  // Comparison pages are registry-driven, so the sitemap cannot fall behind
-  // the routes: both read competitorSlugs().
-  for (const slug of competitorSlugs()) {
-    const comparePath = `/compare/${slug}`;
-    entries.push(
-      ...pageEntries(base, comparePath, {
-        changeFrequency: 'monthly',
-        priority: 0.6,
         lastModified: staticLastMod,
       }),
     );
@@ -210,37 +205,32 @@ export function buildSitemapEntries({
     // wasted crawl budget), since the detail page notFound()s it.
     if (!isPublicListingVisible(row)) continue;
 
-    // Storefront entry: /u/<agentSlug>/listings/<listingSlug>
-    const storefrontPath = `/u/${row.agentSlug}/listings/${row.listingSlug}`;
+    // Emit ONLY the single canonical URL per listing so Google doesn't split
+    // crawl budget and ranking signals between /p/<publicSlug> and
+    // /u/<agentSlug>/listings/<listingSlug>. /p/<publicSlug> is canonical when
+    // present; /u/<agentSlug>/listings/<listingSlug> canonicalizes to it.
+    const canonicalPath = row.publicSlug
+      ? `/p/${row.publicSlug}`
+      : `/u/${row.agentSlug}/listings/${row.listingSlug}`;
+    const images =
+      row.id && row.coverR2Key
+        ? [`${base}${publicCoverUrl(row.id, row.coverR2Key, 960)}`]
+        : undefined;
     entries.push(
-      ...pageEntries(base, storefrontPath, {
+      ...pageEntries(base, canonicalPath, {
         changeFrequency: 'weekly',
-        priority: 0.6,
+        priority: 0.7,
         lastModified: row.updatedAt,
+        ...(images ? { images } : {}),
       }),
     );
-
-    // Public listing page: /p/<publicSlug> (only when the listing has one)
-    if (row.publicSlug) {
-      const pPath = `/p/${row.publicSlug}`;
-      entries.push(
-        ...pageEntries(base, pPath, {
-          changeFrequency: 'weekly',
-          priority: 0.7,
-          lastModified: row.updatedAt,
-        }),
-      );
-    }
   }
 
   // Public video pages: /v/<publicSlug>
   for (const v of videoRows) {
     if (!v.slug) continue;
     // Mirror the /v loader's gate (getPublicVideoBySlug + the public-videos
-    // API both 404 a video whose linked listing is non-publishable or the
-    // onboarding sample). Without this, those /v URLs ship as crawlable
-    // soft-404s. A video with NO linked listing (listingStatus null) has
-    // nothing to gate on, so it still ships.
+    // API both 404 a video without a publicly visible linked listing).
     if (
       v.listingStatus === null ||
       !isPublicListingVisible({
@@ -272,7 +262,8 @@ export function buildSitemapEntries({
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.entries;
-  const base = env.APP_URL.replace(/\/$/, '');
+  const instance = await getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG);
+  const base = (instance.appUrl || env.APP_URL).replace(/\/$/, '');
 
   // The dynamic (DB-backed) entries are best-effort: degrade to the
   // static-only sitemap on a transient DB outage rather than 500ing the
@@ -285,6 +276,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     publicListingCount: number;
   }[] = [];
   let listingRows: {
+    id: string;
     agentSlug: string;
     listingSlug: string;
     publicSlug: string | null;
@@ -293,6 +285,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     isSample: boolean;
     isDemo: boolean;
     updatedAt: Date;
+    coverR2Key: string | null;
   }[] = [];
   let videoRows: {
     slug: string | null;
@@ -316,15 +309,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         slug: agentProfile.slug,
         updatedAt: agentProfile.updatedAt,
         displayName: agentProfile.displayName,
-        workJid: whatsappSessions.workJid,
       })
       .from(agentProfile)
       .innerJoin(users, eq(users.id, agentProfile.userId))
-      .leftJoin(whatsappSessions, eq(whatsappSessions.userId, agentProfile.userId))
       .where(eq(users.isDemo, false));
 
     listingRows = await db
       .select({
+        id: listings.id,
         agentSlug: agentProfile.slug,
         listingSlug: listings.slug,
         publicSlug: listings.publicSlug,
@@ -333,6 +325,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         isSample: listings.isSample,
         isDemo: listings.isDemo,
         updatedAt: listings.updatedAt,
+        coverR2Key: sql<string | null>`(
+          select coalesce(lp.touched_up_r2_key, lp.r2_key)
+          from ${listingPhotos} as lp
+          where lp.listing_id = ${sql.raw('"listings"."id"')}
+            and lp.is_public = true
+          order by lp.order_index asc
+          limit 1
+        )`,
       })
       .from(listings)
       .innerJoin(agentProfile, eq(agentProfile.userId, listings.userId));
@@ -352,11 +352,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         (listingCountByAgent.get(row.agentSlug) ?? 0) + 1,
       );
     }
+    // Built-in 2-way Web Chat is always active on published listings, so every
+    // published agent is contactable even without WhatsApp connected.
     agents = agentRows.map((a) => ({
       slug: a.slug,
       updatedAt: a.updatedAt,
       displayName: a.displayName,
-      contactEnabled: Boolean(workJidToE164(a.workJid)),
+      contactEnabled: true,
       publicListingCount: listingCountByAgent.get(a.slug) ?? 0,
     }));
 

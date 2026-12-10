@@ -40,7 +40,7 @@ export async function generateMetadata({
       type: 'website',
       // No `images` here: the sibling opengraph-image.tsx supplies the card,
       // and an explicit images array would take precedence over it.
-      ...buildPublicOpenGraph(locale),
+      ...buildPublicOpenGraph(locale, instance.companyName || brand),
     },
     // The sibling opengraph-image.tsx renders a per-page card; large-image
     // twitter cards are what surface it on X/LinkedIn-style unfurls.

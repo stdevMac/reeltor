@@ -1573,6 +1573,10 @@
         "branding": {
           "title": "Marca de la instancia y White-Label",
           "description": "Personalizá el nombre del producto, inmobiliaria, logo, color de acento, agente principal, email de soporte y enlaces legales en vivo sin reconstruir contenedores."
+        },
+        "seo": {
+          "title": "SEO, AEO y descubrimiento IA",
+          "description": "Configurá verificación de Google/Bing, indexación instantánea IndexNow, política de rastreadores IA en robots.txt y el catálogo público MCP y OpenAPI."
         }
       },
       "eyebrow": "Admin · Cifrado en Postgres",
@@ -1654,7 +1658,12 @@
         "GEOCODER_API_KEY": "Clave API de geocoder (opcional)",
         "CAPTCHA_PROVIDER": "Captcha en formularios públicos",
         "TURNSTILE_SITE_KEY": "Site Key de Turnstile",
-        "TURNSTILE_SECRET_KEY": "Secret Key de Turnstile"
+        "TURNSTILE_SECRET_KEY": "Secret Key de Turnstile",
+        "GOOGLE_SITE_VERIFICATION": "Verificación de Google Search Console",
+        "BING_SITE_VERIFICATION": "Verificación de Bing Webmaster",
+        "INDEXNOW_KEY": "Clave de IndexNow (indexación instantánea)",
+        "AI_CRAWLERS_POLICY": "Política de bots de IA (robots.txt)",
+        "PUBLIC_AI_DISCOVERY_ENABLED": "Catálogo IA y MCP público (/api/mcp)"
       },
       "placeholders": {
         "PRODUCT_NAME": "Mi Estudio Inmobiliario",
@@ -1691,7 +1700,12 @@
         "regClosed": "Cerrado (solo administradores crean cuentas)",
         "captchaNone": "Ninguno (solo honeypot + límite de tasa)",
         "captchaAltcha": "ALTCHA ($0 autoalojado SHA-256 PoW)",
-        "captchaTurnstile": "Cloudflare Turnstile"
+        "captchaTurnstile": "Cloudflare Turnstile",
+        "aiCrawlersAllow": "Permitir todos los bots de búsqueda y entrenamiento IA (recomendado)",
+        "aiCrawlersSearchOnly": "Permitir solo bots de búsqueda IA (bloquear entrenamiento)",
+        "aiCrawlersBlock": "Bloquear bots de IA en robots.txt",
+        "aiDiscoveryEnabled": "Habilitado (MCP solo lectura, OpenAPI y catálogo JSON)",
+        "aiDiscoveryDisabled": "Deshabilitado"
       }
     },
     "adminInvites": {

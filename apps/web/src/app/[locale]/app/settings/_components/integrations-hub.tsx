@@ -581,6 +581,51 @@ const CARDS: CardSpec[] = [
     ],
     computeBadge: () => 'local',
   },
+  {
+    id: 'seo',
+    titleKey: 'integrations.groups.seo.title',
+    descriptionKey: 'integrations.groups.seo.description',
+    fields: [
+      {
+        key: 'GOOGLE_SITE_VERIFICATION',
+        labelKey: 'integrations.fields.GOOGLE_SITE_VERIFICATION',
+        placeholder: 'google-site-verification token',
+      },
+      {
+        key: 'BING_SITE_VERIFICATION',
+        labelKey: 'integrations.fields.BING_SITE_VERIFICATION',
+        placeholder: 'Bing Webmaster msvalidate.01 token',
+      },
+      {
+        key: 'INDEXNOW_KEY',
+        labelKey: 'integrations.fields.INDEXNOW_KEY',
+        placeholder: '32-char hex key for instant Bing/ChatGPT indexing',
+      },
+      {
+        key: 'AI_CRAWLERS_POLICY',
+        labelKey: 'integrations.fields.AI_CRAWLERS_POLICY',
+        type: 'select',
+        options: [
+          { value: 'allow', labelKey: 'integrations.options.aiCrawlersAllow' },
+          { value: 'search-only', labelKey: 'integrations.options.aiCrawlersSearchOnly' },
+          { value: 'block', labelKey: 'integrations.options.aiCrawlersBlock' },
+        ],
+      },
+      {
+        key: 'PUBLIC_AI_DISCOVERY_ENABLED',
+        labelKey: 'integrations.fields.PUBLIC_AI_DISCOVERY_ENABLED',
+        type: 'select',
+        options: [
+          { value: 'true', labelKey: 'integrations.options.aiDiscoveryEnabled' },
+          { value: 'false', labelKey: 'integrations.options.aiDiscoveryDisabled' },
+        ],
+      },
+    ],
+    computeBadge: (v) =>
+      v('GOOGLE_SITE_VERIFICATION') || v('BING_SITE_VERIFICATION') || v('INDEXNOW_KEY')
+        ? 'connected'
+        : 'local',
+  },
 ];
 
 function StatusBadge({

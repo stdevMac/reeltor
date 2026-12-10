@@ -103,8 +103,14 @@ GET    /api/calendar/google                      Google Calendar connection stat
 GET    /api/calendar/google/start                Start Google Calendar OAuth flow
 GET    /api/calendar/google/callback             Google Calendar OAuth callback
 GET    /api/public/calendar/:token               Live .ics calendar feed
+GET    /api/public/listings                      Filterable read-only public property catalog JSON (toggleable via PUBLIC_AI_DISCOVERY_ENABLED)
+GET    /api/public/listings/:id                  Single active public listing JSON (or text/markdown via Accept header)
+GET    /api/public/listings/:id/markdown         LLM-friendly Markdown fact sheet for an active public listing
 GET    /api/public/listings/:id/cover            WebP cover thumbnail via Sharp
 GET    /api/public/listings/:id/photos/:photoId  Public listing photo redirect/stream
+GET    /api/public/agents                        Published agent profiles JSON directory
+GET    /api/public/openapi.json                  OpenAPI 3.1.0 specification for public catalog, feeds & MCP
+GET/POST /api/mcp                                Public read-only Streamable HTTP MCP server (search_listings, get_listing, list_agents, get_viewing_slots)
 GET    /api/public/videos/:slug                  Public video share metadata
 POST   /api/public/videos/:slug/events           Public video play/share telemetry
 GET/POST /api/public/viewings/:token             Buyer self-service viewing confirmation/cancel
@@ -114,6 +120,13 @@ POST   /api/ops-assistant/chat                   Optional in-app ops assistant
 POST   /api/ops-assistant/feedback               Ops assistant thumbs up/down feedback
 POST   /api/assistant/track                      Assistant telemetry
 GET    /feed/:slug/:file                         Syndication XML/JSON listing feeds
+GET    /feed.xml                                 Instance-wide RSS 2.0 feed of active public listings
+GET    /feed.json                                Instance-wide JSON Feed 1.1 of active public listings
+GET    /llms.txt                                 Dynamic AI orientation index (agents, listings, feeds, MCP)
+GET    /llms-full.txt                            Dynamic full Markdown listing corpus for LLMs
+GET    /indexnow-key.txt                         IndexNow key verification file (when INDEXNOW_KEY is configured)
+GET    /.well-known/mcp.json                     MCP server discovery card
+GET    /.well-known/agent-card.json              A2A (Agent2Agent) brokerage discovery card
 ```
 
 ## Consolidated Worker (`apps/worker/src/`)

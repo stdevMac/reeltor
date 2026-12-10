@@ -7,6 +7,8 @@ import {
 } from '@reeltor/listings';
 import { loadStorageImageDataUri } from '@/lib/og/load-image-data-uri';
 import { formatPrice } from '@/lib/format-price';
+import { getInstanceConfig } from '@/lib/instance-config';
+import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
 
 // Next 15 file-convention OG image for the /p/[slug] short URL page.
 // 1200x630 composition -- LEFT 60% = listing hero photo, RIGHT 40% =
@@ -27,7 +29,12 @@ export default async function Image({
 }): Promise<ImageResponse> {
   const { locale, slug } = await params;
   setRequestLocale(locale);
-  const listing = await getListingByPublicSlug(slug);
+  const [listing, instance] = await Promise.all([
+    getListingByPublicSlug(slug),
+    getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
+  ]);
+  const brand = instance.companyName || instance.productName || 'Realtor';
+  const accent = instance.brandColor?.trim() || '#e7e5e4';
 
   const photos = listing
     ? await listPublicListingPhotos(listing.agentSlug, listing.slug)
@@ -47,7 +54,7 @@ export default async function Image({
       ? formatPrice(listing.priceCents, listing.currency, locale)
       : null;
 
-  const agentName = listing?.agentDisplayName ?? 'Realtor';
+  const agentName = listing?.agentDisplayName ?? brand;
 
   const heroUrl = photos[0]
     ? await loadStorageImageDataUri(photos[0].r2Key)
@@ -107,7 +114,7 @@ export default async function Image({
                 backgroundColor: '#171717',
               }}
             >
-              REALTOR
+                {brand.toUpperCase()}
             </div>
           )}
         </div>
@@ -147,11 +154,11 @@ export default async function Image({
                   width: 8,
                   height: 8,
                   borderRadius: 9999,
-                  backgroundColor: '#e7e5e4',
+                  backgroundColor: accent,
                   display: 'block',
                 }}
               />
-              <span>REALTOR</span>
+              <span>{brand.toUpperCase()}</span>
             </div>
             <div
               style={{
@@ -206,7 +213,7 @@ export default async function Image({
             right: 0,
             width: 160,
             height: 12,
-            backgroundColor: '#e7e5e4',
+            backgroundColor: accent,
           }}
         />
         <div
@@ -216,7 +223,7 @@ export default async function Image({
             right: 0,
             width: 12,
             height: 160,
-            backgroundColor: '#e7e5e4',
+            backgroundColor: accent,
           }}
         />
       </div>

@@ -11,6 +11,15 @@ import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
 import { loadAgentProfilePage } from '@/lib/public-page-loaders';
 import { AgentProfileView } from '@/components/public/agent-profile-view';
 import { RouteMessagesProvider } from '@/components/route-messages';
+import { buildLocaleAlternates, publicHostName } from '@/lib/public-url';
+import { buildPublicOpenGraph, PUBLIC_ROBOTS } from '@/lib/seo-og';
+import {
+  itemListJsonLd,
+  organizationJsonLd,
+  serializeJsonLd,
+  websiteJsonLd,
+} from '@/lib/structured-data';
+import { getPublicAgentProfile } from '@reeltor/listings';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,10 +32,68 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale } = await params;
   setRequestLocale(locale);
-  const instance = await getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG);
+  const [instance, tSetup] = await Promise.all([
+    getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
+    getTranslations({ locale, namespace: 'setup' }),
+  ]);
   const brand = instance.companyName || instance.productName || 'Realtor';
+  const alternates = buildLocaleAlternates(locale, '');
+
+  // If a single primary agent storefront is served directly at /, surface
+  // their rich title/bio/OG instead of a bare brand string.
+  let primarySlug = instance.primaryAgent;
+  if (!primarySlug) {
+    const published = await db
+      .select({ slug: agentProfile.slug })
+      .from(agentProfile)
+      .where(ne(agentProfile.slug, DEMO_SLUG))
+      .limit(2)
+      .catch(() => []);
+    if (published.length === 1 && published[0]) {
+      primarySlug = published[0].slug;
+    }
+  }
+
+  if (primarySlug) {
+    const profile = await getPublicAgentProfile(primarySlug).catch(() => null);
+    if (profile) {
+      const context = [profile.specialty, profile.city].filter(Boolean).join(' · ');
+      const title = context
+        ? `${profile.displayName} · ${context}`
+        : profile.displayName;
+      const description =
+        profile.bio?.trim() || `${profile.displayName} · ${brand}`;
+      return {
+        title: { absolute: title },
+        description,
+        alternates,
+        openGraph: {
+          title,
+          description,
+          type: 'website',
+          url: alternates.canonical,
+          ...buildPublicOpenGraph(locale, brand),
+        },
+        robots: { index: true, follow: true, ...PUBLIC_ROBOTS },
+        twitter: { card: 'summary_large_image', title, description },
+      };
+    }
+  }
+
+  const description = tSetup('storefrontDirectory.subtitle');
   return {
-    title: brand,
+    title: { absolute: brand },
+    description,
+    alternates,
+    openGraph: {
+      title: brand,
+      description,
+      type: 'website',
+      url: alternates.canonical,
+      ...buildPublicOpenGraph(locale, brand),
+    },
+    robots: { index: true, follow: true, ...PUBLIC_ROBOTS },
+    twitter: { card: 'summary_large_image', title: brand, description },
   };
 }
 
@@ -53,6 +120,32 @@ export default async function StorefrontRootPage({
     getTranslations({ locale, namespace: 'nav' }),
   ]);
   const productBrand = instance.productName || 'Realtor';
+  const orgBrand = instance.companyName || productBrand;
+  const hostOrigin = `https://${publicHostName()}`;
+  const siteOrgJsonLd = (
+    <>
+      <script
+        type="application/ld+json"
+        // eslint-disable-next-line react/no-danger
+        dangerouslySetInnerHTML={{
+          __html: serializeJsonLd(
+            organizationJsonLd(hostOrigin, {
+              brand: orgBrand,
+              supportEmail: instance.supportEmail,
+              logoUrl: instance.logoUrl,
+            }),
+          ),
+        }}
+      />
+      <script
+        type="application/ld+json"
+        // eslint-disable-next-line react/no-danger
+        dangerouslySetInnerHTML={{
+          __html: serializeJsonLd(websiteJsonLd(hostOrigin, { brand: orgBrand })),
+        }}
+      />
+    </>
+  );
 
   // 2. PRIMARY_AGENT explicitly configured → render that storefront directly at /.
   if (instance.primaryAgent) {
@@ -64,12 +157,13 @@ export default async function StorefrontRootPage({
     if (res.kind === 'ok') {
       return (
         <RouteMessagesProvider route="public" locale={locale}>
+          {siteOrgJsonLd}
           <AgentProfileView
             data={res.data}
             locale={locale}
             slug={res.data.profile.slug}
             t={{ listings: tListings, public: tPublic }}
-            brand={productBrand}
+            brand={orgBrand}
           />
         </RouteMessagesProvider>
       );
@@ -117,12 +211,13 @@ export default async function StorefrontRootPage({
     if (res.kind === 'ok') {
       return (
         <RouteMessagesProvider route="public" locale={locale}>
+          {siteOrgJsonLd}
           <AgentProfileView
             data={res.data}
             locale={locale}
             slug={res.data.profile.slug}
             t={{ listings: tListings, public: tPublic }}
-            brand={productBrand}
+            brand={orgBrand}
           />
         </RouteMessagesProvider>
       );
@@ -155,8 +250,25 @@ export default async function StorefrontRootPage({
     }),
   );
 
+  const directoryListJsonLd = serializeJsonLd(
+    itemListJsonLd(
+      brand,
+      agentsWithAvatars.map((a) => ({
+        name: a.displayName,
+        url: `${hostOrigin}/${locale}/u/${a.slug}`,
+        image: a.avatarUrl,
+      })),
+    ),
+  );
+
   return (
     <RouteMessagesProvider route="public" locale={locale}>
+      {siteOrgJsonLd}
+      <script
+        type="application/ld+json"
+        // eslint-disable-next-line react/no-danger
+        dangerouslySetInnerHTML={{ __html: directoryListJsonLd }}
+      />
       <div className="min-h-[100dvh] bg-canvas text-neutral-100">
         <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-canvas/90 backdrop-blur-md">
           <div className="mx-auto flex max-w-[1160px] items-center justify-between px-6 py-4">

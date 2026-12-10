@@ -10,6 +10,8 @@ import {
 } from '@reeltor/listings';
 import { loadStorageImageDataUri } from '@/lib/og/load-image-data-uri';
 import { formatPrice } from '@/lib/format-price';
+import { getInstanceConfig } from '@/lib/instance-config';
+import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
 
 // Next 15 file-convention OG image for the /v/[slug] public video page.
 // Loads video/listing metadata directly from Postgres and embeds the hero photo
@@ -91,10 +93,15 @@ export default async function Image({
   const { locale, slug } = await params;
   setRequestLocale(locale);
 
-  const data = await loadVideoOgData(slug);
+  const [data, instance] = await Promise.all([
+    loadVideoOgData(slug),
+    getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
+  ]);
+  const brand = instance.companyName || instance.productName || 'Realtor';
+  const accent = instance.brandColor?.trim() || '#e7e5e4';
 
-  const address = data?.address || 'Realtor';
-  const agentName = data?.agentName || 'Realtor';
+  const address = data?.address || brand;
+  const agentName = data?.agentName || brand;
   const price =
     data?.priceCents != null
       ? formatPrice(data.priceCents, data.currency, locale)
@@ -156,7 +163,7 @@ export default async function Image({
                 backgroundColor: '#171717',
               }}
             >
-              REALTOR
+              {brand.toUpperCase()}
             </div>
           )}
         </div>
@@ -196,11 +203,11 @@ export default async function Image({
                   width: 8,
                   height: 8,
                   borderRadius: 9999,
-                  backgroundColor: '#e7e5e4',
+                  backgroundColor: accent,
                   display: 'block',
                 }}
               />
-              <span>REALTOR</span>
+              <span>{brand.toUpperCase()}</span>
             </div>
             <div
               style={{
@@ -255,7 +262,7 @@ export default async function Image({
             right: 0,
             width: 160,
             height: 12,
-            backgroundColor: '#e7e5e4',
+            backgroundColor: accent,
           }}
         />
         <div
@@ -265,7 +272,7 @@ export default async function Image({
             right: 0,
             width: 12,
             height: 160,
-            backgroundColor: '#e7e5e4',
+            backgroundColor: accent,
           }}
         />
       </div>
