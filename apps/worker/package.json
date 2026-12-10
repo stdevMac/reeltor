@@ -21,7 +21,7 @@
     "@reeltor/storage-notify": "workspace:*",
     "drizzle-orm": "0.45.2",
     "@sentry/node": "^10.53.1",
-    "bullmq": "^5.21.2",
+    "bullmq": "^6.7.13",
     "ioredis": "^5.4.1",
     "pino": "^9.5.0",
     "tsx": "^4.19.2",

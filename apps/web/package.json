@@ -28,7 +28,7 @@
     "@reeltor/storage-notify": "workspace:*",
     "@sentry/nextjs": "^10.53.1",
     "altcha-lib": "^1.2.0",
-    "bullmq": "^5.21.2",
+    "bullmq": "^6.7.13",
     "drizzle-orm": "0.45.2",
     "framer-motion": "^12.40.0",
     "geist": "^1.7.1",
