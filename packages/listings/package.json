@@ -21,7 +21,7 @@
   },
   "dependencies": {
     "@reeltor/db": "workspace:*",
-    "drizzle-orm": "0.45.2",
+    "drizzle-orm": "0.45.4",
     "zod": "^3.23.8"
   },
   "devDependencies": {
