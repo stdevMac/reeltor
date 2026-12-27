@@ -12,10 +12,26 @@ describe('isProfileComplete', () => {
   it('true for slug + name(>=2) + >=1 language + personal WhatsApp', () => {
     expect(isProfileComplete(ok)).toBe(true);
   });
-  it('false when personal WhatsApp is missing', () => {
+  it('false when personal WhatsApp is missing when WhatsApp is enabled (default)', () => {
     expect(isProfileComplete({ ...ok, personalWhatsappE164: null })).toBe(false);
     expect(isProfileComplete({ ...ok, personalWhatsappE164: '' })).toBe(false);
     expect(isProfileComplete({ slug: ok.slug, displayName: ok.displayName, languages: ok.languages })).toBe(false);
+  });
+  it('true when personal WhatsApp is missing if whatsappEnabled is false', () => {
+    expect(isProfileComplete({ ...ok, personalWhatsappE164: null }, { whatsappEnabled: false })).toBe(true);
+    expect(isProfileComplete({ ...ok, personalWhatsappE164: '' }, { whatsappEnabled: false })).toBe(true);
+    expect(
+      isProfileComplete(
+        { slug: ok.slug, displayName: ok.displayName, languages: ok.languages },
+        { whatsappEnabled: false },
+      ),
+    ).toBe(true);
+    expect(
+      isProfileComplete(
+        { ...ok, personalWhatsappE164: null, languages: [] },
+        { whatsappEnabled: false },
+      ),
+    ).toBe(false);
   });
   it('false when languages is empty — the lockout trigger', () => {
     expect(isProfileComplete({ ...ok, languages: [] })).toBe(false);

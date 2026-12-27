@@ -72,7 +72,7 @@ export function normalizePhoneE164(raw: string): string | null {
   return hasPlus || digits.length >= 10 ? `+${digits}` : `+${digits}`;
 }
 
-function parseCsvLine(line: string): string[] {
+function parseCsvLine(line: string, delimiter: string): string[] {
   const out: string[] = [];
   let cur = '';
   let inQuotes = false;
@@ -91,7 +91,7 @@ function parseCsvLine(line: string): string[] {
       }
     } else if (ch === '"') {
       inQuotes = true;
-    } else if (ch === ',') {
+    } else if (ch === delimiter) {
       out.push(cur);
       cur = '';
     } else {
@@ -109,7 +109,11 @@ function parseCsv(text: string): ParseResult {
     .filter((l) => l.trim().length > 0);
   if (lines.length === 0) return { contacts: [], skipped: [] };
 
-  const headers = parseCsvLine(lines[0]!).map(normalizeHeader);
+  // Excel in es-AR and pt-BR exports "CSV" with semicolons.
+  const header = lines[0]!;
+  const delimiter =
+    header.split(';').length > header.split(',').length ? ';' : ',';
+  const headers = parseCsvLine(header, delimiter).map(normalizeHeader);
   const phoneIdx = headers.findIndex((h) => PHONE_HEADERS.has(h));
   const nameIdx = headers.findIndex((h) => NAME_HEADERS.has(h));
   const notesIdx = headers.findIndex((h) => NOTES_HEADERS.has(h));
@@ -126,7 +130,7 @@ function parseCsv(text: string): ParseResult {
       // for 600 data rows + header. Continue skipping the rest.
       continue;
     }
-    const cells = parseCsvLine(lines[i]!);
+    const cells = parseCsvLine(lines[i]!, delimiter);
     const phoneRaw = phoneIdx >= 0 ? (cells[phoneIdx] ?? '') : '';
     if (!phoneRaw.trim()) {
       skipped.push({ row: rowNum, reason: 'missing_phone' });
@@ -208,7 +212,9 @@ function parseVcard(text: string): ParseResult {
     notes = null;
   };
 
-  for (const line of lines) {
+  for (const rawLine of lines) {
+    // Apple Contacts prefixes grouped properties: "item1.TEL;type=pref:...".
+    const line = rawLine.replace(/^[A-Za-z0-9-]+\.(?=[A-Za-z])/, '');
     const upper = line.toUpperCase();
     if (upper === 'BEGIN:VCARD') {
       name = null;

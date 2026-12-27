@@ -1,3 +1,4 @@
+import { formatAreaUnit } from '@/lib/format-area';
 import type { LlmClient } from '@reeltor/conversation';
 import type {
   MarketingCreativeAngle,
@@ -24,7 +25,7 @@ export interface CreativeBriefInput {
   neighborhood?: string;
   price?: string;
   oldPrice?: string;
-  stats?: { beds?: number; baths?: number; m2?: number };
+  stats?: { beds?: number; baths?: number; m2?: number; areaUnit?: 'm2' | 'sqft' };
   amenities?: string[];
   toneSummary?: string;
   agentFocus?: string;
@@ -221,7 +222,7 @@ export function buildCreativeBriefPrompt(input: CreativeBriefInput): {
     input.oldPrice && `Old price: ${input.oldPrice}`,
     input.stats?.beds && `Beds: ${input.stats.beds}`,
     input.stats?.baths && `Baths: ${input.stats.baths}`,
-    input.stats?.m2 && `Area m2: ${input.stats.m2}`,
+    input.stats?.m2 && `Area: ${formatAreaUnit(input.stats.m2, input.stats.areaUnit ?? 'm2', input.lang)}`,
     input.amenities?.length && `Amenities: ${input.amenities.slice(0, 8).join(', ')}`,
     input.toneSummary && `Agent voice/memory: ${input.toneSummary}`,
     input.agentFocus && `Agent focus: ${input.agentFocus}`,
@@ -262,7 +263,7 @@ export function buildCampaignCreativeBriefPrompt(input: CreativeBriefInput): {
     input.oldPrice && `Old price: ${input.oldPrice}`,
     input.stats?.beds && `Beds: ${input.stats.beds}`,
     input.stats?.baths && `Baths: ${input.stats.baths}`,
-    input.stats?.m2 && `Area m2: ${input.stats.m2}`,
+    input.stats?.m2 && `Area: ${formatAreaUnit(input.stats.m2, input.stats.areaUnit ?? 'm2', input.lang)}`,
     input.amenities?.length && `Amenities: ${input.amenities.slice(0, 8).join(', ')}`,
     input.toneSummary && `Agent voice/memory: ${input.toneSummary}`,
     input.agentFocus && `Agent focus: ${input.agentFocus}`,
@@ -326,7 +327,7 @@ function statsLine(
     else if (isSpanish(lang)) bits.push(`${stats.baths} baño${stats.baths === 1 ? '' : 's'}`);
     else bits.push(`${stats.baths} ba`);
   }
-  if (stats.m2) bits.push(`${stats.m2.toLocaleString(lang)} m²`);
+  if (stats.m2) bits.push(formatAreaUnit(stats.m2, stats.areaUnit ?? 'm2', lang));
   return bits.join(' · ');
 }
 
@@ -400,11 +401,19 @@ function openHouseHeadline(lang: MarketingDialect, when: string): string {
   return 'Open house';
 }
 
-function fallbackSubheadline(input: CreativeBriefInput, lang: MarketingDialect): string {
-  const where = primaryPlace(input);
+/** Facts for the poster, minus the ones its other lines already show. */
+function fallbackSubheadline(
+  input: CreativeBriefInput,
+  lang: MarketingDialect,
+  shown: ('place' | 'price')[] = [],
+): string {
+  const place = primaryPlace(input);
   const stats = statsLine(input.stats, lang);
-  const price = input.price;
-  const bits = [where, stats, price].filter(Boolean);
+  const bits = [
+    shown.includes('place') && stats ? '' : place,
+    stats,
+    shown.includes('price') ? '' : input.price,
+  ].filter(Boolean);
   if (bits.length) return bits.join(' · ');
   if (isPortuguese(lang)) return 'Conteúdo pronto para publicar.';
   if (isSpanish(lang)) return 'Contenido listo para publicar.';
@@ -462,7 +471,7 @@ export function fallbackCreativeBrief(
           : isSpanish(lang)
             ? 'Coordiná una visita'
             : 'Book a tour',
-        proofLine: stats,
+        proofLine: '',
       };
       break;
     case 'price_improved':
@@ -470,14 +479,14 @@ export function fallbackCreativeBrief(
         visualStyle: 'direct_response',
         angle: 'price_first',
         headline: priceHeadline(lang, input.price),
-        subheadline: fallbackSubheadline(input, lang),
+        subheadline: fallbackSubheadline(input, lang, ['price']),
         featureBadge: input.oldPrice
           ? isPortuguese(lang)
             ? `Antes ${input.oldPrice}`
             : isSpanish(lang)
               ? `Antes ${input.oldPrice}`
               : `Was ${input.oldPrice}`
-          : stats,
+          : '',
         proofLine: isPortuguese(lang)
           ? 'Oportunidade atualizada'
           : isSpanish(lang)
@@ -534,8 +543,8 @@ export function fallbackCreativeBrief(
         visualStyle: amenity ? 'warm_lifestyle' : 'editorial_luxury',
         angle: amenity ? 'lifestyle_first' : 'property_first',
         headline: newPostHeadline(lang, where),
-        subheadline: fallbackSubheadline(input, lang),
-        featureBadge: amenity || stats,
+        subheadline: fallbackSubheadline(input, lang, ['place', 'price']),
+        featureBadge: amenity,
         proofLine:
           input.price ??
           (isPortuguese(lang)

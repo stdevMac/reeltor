@@ -67,6 +67,14 @@ export interface RenderedReport {
   commentary: string | null;
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
 export function formatOwnerReportEmail(args: {
   locale: string | null;
   agentName: string;
@@ -87,15 +95,15 @@ export function formatOwnerReportEmail(args: {
         )
         .join('');
       const note = r.commentary
-        ? `<p style="color:#333;margin:10px 0 0;">${r.commentary}</p>`
+        ? `<p style="color:#333;margin:10px 0 0;">${escapeHtml(r.commentary)}</p>`
         : '';
       return `
         <div style="border:1px solid #eee;border-radius:12px;padding:16px;margin:0 0 14px;">
-          <h2 style="margin:0 0 2px;font-size:16px;">${r.stats.listingLabel}</h2>
+          <h2 style="margin:0 0 2px;font-size:16px;">${escapeHtml(r.stats.listingLabel)}</h2>
           <p style="margin:0 0 10px;color:#999;font-size:12px;">${r.stats.periodLabel}</p>
           <table style="border-collapse:collapse;font-size:14px;">${rows}</table>
           ${note}
-          <p style="margin:12px 0 0;color:#999;font-size:12px;">${m.prepared.replace('{agent}', args.agentName)}</p>
+          <p style="margin:12px 0 0;color:#999;font-size:12px;">${m.prepared.replace('{agent}', () => escapeHtml(args.agentName))}</p>
         </div>`;
     })
     .join('');

@@ -501,3 +501,173 @@ describe('EvolutionTransport', () => {
     ).toBe(true);
   });
 });
+
+describe('MetaCloud non-message events', () => {
+  it('ignores reactions and system notices so the assistant never answers them', () => {
+    const msg = (type: string) => ({
+      id: `wamid.${type}`,
+      from: '5491122223333',
+      timestamp: '1700000000',
+      type,
+    });
+    const events = parseMetaWebhookPayload({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                metadata: { phone_number_id: 'pn_123' },
+                messages: [msg('reaction'), msg('system'), msg('unsupported')],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(events.map((e) => e.message.providerMessageId)).toEqual([
+      'wamid.unsupported',
+    ]);
+  });
+});
+
+describe('TelegramTransport robustness', () => {
+  it('bounds a long poll with a timeout even when an abort signal is passed', async () => {
+    const t = new TelegramTransport({
+      botToken: '1:T',
+      mode: 'webhook',
+      pollTimeoutSeconds: -9.5, // (timeout + 10) * 1000 = 500ms
+      fetchImpl: ((_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(init.signal!.reason),
+          );
+        })) as unknown as typeof fetch,
+    });
+    await expect(t.pollOnce(new AbortController().signal)).rejects.toThrow(
+      /timed out or aborted/,
+    );
+  });
+
+  it('refuses a WhatsApp message instead of answering it as a Telegram chat', async () => {
+    const t = new TelegramTransport({
+      botToken: '1:T',
+      mode: 'webhook',
+      fetchImpl: (async () =>
+        jsonResponse({ ok: true, result: { id: 1 } })) as unknown as typeof fetch,
+    });
+    const got: string[] = [];
+    t.onMessage((m) => {
+      got.push(m.fromJid);
+    });
+    await t.connect();
+    const wire: InboundWireMessage = {
+      fromE164: '+5491122223333',
+      fromName: null,
+      text: 'hola',
+      providerMessageId: 'w1',
+      nonTextKind: null,
+      timestampMs: 1,
+      media: null,
+      channel: 'whatsapp',
+    };
+    expect(await t.deliverInbound(wire)).toBe(false);
+    expect(
+      await t.deliverInbound({ ...wire, fromE164: 'tg:9', channel: 'telegram' }),
+    ).toBe(true);
+    expect(got).toEqual(['tg:9']);
+  });
+});
+
+describe('EvolutionTransport pairing and media', () => {
+  function evo(
+    fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
+    sub = makeFakeSubscriber(),
+  ) {
+    return new EvolutionTransport({
+      userId: 'u1',
+      ownJid: '5491100001111@s.whatsapp.net',
+      subscriber: sub,
+      apiUrl: 'http://evolution:8080',
+      apiKey: 'evo-secret',
+      instanceName: 'reeltor_u1',
+      webhookUrl: 'https://homes.example/api/whatsapp/evolution/webhook',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+  }
+
+  it('creates the instance with an authenticated webhook and reads the nested QR', async () => {
+    let createBody: any;
+    const t = evo(async (url, init) => {
+      if (url.includes('/instance/connect/')) return jsonResponse({}, 404);
+      createBody = JSON.parse(String(init?.body));
+      return jsonResponse({
+        instance: { status: 'connecting' },
+        qrcode: { base64: 'data:image/png;base64,NEW' },
+      });
+    });
+    const events: WaEvent[] = [];
+    t.onEvent((e) => {
+      events.push(e);
+    });
+    await t.connect();
+    expect(createBody.webhook.headers).toEqual({ apikey: 'evo-secret' });
+    expect(events).toEqual([{ kind: 'qr', qr: 'data:image/png;base64,NEW' }]);
+  });
+
+  it('refreshes the webhook of an existing instance and does not claim an unpaired one is connected', async () => {
+    const calls: string[] = [];
+    const t = evo(async (url) => {
+      calls.push(url);
+      return jsonResponse(
+        url.includes('/instance/connect/') ? { instance: { state: 'close' } } : {},
+      );
+    });
+    const events: WaEvent[] = [];
+    t.onEvent((e) => {
+      events.push(e);
+    });
+    await t.connect();
+    expect(calls.some((u) => u.includes('/webhook/set/reeltor_u1'))).toBe(true);
+    expect(events).toEqual([{ kind: 'state', state: 'connecting' }]);
+  });
+
+  it('resolves @lid senders to their phone and never exposes the sender-written media URL', () => {
+    const upsert = (key: object) =>
+      parseEvolutionWebhook({
+        event: 'messages.upsert',
+        instance: 'reeltor_u1',
+        data: {
+          key: { fromMe: false, id: 'M1', ...key },
+          message: {
+            audioMessage: { mimetype: 'audio/ogg', url: 'http://169.254.169.254/x' },
+          },
+        },
+      });
+    const ok = upsert({
+      remoteJid: '123456789012345@lid',
+      remoteJidAlt: '5491122223333@s.whatsapp.net',
+    });
+    expect(ok).toMatchObject({
+      kind: 'inbound',
+      message: {
+        fromE164: '+5491122223333',
+        media: { url: null, mediaId: 'M1' },
+      },
+    });
+    expect(upsert({ remoteJid: '123456789012345@lid' }).kind).toBe('ignored');
+  });
+
+  it('downloads decrypted media through Evolution', async () => {
+    const t = evo(async () =>
+      jsonResponse({
+        base64: Buffer.from('voice').toString('base64'),
+        mimetype: 'audio/ogg',
+      }),
+    );
+    const media = await t.downloadMedia('M1');
+    expect(media.buffer.toString()).toBe('voice');
+    expect(media.mimeType).toBe('audio/ogg');
+  });
+});

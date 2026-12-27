@@ -52,6 +52,7 @@ export async function GET(
       headers: {
         'content-type': 'text/markdown; charset=utf-8',
         'cache-control': 'public, max-age=120, s-maxage=120',
+        vary: 'Accept',
         ...PUBLIC_DISCOVERY_CORS_HEADERS,
       },
     });
@@ -63,6 +64,7 @@ export async function GET(
       status: 200,
       headers: {
         'cache-control': 'public, max-age=120, s-maxage=120',
+        vary: 'Accept',
         ...PUBLIC_DISCOVERY_CORS_HEADERS,
       },
     },

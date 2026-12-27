@@ -632,6 +632,8 @@ write_env() {
 			printf 'TTS_BASE_URL=http://kokoro-tts:8880/v1\n'
 		fi
 		if [[ ",$profiles," == *",minio,"* ]]; then
+			printf 'MINIO_IMAGE=%s\n' "$minio_image"
+			printf 'MINIO_MC_IMAGE=%s\n' "$minio_mc_image"
 			printf 'STORAGE_DRIVER=s3\n'
 			printf 'S3_ENDPOINT=http://minio:9000\n'
 			printf 'S3_BUCKET=reeltor\n'
@@ -859,6 +861,11 @@ main() {
 		fi
 	fi
 
+	if [[ ",$(merged_profiles)," == *",minio,"* && ( -z ${MINIO_IMAGE:-} || -z ${MINIO_MC_IMAGE:-} ) &&
+		! ( -n $(env_get MINIO_IMAGE "$env_file") && -n $(env_get MINIO_MC_IMAGE "$env_file") ) ]]; then
+		die "MinIO no longer publishes public Docker images. Export MINIO_IMAGE and MINIO_MC_IMAGE with builds you trust before using --profile minio, or keep the default local storage."
+	fi
+
 	pre_upgrade_backup
 
 	if [[ $in_place == 1 ]]; then
@@ -911,6 +918,8 @@ main() {
 		fi
 
 		pg_password="" redis_password="" auth_secret="" hmac_secret="" minio_password="" minio_app_secret="" evolution_key=""
+		minio_image=${MINIO_IMAGE:-$(env_get MINIO_IMAGE "$env_file")}
+		minio_mc_image=${MINIO_MC_IMAGE:-$(env_get MINIO_MC_IMAGE "$env_file")}
 		if [[ -f $env_file ]]; then
 			pg_password=$(env_get POSTGRES_PASSWORD "$env_file")
 			redis_password=$(env_get REDIS_PASSWORD "$env_file")

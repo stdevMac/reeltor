@@ -9,6 +9,7 @@ const updateSet = vi.fn(
 );
 vi.mock('@reeltor/db', () => ({
   db: { update: () => ({ set: updateSet }) },
+  getSetting: async () => 'Casa & Co',
   users: {
     id: { name: 'id' },
     marketingOptOutAt: { name: 'marketing_opt_out_at' },
@@ -128,5 +129,21 @@ describe('GET /api/email/unsubscribe (human footer link — NON-mutating confirm
     const html = await res.text();
     expect(html).toMatch(/no es válido/i);
     expect(updateSet).not.toHaveBeenCalled();
+  });
+});
+
+describe('unsubscribe page branding', () => {
+  it('uses the instance name in every locale, with no billing wording', async () => {
+    for (const locale of ['en', 'es-AR', 'pt-BR'] as const) {
+      const token = signUnsubscribeToken({
+        userId: '11111111-1111-4111-8111-111111111111',
+        locale,
+      });
+      for (const res of [await GET(getReq(token)), await POST(postReq(token))]) {
+        const html = await res.text();
+        expect(html).toContain('Casa &amp; Co');
+        expect(html).not.toMatch(/Realtor|\{brand\}|billing|facturación|cobrança/);
+      }
+    }
   });
 });

@@ -7,6 +7,7 @@
  *                                                /app/listings/new?importId=id
  *   415 unsupported_media_type   not JPEG/PNG/WebP (PDF is not supported)
  *   429 vision_budget_exhausted  monthly vision pool spent for this workspace
+ *   503 vision_not_configured    this instance has no vision-capable LLM key
  *   502 extraction_failed        the provider could not read the image
  *
  * NEVER creates a listing. The agent confirms the pre-filled form, because
@@ -26,6 +27,7 @@ import {
   MAX_FLYER_BYTES,
   FlyerExtractionError,
   extractListingFromImage,
+  isFlyerImportConfigured,
 } from '@reeltor/storage-notify/listing-from-image';
 import { ensureUser } from '@/lib/ensure-user';
 import { assertNotViewer, ViewerReadOnlyError } from '@/lib/org-context';
@@ -86,6 +88,10 @@ export async function POST(req: Request) {
   }
   if (file.size > MAX_FLYER_BYTES) {
     return NextResponse.json({ error: 'image_too_large' }, { status: 413 });
+  }
+
+  if (!(await isFlyerImportConfigured())) {
+    return NextResponse.json({ error: 'vision_not_configured' }, { status: 503 });
   }
 
   // ONE shared pool with photo classification: same OpenRouter account, same

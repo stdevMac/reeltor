@@ -13,9 +13,11 @@ import {
 } from "@reeltor/db";
 import { renderFlyer } from "@reeltor/media/flyer-poster";
 import { getObjectBuffer } from "@reeltor/storage-notify/r2";
+import { getMarketProfile } from "@reeltor/listings/markets";
 import { publicListingTitle } from "@reeltor/listings/public-title";
 import { withAuth } from "@/lib/api";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { publicFacts } from "@/lib/public-facts";
 import { buildFlyerPosterInput } from "@/lib/marketing/flyer";
 import {
   posterLangForDialect,
@@ -56,7 +58,7 @@ export const POST = withAuth(async (user, _req, ctx: RouteContext) => {
     );
   }
 
-  const [listing] = await db
+  const [row] = await db
     .select({
       id: listings.id,
       isSample: listings.isSample,
@@ -72,17 +74,19 @@ export const POST = withAuth(async (user, _req, ctx: RouteContext) => {
       baths: listings.baths,
       m2: listings.m2,
       descriptionLong: listings.descriptionLong,
+      fieldVisibility: listings.fieldVisibility,
     })
     .from(listings)
     .where(
       and(eq(listings.id, listingId), actorRecordPredicate(scope, listings)),
     );
-  if (!listing) {
+  if (!row) {
     return NextResponse.json({ error: "listing not found" }, { status: 404 });
   }
-  if (listing.isSample) {
+  if (row.isSample) {
     return NextResponse.json({ error: "sample_read_only" }, { status: 403 });
   }
+  const listing = publicFacts(row);
 
   const [profile] = await db
     .select({
@@ -147,7 +151,8 @@ export const POST = withAuth(async (user, _req, ctx: RouteContext) => {
         neighborhood: listing.neighborhood,
         propertyType: listing.propertyType,
         slug: listing.slug,
-      }),
+      }, owner?.locale),
+      areaUnit: getMarketProfile(listing.market ?? profile?.market ?? null).areaUnit,
       stats: {
         beds: listing.beds ?? undefined,
         baths: listing.baths ?? undefined,

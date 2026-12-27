@@ -4,6 +4,12 @@
  * must use the same class of intent so a hold is not silent.
  */
 
+const UNNAMED_BUYER = {
+  en: 'A buyer',
+  'es-AR': 'Un comprador',
+  'pt-BR': 'Um comprador',
+} as const;
+
 export function listingChatHoldNotifyIntent(input: {
   viewingId: string;
   userId: string;
@@ -24,7 +30,9 @@ export function listingChatHoldNotifyIntent(input: {
   dedupeKey: string;
   payload: { notification: Record<string, unknown> } & Record<string, unknown>;
 } {
-  const buyerName = input.buyerName?.trim() || 'A buyer';
+  // Read by the agent, so the fallback is in the agent's language.
+  const buyerName =
+    input.buyerName?.trim() || UNNAMED_BUYER[input.agentLocale ?? 'en'];
   const notification = {
     kind: 'agent_new_request',
     userId: input.userId,

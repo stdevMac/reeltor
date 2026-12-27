@@ -1,3 +1,4 @@
+import { parseAreaM2 } from '../../src/scrapers/area';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeLlmClient } from '@reeltor/conversation/llm-client';
 import {
@@ -203,5 +204,37 @@ describe('parseListingText (Paste Listing Text $0 regex + structured LLM)', () =
     expect(res.listing.priceCents).toBe(32_000_000);
     expect(res.listing.neighborhood).toBe('Demo District');
     expect(res.listing.m2).toBe(88);
+  });
+});
+
+describe('localized amounts and markup', () => {
+  it.each([
+    ['Casa em Moema R$ 1,2 milhão', 120_000_000, 'BRL'],
+    ['Apartamento R$ 2 milhões à venda', 200_000_000, 'BRL'],
+    ['Depto USD 1,2 millones', 120_000_000, 'USD'],
+    ['Depto en venta USD 180 mil', 18_000_000, 'USD'],
+    ['Flat £1.5 million', 150_000_000, 'GBP'],
+    ['House €450k', 45_000_000, 'EUR'],
+    ['Depto USD 250.000, 3 ambientes', 25_000_000, 'USD'],
+    ['Lote $ 250.000 ARS', 25_000_000, 'ARS'],
+  ])('reads the price in "%s"', (text, priceCents, currency) => {
+    expect(parseListingTextRegex(text)).toMatchObject({ priceCents, currency });
+  });
+
+  it('keeps apostrophes and decodes numeric entities in meta content', () => {
+    const listing = GenericJsonLdScraper.parseHtml(
+      '<meta property="og:title" content="King\'s Road flat &#8211; 2 beds &#x2014; caf&#233;">',
+    );
+    expect(listing.title).toBe("King's Road flat \u2013 2 beds \u2014 café");
+  });
+
+  it.each([
+    ['40,5', 41],
+    ['40.5', 41],
+    ['1.200', 1200],
+    ['1,200', 1200],
+    ['85', 85],
+  ])('parses the area %s as %i m²', (raw, m2) => {
+    expect(parseAreaM2(raw)).toBe(m2);
   });
 });

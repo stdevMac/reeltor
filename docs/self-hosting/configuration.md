@@ -37,6 +37,8 @@ Recommended alongside bootstrap in production:
 | `MARKETING_RETENTION_HMAC_KEY` | Dedicated ≥ 32-char HMAC key for retention receipts (keep stable if rotating `AUTH_SECRET`) | — |
 | `APP_ENCRYPTION_KEY` | Explicit 32-byte base64 or 64-hex AES-256-GCM key for `instance_settings` | Derived via HKDF-SHA256 from `AUTH_SECRET` |
 | `APP_ENCRYPTION_KEY_PREVIOUS` | Prior encryption key kept temporarily during key rotation | Unset |
+| `MARKETING_RETENTION_HMAC_OLD_KEYS` | Comma-separated previous retention keys kept during key rotation | Unset |
+| `REDIS_ALLOW_PASSWORDLESS` | Set `true` to accept a passwordless `redis://` host in production. Only for Redis that nothing outside a private network can reach (e.g. Render Key Value) | `false` |
 
 ---
 
@@ -53,6 +55,10 @@ Recommended alongside bootstrap in production:
 | `SECURITY_EMAIL` | Security contact email | `SUPPORT_EMAIL` |
 | `LEGAL_TERMS_URL` | Optional external Terms of Service URL | Built-in `/terms` |
 | `LEGAL_PRIVACY_URL` | Optional external Privacy Policy URL | Built-in `/privacy` |
+| `BUSINESS_POSTAL_ADDRESS` | Postal address printed in promotional emails; those emails are not sent while it is unset | Unset |
+| `GOOGLE_SITE_VERIFICATION`, `BING_SITE_VERIFICATION`, `INDEXNOW_KEY` | Optional search engine verification and IndexNow key | Unset |
+| `AI_CRAWLERS_POLICY` | AI crawler rules in `robots.txt`: `allow`, `search-only`, or `block` | `allow` |
+| `PUBLIC_AI_DISCOVERY_ENABLED` | Serve `/llms.txt` and `/llms-full.txt` | `true` |
 | `PRIMARY_AGENT` | Agent slug pinned to `/` when multiple agents are published | Auto-detect |
 | `COMMERCIAL_BANNER_URL` | Env-only optional URL for a compact top CTA banner on hosted public demo instances (auto-prefixes `/es` and `/pt` for `es-AR`/`pt-BR`, or substitutes `{locale}`; not exposed in Admin UI) | Unset (disabled) |
 
@@ -78,7 +84,7 @@ Recommended alongside bootstrap in production:
 | Variable | Description | Default |
 | --- | --- | --- |
 | `STORAGE_DRIVER` | `local` or `s3` | `local` |
-| `STORAGE_DIR` | Shared volume path for `local` storage | `/data/storage` |
+| `STORAGE_DIR` | Shared folder for `local` storage; set the same path for web and worker | `/data/storage` in Docker, a folder in the checkout otherwise |
 | `STORAGE_SIGNING_SECRET` | HMAC key for `/api/uploads/[token]` and private `/api/media/*` URLs | Derived from `AUTH_SECRET` |
 | `S3_ENDPOINT` (`R2_ENDPOINT`) | S3-compatible endpoint URL | Unset |
 | `S3_BUCKET` (`R2_BUCKET`) | Bucket name | Unset |
@@ -120,7 +126,7 @@ Recommended alongside bootstrap in production:
 | `TTS_PROVIDER` | `none`, `openai` (Kokoro-FastAPI, Piper, OpenAI), or `elevenlabs` | `none` |
 | `TTS_BASE_URL`, `TTS_API_KEY`, `TTS_MODEL`, `TTS_VOICE` | OpenAI-compatible speech endpoint | `https://api.openai.com/v1`, `tts-1`, `alloy` |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID[_EN\|_ES\|_PT]` | Optional ElevenLabs TTS | Unset |
-| `PIPELINE_MUSIC_DIR` | Optional operator directory with custom `<track-id>.mp3` files | Bundled CC0 tracks |
+| `PIPELINE_MUSIC_DIR` | Optional operator directory with custom `<track-id>.mp3` files (in Docker, mount it and set the variable through a Compose override file) | Bundled CC0 tracks |
 | `FIRECRAWL_API_KEY`, `SCRAPINGBEE_API_KEY` | Optional WAF unlocker fallback for strict portals | Unset (Rung-0 HTTP + JSON-LD + paste-text) |
 
 ---
@@ -130,8 +136,11 @@ Recommended alongside bootstrap in production:
 | Variable | Description | Default |
 | --- | --- | --- |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_MODE`, `TELEGRAM_WEBHOOK_SECRET` | Telegram Bot (`polling` or `webhook`) | Unset / `polling` |
+| `WA_BUYER_DAILY_CAP`, `WA_VOICE_REPLY_DAILY_CAP`, `OWNER_REPORT_RUN_BUDGET_USD` | Daily AI replies per buyer, daily AI voice replies, and maximum LLM spend per owner-report run | `40` / built-in limits |
+| `ENABLE_VOICE_TONE` | `1` lets agents teach the AI their tone from a voice sample (needs an STT provider) | Unset |
 | `WA_TRANSPORT` | `disabled`, `meta-cloud`, or `evolution` | `disabled` |
 | `WA_META_ACCESS_TOKEN`, `WA_META_PHONE_NUMBER_ID`, `WA_META_VERIFY_TOKEN`, `WA_META_APP_SECRET`, `WA_META_DISPLAY_PHONE_NUMBER` | Official Meta WhatsApp Cloud API credentials & optional display phone number for deep links | Unset |
+| `WA_REENGAGE_TEMPLATE_NAME`, `WA_REENGAGE_TEMPLATE_LANG`, `WA_ESCALATION_TEMPLATE_NAME`, `WA_ESCALATION_TEMPLATE_LANG` | Approved Meta message templates used outside the 24-hour window to re-engage buyers and to alert the agent | Unset (language `en`) |
 | `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE_NAME` | Optional Evolution API QR sidecar (`--profile whatsapp-qr`; also accepts `EVOLUTION_INSTANCE_PREFIX`) | Unset |
 | `MEDIA_CONCURRENCY`, `IMPORTS_CONCURRENCY`, `NOTIFICATIONS_CONCURRENCY`, `SCRAPE_CONCURRENCY` | Per-queue BullMQ worker & scraper concurrency | `1`, `2`, `4`, `2` |
 | `DISK_MIN_FREE_BYTES` | Minimum free disk space required before starting FFmpeg/media render jobs | `536870912` (512 MiB) |

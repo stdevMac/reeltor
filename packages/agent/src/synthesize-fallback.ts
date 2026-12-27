@@ -59,10 +59,10 @@ export function synthesizeFallback(
     if (names.has('get_setup_status') || /setup|onboarding/i.test(userMessage)) {
       return localized({
         answer:
-          'Check your activation checklist on Home — finish profile, subscription, WhatsApp pairing, and your first listing.',
+          'Check your activation checklist on Home: finish your profile, connect WhatsApp, and add your first listing.',
         steps: [
           'Open Home for the setup checklist.',
-          'Complete subscription and connect WhatsApp.',
+          'Connect WhatsApp.',
           'Import or create your first listing.',
         ],
         actions: [
@@ -77,39 +77,8 @@ export function synthesizeFallback(
         follow_ups: ['How do I connect WhatsApp?', 'How do I import a listing?'],
       });
     }
-    if (names.has('explain_locked_feature') && /matching|pro/i.test(dataBlob + userMessage)) {
-      return localized({
-        answer:
-          'Lead matching campaigns are a Pro feature. Upgrade from Billing or ask your owner to move the workspace to Pro.',
-        steps: ['Open Billing to compare Solo and Pro.'],
-        actions: [
-          {
-            label: 'Open Billing',
-            href: `/${locale}/app/billing`,
-            kind: 'navigate',
-            disabled: false,
-            disabled_reason: null,
-          },
-        ],
-        follow_ups: ['Why can’t I access billing?', 'What does Pro include?'],
-      });
-    }
-    if (names.has('explain_locked_feature') && /billing|owner/i.test(dataBlob)) {
-      return localized({
-        answer:
-          'Billing is owner-only on your workspace. Ask your account owner to open Billing or upgrade the plan.',
-        steps: ['Ask your owner to sign in and go to Billing in the sidebar.'],
-        actions: [
-          {
-            label: 'Open Billing',
-            href: `/${locale}/app/billing`,
-            kind: 'navigate',
-            disabled: true,
-            disabled_reason: 'Owner access required',
-          },
-        ],
-        follow_ups: ['How do I connect WhatsApp?', 'What should I set up first?'],
-      });
+    if (names.has('explain_locked_feature')) {
+      return localized(noPaidPlans(locale));
     }
 
     const whatsappTools = [
@@ -122,7 +91,7 @@ export function synthesizeFallback(
       const wf = getWorkflow('whatsapp');
       return localized({
         answer:
-          'Connect your work WhatsApp from the WhatsApp page — click Connect and complete the Kapso pairing flow.',
+          'Connect your work WhatsApp from the WhatsApp page: click Connect and follow the pairing steps.',
         steps: wf?.steps ?? [
           'Open WhatsApp in the sidebar.',
           'Click Connect and follow the pairing steps.',
@@ -159,7 +128,7 @@ export function synthesizeFallback(
             disabled_reason: null,
           },
         ],
-        follow_ups: ['How do I connect WhatsApp?', 'Where are video credits?'],
+        follow_ups: ['How do I connect WhatsApp?', 'What should I set up first?'],
       });
     }
 
@@ -190,23 +159,28 @@ export function synthesizeFallback(
       names.has('get_active_tab_help') ||
       /pricing|cost|plan/i.test(userMessage)
     ) {
-      return localized({
-        answer:
-          'Plan details and upgrades live under Billing in your dashboard. Open Billing to see your current plan, credits, and invoices.',
-        steps: ['Go to Billing from the sidebar to view Solo/Pro and your subscription.'],
-        actions: [
-          {
-            label: 'Open Billing',
-            href: `/${locale}/app/billing`,
-            kind: 'navigate',
-            disabled: false,
-            disabled_reason: null,
-          },
-        ],
-        follow_ups: ['Why can’t I access billing?', 'How do I connect WhatsApp?'],
-      });
+      return localized(noPaidPlans(locale));
     }
   }
 
   return null;
+}
+
+/** Self-hosted: there is no billing page, plan or credit balance to send anyone to. */
+function noPaidPlans(locale: string): AgentResponse {
+  return {
+    answer:
+      'There are no paid plans or billing here: every feature is included. Your administrator can set optional usage limits.',
+    steps: ['Open Settings to review your workspace.'],
+    actions: [
+      {
+        label: 'Open Settings',
+        href: `/${locale}/app/settings`,
+        kind: 'navigate',
+        disabled: false,
+        disabled_reason: null,
+      },
+    ],
+    follow_ups: ['How do I connect WhatsApp?', 'What should I set up first?'],
+  };
 }

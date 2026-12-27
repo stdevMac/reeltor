@@ -209,7 +209,7 @@ describe('JoinPage', () => {
   it('renders invite expiry on the UTC calendar day, not the process TZ', async () => {
     // 02:00 UTC is the previous calendar day in America/Argentina/Buenos_Aires
     // (CI TZ). The invitee has no profile zone, so the label must stay on UTC.
-    const expiresAt = new Date('2026-12-15T02:00:00.000Z');
+    const expiresAt = new Date('2099-12-15T02:00:00.000Z');
     inviteWhere.mockResolvedValue([pendingInvite({ expiresAt })]);
     const html = await renderPage('tok_expiry_utc');
     const utcLabel = formatLocalDate('en-US', 'UTC', expiresAt, {

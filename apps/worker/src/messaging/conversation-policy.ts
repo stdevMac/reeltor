@@ -97,7 +97,8 @@ export type ConversationLookup = (
 ) => Promise<ConversationContext | null>;
 
 export interface ConversationHandlerPolicyOptions {
-  llm: LlmClient;
+  /** Null when no model is configured: handleInbound answers from facts. */
+  llm: LlmClient | null;
   /** Stronger model consulted only when `llm` is uncertain (see handleInbound). */
   escalationLlm?: LlmClient;
   lookup: ConversationLookup;
@@ -335,6 +336,15 @@ export class ConversationHandlerPolicy implements EscalationPolicy {
       ),
       portfolio,
     });
+    // The no-model fallback skips the prompt that writes the introduction, so
+    // the first message carries the self-ID + opt-out disclosure here.
+    if (
+      this.opts.llm === null &&
+      action.kind === 'answer' &&
+      (ctx.redisclose || !ctx.history.some((h) => h.who === 'ai'))
+    ) {
+      action.text = `${formatFirstContactPrefix(ctx.agentName, chatToCatalogLocale(action.locale), ctx.aiName)}\n\n${action.text}`;
+    }
     let decision: PolicyDecision;
     if (action.kind === 'answer') {
       const picks = action.suggestedListingIds ?? [];

@@ -1,17 +1,17 @@
 import { env } from './env';
 import {
   __emailResetForTests,
-  defaultEmailFrom,
   EmailSendError,
   sendEmail,
   type EmailMessage,
+  type EmailProvider,
   type EmailSendResult,
 } from './email';
 import {
   unsubscribeUrl,
   type UnsubscribeLocale,
 } from './email-unsubscribe';
-import type { VideoErrorBucket } from './sanitize-video-error';
+import { sanitizeVideoError, type VideoErrorBucket } from './sanitize-video-error';
 import {
   EMAIL_BUTTON_STYLE,
   EMAIL_H1_STYLE,
@@ -31,13 +31,69 @@ export type NotifySkipReason = 'no_client' | 'no_postal_address';
 export interface NotifyResult {
   sent: boolean;
   skipped?: NotifySkipReason;
+  /** `log` means the message was only printed on the server. */
+  provider?: EmailProvider;
 }
 
 export { EmailSendError as NotifyError };
 
+const DEFAULT_BRAND = 'Realtor';
+
+/** "Hola Ana," or, when the agent has no display name yet, just "Hola,". */
+export function greet(hello: string, name: string): string {
+  const known = name.trim();
+  return known && known !== 'there' ? `${hello} ${known},` : `${hello},`;
+}
+
+
+/** Live PRODUCT_NAME (DB → env → default), so white-labelled instances sign their own mail. */
+export async function emailBrand(): Promise<string> {
+  const fetcher = (
+    globalThis as {
+      __reeltorGetSettings__?: (
+        keys: readonly string[],
+      ) => Promise<Record<string, string | undefined>>;
+    }
+  ).__reeltorGetSettings__;
+  const live =
+    typeof fetcher === 'function'
+      ? await fetcher(['PRODUCT_NAME']).catch(() => null)
+      : null;
+  return (
+    live?.PRODUCT_NAME?.trim() || process.env.PRODUCT_NAME?.trim() || DEFAULT_BRAND
+  );
+}
+
+/**
+ * Swap the default brand for the instance's own in a copy table. Function
+ * entries are rendered with placeholders first, so a recipient, buyer or
+ * address that happens to contain "Realtor" is never rewritten.
+ */
+function brandCopy<T>(copy: T, brand: string | undefined): T {
+  if (!brand || brand === DEFAULT_BRAND) return copy;
+  if (typeof copy === 'string') {
+    return copy.split(DEFAULT_BRAND).join(brand) as T;
+  }
+  if (typeof copy === 'function') {
+    const render = copy as unknown as (...args: unknown[]) => string;
+    return ((...args: unknown[]) =>
+      render(...args.map((arg, i) => (arg ? `\u0000${i}\u0000` : arg)))
+        .split(DEFAULT_BRAND)
+        .join(brand)
+        .replace(/\u0000(\d+)\u0000/g, (_m, i) => String(args[Number(i)]))) as T;
+  }
+  if (Array.isArray(copy)) return copy.map((c) => brandCopy(c, brand)) as T;
+  if (copy && typeof copy === 'object') {
+    return Object.fromEntries(
+      Object.entries(copy).map(([key, value]) => [key, brandCopy(value, brand)]),
+    ) as T;
+  }
+  return copy;
+}
+
 async function sendViaTransport(payload: EmailMessage): Promise<NotifyResult> {
   const result = await sendEmail(payload);
-  if (result.sent) return { sent: true };
+  if (result.sent) return { sent: true, provider: result.provider };
   return {
     sent: false,
     skipped:
@@ -115,6 +171,8 @@ const SIGN_IN_COPY: Record<'en' | 'es-AR' | 'pt-BR', SignInCopy> = {
 };
 
 export interface SignInLinkEmail {
+  /** Instance product name shown in the copy; defaults to the stock brand. */
+  brand?: string;
   to: string;
   url: string;
   locale?: string | null;
@@ -133,7 +191,7 @@ export function buildSignInLinkEmail(opts: SignInLinkEmail): {
   html: string;
   text: string;
 } {
-  const copy = SIGN_IN_COPY[normalizeLocale(opts.locale)];
+  const copy = brandCopy(SIGN_IN_COPY[normalizeLocale(opts.locale)], opts.brand);
   const url = opts.url;
   // Defense-in-depth: URLSearchParams already encodes the token/email today,
   // but escape the url for the HTML body so it can never break out of the href
@@ -147,15 +205,17 @@ export function buildSignInLinkEmail(opts: SignInLinkEmail): {
           <a href="${safeUrl}" style="${EMAIL_BUTTON_STYLE}">${copy.cta}</a>
         </p>
         <p style="color:#999;font-size:12px;">${copy.hint} ${safeUrl}</p>
-    `);
+    `, opts.brand);
   const text = `${copy.heading}\n\n${copy.body}\n\n${copy.cta}:\n${url}`;
   return { subject: copy.subject, html, text };
 }
 
 export async function notifySignInLink(opts: SignInLinkEmail): Promise<NotifyResult> {
-  const { subject, html, text } = buildSignInLinkEmail(opts);
+  const { subject, html, text } = buildSignInLinkEmail({
+    ...opts,
+    brand: await emailBrand(),
+  });
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject,
     html,
@@ -166,6 +226,8 @@ export async function notifySignInLink(opts: SignInLinkEmail): Promise<NotifyRes
 export type MarketingReminderLocale = 'en' | 'es-AR' | 'pt-BR';
 
 export interface MarketingPostReminderEmail {
+  /** Instance product name shown in the copy; defaults to the stock brand. */
+  brand?: string;
   to: string;
   locale: MarketingReminderLocale;
   postLabel: string;
@@ -207,7 +269,7 @@ const MARKETING_POST_REMINDER_COPY: Record<
 export function buildMarketingPostReminderEmail(
   opts: MarketingPostReminderEmail,
 ): { subject: string; html: string; text: string } {
-  const copy = MARKETING_POST_REMINDER_COPY[opts.locale];
+  const copy = brandCopy(MARKETING_POST_REMINDER_COPY[opts.locale], opts.brand);
   const safeHref = escapeHtml(opts.marketingHref);
   const body = escapeHtml(copy.body(opts.postLabel));
   const html = emailShell(`
@@ -217,16 +279,18 @@ export function buildMarketingPostReminderEmail(
           <a href="${safeHref}" style="${EMAIL_BUTTON_STYLE}">${copy.cta}</a>
         </p>
         <p style="color:#999;font-size:12px;">${copy.hint} ${safeHref}</p>
-    `);
+    `, opts.brand);
   return { subject: copy.subject, html, text: htmlToText(html) };
 }
 
 export async function notifyMarketingPostReminder(
   opts: MarketingPostReminderEmail,
 ): Promise<NotifyResult> {
-  const { subject, html, text } = buildMarketingPostReminderEmail(opts);
+  const { subject, html, text } = buildMarketingPostReminderEmail({
+    ...opts,
+    brand: await emailBrand(),
+  });
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject,
     html,
@@ -247,6 +311,8 @@ export async function notifyMarketingPostReminder(
 // ───────────────────────────────────────────────────────────────────────────────
 
 export interface InvitationEmail {
+  /** Instance product name shown in the copy; defaults to the stock brand. */
+  brand?: string;
   to: string;
   orgName: string;
   /** Display name of the manager who sent the invite; falls back per-locale. */
@@ -322,8 +388,8 @@ export function buildInvitationEmail(opts: InvitationEmail): {
   html: string;
   text: string;
 } {
-  const copy = INVITATION_COPY[normalizeLocale(opts.locale)];
-  const orgName = opts.orgName.trim() || 'Realtor';
+  const copy = brandCopy(INVITATION_COPY[normalizeLocale(opts.locale)], opts.brand);
+  const orgName = opts.orgName.trim() || opts.brand || DEFAULT_BRAND;
   const inviter = (opts.inviterName ?? '').trim() || copy.fallbackInviter;
   const safeOrg = escapeHtml(orgName);
   const safeInviter = escapeHtml(inviter);
@@ -338,16 +404,18 @@ export function buildInvitationEmail(opts: InvitationEmail): {
         </p>
         <p style="color:#999;font-size:12px;">${copy.hint} ${safeUrl}</p>
         <p style="color:#999;font-size:12px;">${copy.expiryNote}</p>
-    `);
+    `, opts.brand);
   return { subject: copy.subject(orgName), html, text: htmlToText(html) };
 }
 
 export async function notifyInvitation(
   opts: InvitationEmail,
 ): Promise<NotifyResult> {
-  const { subject, html, text } = buildInvitationEmail(opts);
+  const { subject, html, text } = buildInvitationEmail({
+    ...opts,
+    brand: await emailBrand(),
+  });
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject,
     html,
@@ -414,7 +482,8 @@ const VIDEO_READY_COPY: Record<'en' | 'es-AR' | 'pt-BR', {
 };
 
 export async function notifyVideoReady(opts: ReadyEmail): Promise<NotifyResult> {
-  const copy = VIDEO_READY_COPY[normalizeLocale(opts.locale)];
+  const brand = await emailBrand();
+  const copy = brandCopy(VIDEO_READY_COPY[normalizeLocale(opts.locale)], brand);
   const url = appLink(
     opts.appUrl ?? env.APP_URL,
     opts.locale,
@@ -425,15 +494,14 @@ export async function notifyVideoReady(opts: ReadyEmail): Promise<NotifyResult> 
     : '';
   const html = emailShell(`
         <h1 style="${EMAIL_H1_STYLE}">${copy.heading}</h1>
-        <p style="${EMAIL_P_STYLE}">${copy.body(opts.address)}</p>
+        <p style="${EMAIL_P_STYLE}">${copy.body(escapeHtml(opts.address))}</p>
         ${musicNoteHtml}
         <p>
           <a href="${url}" style="${EMAIL_BUTTON_STYLE}">${copy.cta}</a>
         </p>
         <p style="color:#999;font-size:12px;">${copy.hint} ${url}</p>
-    `);
+    `, brand);
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject: copy.subject(opts.address),
     html,
@@ -466,46 +534,32 @@ const VIDEO_FAILED_REASON_COPY: Record<
   Record<VideoErrorBucket, string>
 > = {
   en: {
-    capacity:
-      'Our video provider was at capacity — your credit was refunded, so just try again.',
+    capacity: 'The video engine was at capacity. Try again in a few minutes.',
     upload:
-      'We rendered your video but couldn’t upload it — your credit was refunded, so just try again.',
-    assemble:
-      'A rendering step failed on our side — your credit was refunded.',
-    timeout:
-      'The render timed out — your credit was refunded, so just try again.',
-    unknown:
-      'Something went wrong on our side — your credit was refunded.',
+      'We rendered your video but couldn’t save it to storage. Check the storage settings and try again.',
+    assemble: 'A rendering step failed. Try generating it again.',
+    timeout: 'The render timed out. Try again in a few minutes.',
+    unknown: 'Something went wrong during the render. Try generating it again.',
   },
   'es-AR': {
-    capacity:
-      'Nuestro proveedor de video estaba saturado — te devolvimos el crédito, así que probá de nuevo.',
+    capacity: 'El motor de video estaba saturado. Probá de nuevo en unos minutos.',
     upload:
-      'Renderizamos tu video pero no pudimos subirlo — te devolvimos el crédito, así que probá de nuevo.',
-    assemble:
-      'Falló un paso del renderizado de nuestro lado — te devolvimos el crédito.',
-    timeout:
-      'El renderizado tardó demasiado — te devolvimos el crédito, así que probá de nuevo.',
-    unknown:
-      'Algo salió mal de nuestro lado — te devolvimos el crédito.',
+      'Renderizamos tu video pero no pudimos guardarlo. Revisá la configuración de almacenamiento y probá de nuevo.',
+    assemble: 'Falló un paso del renderizado. Probá generarlo de nuevo.',
+    timeout: 'El renderizado tardó demasiado. Probá de nuevo en unos minutos.',
+    unknown: 'Algo salió mal durante el renderizado. Probá generarlo de nuevo.',
   },
   'pt-BR': {
-    capacity:
-      'Nosso provedor de vídeo estava sobrecarregado — devolvemos o crédito, então tente de novo.',
+    capacity: 'O motor de vídeo estava sobrecarregado. Tente de novo em alguns minutos.',
     upload:
-      'Renderizamos seu vídeo mas não conseguimos enviá-lo — devolvemos o crédito, então tente de novo.',
-    assemble:
-      'Uma etapa da renderização falhou do nosso lado — devolvemos o crédito.',
-    timeout:
-      'A renderização demorou demais — devolvemos o crédito, então tente de novo.',
-    unknown:
-      'Algo deu errado do nosso lado — devolvemos o crédito.',
+      'Renderizamos seu vídeo, mas não conseguimos salvá-lo. Verifique as configurações de armazenamento e tente de novo.',
+    assemble: 'Uma etapa da renderização falhou. Tente gerar de novo.',
+    timeout: 'A renderização demorou demais. Tente de novo em alguns minutos.',
+    unknown: 'Algo deu errado durante a renderização. Tente gerar de novo.',
   },
 };
 
-// Locale-aware copy for the video-failed email. The refund is accurate: the
-// worker DOES refund the per-video credit on a final failure (it's also stated
-// in the per-bucket reason line). es-AR voseo.
+// Locale-aware copy for the video-failed email. es-AR voseo.
 const VIDEO_FAILED_COPY: Record<'en' | 'es-AR' | 'pt-BR', {
   subject: (address: string) => string;
   heading: string;
@@ -537,7 +591,7 @@ const VIDEO_FAILED_COPY: Record<'en' | 'es-AR' | 'pt-BR', {
   },
 };
 
-/** Narrow a loose reason string to a known bucket, defaulting to 'unknown'. */
+/** Narrow a loose reason string to a known bucket, bucketing raw error text. */
 function reasonBucket(reason: string): VideoErrorBucket {
   return reason === 'capacity' ||
     reason === 'upload' ||
@@ -545,12 +599,13 @@ function reasonBucket(reason: string): VideoErrorBucket {
     reason === 'timeout' ||
     reason === 'unknown'
     ? reason
-    : 'unknown';
+    : sanitizeVideoError(reason);
 }
 
 export async function notifyVideoFailed(opts: FailedEmail): Promise<NotifyResult> {
   const locale = normalizeLocale(opts.locale);
-  const copy = VIDEO_FAILED_COPY[locale];
+  const brand = await emailBrand();
+  const copy = brandCopy(VIDEO_FAILED_COPY[locale], brand);
   const bucket = reasonBucket(opts.reason);
   // Render the localized bucket line, escaped. The value is a known-safe
   // constant today, but escapeHtml here is a belt-and-suspenders guard so no
@@ -563,12 +618,11 @@ export async function notifyVideoFailed(opts: FailedEmail): Promise<NotifyResult
   );
   const html = emailShell(`
         <h1 style="${EMAIL_H1_STYLE}">${copy.heading}</h1>
-        <p style="${EMAIL_P_STYLE}">${copy.body(opts.address)}</p>
+        <p style="${EMAIL_P_STYLE}">${copy.body(escapeHtml(opts.address))}</p>
         <p style="color:#444;background:#f6f6f6;padding:10px;border-radius:6px;">${reasonLine}</p>
         <p><a href="${url}">${copy.detailsLabel}</a></p>
-    `);
+    `, brand);
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject: copy.subject(opts.address),
     html,
@@ -591,6 +645,8 @@ export async function notifyVideoFailed(opts: FailedEmail): Promise<NotifyResult
 export type LeadArrivedLocale = 'en' | 'es-AR' | 'pt-BR';
 
 export interface LeadArrivedEmail {
+  /** Instance product name shown in the copy; defaults to the stock brand. */
+  brand?: string;
   to: string;
   agentDisplayName: string;
   agentLocale: LeadArrivedLocale;
@@ -611,7 +667,7 @@ interface LeadArrivedStrings {
 const LEAD_ARRIVED_STRINGS: Record<LeadArrivedLocale, LeadArrivedStrings> = {
   en: {
     subject: (buyerName) => `New lead from ${buyerName} on Realtor`,
-    greeting: (agentDisplayName) => `Hi ${agentDisplayName},`,
+    greeting: (agentDisplayName) => greet('Hi', agentDisplayName),
     intro: (buyerName) =>
       `<strong>${buyerName}</strong> just reached out to you. Here's what they said:`,
     cta: 'Open the conversation',
@@ -620,7 +676,7 @@ const LEAD_ARRIVED_STRINGS: Record<LeadArrivedLocale, LeadArrivedStrings> = {
   },
   'es-AR': {
     subject: (buyerName) => `Nueva consulta de ${buyerName} en Realtor`,
-    greeting: (agentDisplayName) => `Hola ${agentDisplayName},`,
+    greeting: (agentDisplayName) => greet('Hola', agentDisplayName),
     intro: (buyerName) =>
       `<strong>${buyerName}</strong> te acaba de escribir. Esto es lo que te dijo:`,
     cta: 'Abrir la conversación',
@@ -629,7 +685,7 @@ const LEAD_ARRIVED_STRINGS: Record<LeadArrivedLocale, LeadArrivedStrings> = {
   },
   'pt-BR': {
     subject: (buyerName) => `Novo lead de ${buyerName} na Realtor`,
-    greeting: (agentDisplayName) => `Olá ${agentDisplayName},`,
+    greeting: (agentDisplayName) => greet('Olá', agentDisplayName),
     intro: (buyerName) =>
       `<strong>${buyerName}</strong> acabou de entrar em contato. Veja o que ele(a) disse:`,
     cta: 'Abrir a conversa',
@@ -694,8 +750,10 @@ export function buildLeadArrivedEmail(opts: LeadArrivedEmail): {
   subject: string;
   html: string;
 } {
-  const strings =
-    LEAD_ARRIVED_STRINGS[opts.agentLocale] ?? LEAD_ARRIVED_STRINGS.en;
+  const strings = brandCopy(
+    LEAD_ARRIVED_STRINGS[opts.agentLocale] ?? LEAD_ARRIVED_STRINGS.en,
+    opts.brand,
+  );
   const buyerName = opts.buyerName.trim() || 'Someone';
   const safeBuyer = escapeHtml(buyerName);
   const safeAgent = escapeHtml(opts.agentDisplayName);
@@ -712,14 +770,16 @@ export function buildLeadArrivedEmail(opts: LeadArrivedEmail): {
         </p>
         <p style="color:#999;font-size:12px;margin: 0 0 8px;">${strings.fallbackLinkLabel} ${safeHref}</p>
         <p style="color:#999;font-size:12px;margin: 0;">${strings.signature}</p>
-    `);
+    `, opts.brand);
   return { subject, html };
 }
 
 export async function notifyLeadArrived(opts: LeadArrivedEmail): Promise<NotifyResult> {
-  const { subject, html } = buildLeadArrivedEmail(opts);
+  const { subject, html } = buildLeadArrivedEmail({
+    ...opts,
+    brand: await emailBrand(),
+  });
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject,
     html,
@@ -736,6 +796,8 @@ export async function notifyLeadArrived(opts: LeadArrivedEmail): Promise<NotifyR
 // ───────────────────────────────────────────────────────────────────────────────
 
 export interface EscalationEmail {
+  /** Instance product name shown in the copy; defaults to the stock brand. */
+  brand?: string;
   to: string;
   agentDisplayName: string;
   agentLocale: LeadArrivedLocale;
@@ -756,7 +818,7 @@ interface EscalationStrings {
 const ESCALATION_STRINGS: Record<LeadArrivedLocale, EscalationStrings> = {
   en: {
     subject: 'A buyer message needs your attention',
-    greeting: (agent) => `Hi ${agent},`,
+    greeting: (agent) => greet('Hi', agent),
     intro: (buyerName) =>
       `<strong>${buyerName}</strong> is waiting on you. Here's what they said:`,
     cta: 'Open the conversation',
@@ -765,7 +827,7 @@ const ESCALATION_STRINGS: Record<LeadArrivedLocale, EscalationStrings> = {
   },
   'es-AR': {
     subject: 'Un comprador necesita tu respuesta',
-    greeting: (agent) => `Hola ${agent},`,
+    greeting: (agent) => greet('Hola', agent),
     intro: (buyerName) =>
       `<strong>${buyerName}</strong> te está esperando. Esto es lo que dijo:`,
     cta: 'Abrir la conversación',
@@ -774,7 +836,7 @@ const ESCALATION_STRINGS: Record<LeadArrivedLocale, EscalationStrings> = {
   },
   'pt-BR': {
     subject: 'Um comprador precisa da sua resposta',
-    greeting: (agent) => `Olá ${agent},`,
+    greeting: (agent) => greet('Olá', agent),
     intro: (buyerName) =>
       `<strong>${buyerName}</strong> está esperando você. Veja o que disse:`,
     cta: 'Abrir a conversa',
@@ -791,8 +853,10 @@ export function buildEscalationEmail(opts: EscalationEmail): {
   subject: string;
   html: string;
 } {
-  const strings =
-    ESCALATION_STRINGS[opts.agentLocale] ?? ESCALATION_STRINGS.en;
+  const strings = brandCopy(
+    ESCALATION_STRINGS[opts.agentLocale] ?? ESCALATION_STRINGS.en,
+    opts.brand,
+  );
   const buyerName = (opts.buyerName ?? '').trim() || 'A buyer';
   const safeBuyer = escapeHtml(buyerName);
   const safeAgent = escapeHtml(opts.agentDisplayName);
@@ -808,14 +872,16 @@ export function buildEscalationEmail(opts: EscalationEmail): {
         </p>
         <p style="color:#999;font-size:12px;margin: 0 0 8px;">${strings.fallbackLinkLabel} ${safeHref}</p>
         <p style="color:#999;font-size:12px;margin: 0;">${strings.signature}</p>
-    `);
+    `, opts.brand);
   return { subject: strings.subject, html };
 }
 
 export async function notifyEscalation(opts: EscalationEmail): Promise<NotifyResult> {
-  const { subject, html } = buildEscalationEmail(opts);
+  const { subject, html } = buildEscalationEmail({
+    ...opts,
+    brand: await emailBrand(),
+  });
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject,
     html,
@@ -832,6 +898,8 @@ export async function notifyEscalation(opts: EscalationEmail): Promise<NotifyRes
 // ───────────────────────────────────────────────────────────────────────────────
 
 export interface ViewingRequestedEmail {
+  /** Instance product name shown in the copy; defaults to the stock brand. */
+  brand?: string;
   to: string;
   agentDisplayName: string;
   agentLocale: LeadArrivedLocale;
@@ -856,7 +924,7 @@ const VIEWING_REQUESTED_STRINGS: Record<
 > = {
   en: {
     subject: (listingLabel) => `New viewing request — ${listingLabel}`,
-    greeting: (agent) => `Hi ${agent},`,
+    greeting: (agent) => greet('Hi', agent),
     intro: (buyerName, whenText, listingLabel) =>
       `<strong>${buyerName}</strong> requested a viewing of <strong>${listingLabel}</strong> for <strong>${whenText}</strong>. Approve or decline it from your inbox:`,
     cta: 'Review the request',
@@ -865,7 +933,7 @@ const VIEWING_REQUESTED_STRINGS: Record<
   },
   'es-AR': {
     subject: (listingLabel) => `Nueva solicitud de visita — ${listingLabel}`,
-    greeting: (agent) => `Hola ${agent},`,
+    greeting: (agent) => greet('Hola', agent),
     intro: (buyerName, whenText, listingLabel) =>
       `<strong>${buyerName}</strong> pidió una visita de <strong>${listingLabel}</strong> para <strong>${whenText}</strong>. Aprobala o rechazala desde tu bandeja:`,
     cta: 'Revisar la solicitud',
@@ -874,7 +942,7 @@ const VIEWING_REQUESTED_STRINGS: Record<
   },
   'pt-BR': {
     subject: (listingLabel) => `Nova solicitação de visita — ${listingLabel}`,
-    greeting: (agent) => `Olá ${agent},`,
+    greeting: (agent) => greet('Olá', agent),
     intro: (buyerName, whenText, listingLabel) =>
       `<strong>${buyerName}</strong> solicitou uma visita de <strong>${listingLabel}</strong> para <strong>${whenText}</strong>. Aprove ou recuse pela sua caixa de entrada:`,
     cta: 'Ver a solicitação',
@@ -891,9 +959,11 @@ export function buildViewingRequestedEmail(opts: ViewingRequestedEmail): {
   subject: string;
   html: string;
 } {
-  const strings =
+  const strings = brandCopy(
     VIEWING_REQUESTED_STRINGS[opts.agentLocale] ??
-    VIEWING_REQUESTED_STRINGS.en;
+    VIEWING_REQUESTED_STRINGS.en,
+    opts.brand,
+  );
   const buyerName = (opts.buyerName ?? '').trim() || 'A buyer';
   const listingLabel = (opts.listingLabel ?? '').trim() || 'a property';
   const safeBuyer = escapeHtml(buyerName);
@@ -911,16 +981,18 @@ export function buildViewingRequestedEmail(opts: ViewingRequestedEmail): {
         </p>
         <p style="color:#999;font-size:12px;margin: 0 0 8px;">${strings.fallbackLinkLabel} ${safeHref}</p>
         <p style="color:#999;font-size:12px;margin: 0;">${strings.signature}</p>
-    `);
+    `, opts.brand);
   return { subject, html };
 }
 
 export async function notifyViewingRequested(
   opts: ViewingRequestedEmail,
 ): Promise<NotifyResult> {
-  const { subject, html } = buildViewingRequestedEmail(opts);
+  const { subject, html } = buildViewingRequestedEmail({
+    ...opts,
+    brand: await emailBrand(),
+  });
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject,
     html,
@@ -995,7 +1067,8 @@ export interface FirstLeadEmail {
  */
 export async function notifyFirstLead(opts: FirstLeadEmail): Promise<NotifyResult> {
   const locale = normalizeLocale(opts.locale);
-  const copy = COPY[locale];
+  const brand = await emailBrand();
+  const copy = brandCopy(COPY[locale], brand);
   const url = appLink(opts.appUrl ?? env.APP_URL, locale, '/app/inbox');
   // Buyer name is user-controlled (web-chat capture / promotion). Escape for
   // HTML so a malicious name cannot inject markup into the agent's inbox.
@@ -1010,9 +1083,8 @@ export async function notifyFirstLead(opts: FirstLeadEmail): Promise<NotifyResul
           <a href="${safeUrl}" style="${EMAIL_BUTTON_STYLE}">${copy.ctaLabel}</a>
         </p>
         <p style="color:#999;font-size:12px;">${copy.ctaHint}: ${safeUrl}</p>
-    `);
+    `, brand);
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject: copy.subject,
     html,
@@ -1079,7 +1151,6 @@ export async function notifyPaymentFailed(opts: PaymentFailedEmail): Promise<Not
         ${opts.supportLine ? `<p style="color:#999;font-size:12px;">${opts.supportLine}</p>` : ''}
     `);
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject: copy.subject,
     html,
@@ -1104,7 +1175,6 @@ interface WelcomeCopy {
   steps: [string, string, string];
   ctaLabel: string;
   ctaHint: string;
-  guarantee: string;
 }
 
 const WELCOME_COPY: Record<CelebrationLocale, WelcomeCopy> = {
@@ -1115,12 +1185,10 @@ const WELCOME_COPY: Record<CelebrationLocale, WelcomeCopy> = {
     steps: [
       '<strong>Complete your profile</strong> - set your name, slug, and languages.',
       '<strong>Add your first listing</strong> - fill in the details and upload photos.',
-      '<strong>Pair WhatsApp</strong> - scan the QR code so buyers can reach you.',
+      '<strong>Connect WhatsApp (optional)</strong> - scan the QR code so buyers can also reach you there.',
     ],
     ctaLabel: 'Get started',
     ctaHint: "If the button doesn't work, paste this link",
-    // Plan D: plain money-back label; WhatsApp-lead condition stays in the long form.
-    guarantee: 'First-time subscribers have a 14-day money-back guarantee: if Realtor did not handle a real buyer lead on WhatsApp within 14 days, email us for a refund of unused subscription days. Consumed video, photo, and marketing credits are not refunded.',
   },
   'es-AR': {
     subject: 'Bienvenido a Realtor',
@@ -1129,11 +1197,10 @@ const WELCOME_COPY: Record<CelebrationLocale, WelcomeCopy> = {
     steps: [
       '<strong>Completá tu perfil</strong> - poné tu nombre, slug e idiomas.',
       '<strong>Agregá tu primera propiedad</strong> - cargá los datos y subí fotos.',
-      '<strong>Conectá WhatsApp</strong> - escaneá el QR para que los compradores te escriban.',
+      '<strong>Conectá WhatsApp (opcional)</strong> - escaneá el QR para que los compradores también te escriban por ahí.',
     ],
     ctaLabel: 'Empezar',
     ctaHint: 'Si el botón no funciona, pegá este link',
-    guarantee: 'Los primeros suscriptores tienen una garantía de devolución de 14 días: si Realtor no atendió un lead real por WhatsApp en 14 días, escribinos para un reembolso de los días de suscripción no usados. Los créditos de video, foto y marketing ya consumidos no se reembolsan.',
   },
   'pt-BR': {
     subject: 'Bem-vindo à Realtor',
@@ -1142,11 +1209,10 @@ const WELCOME_COPY: Record<CelebrationLocale, WelcomeCopy> = {
     steps: [
       '<strong>Complete seu perfil</strong> - coloque nome, slug e idiomas.',
       '<strong>Adicione seu primeiro imóvel</strong> - preencha os dados e suba as fotos.',
-      '<strong>Conecte o WhatsApp</strong> - escaneie o QR para compradores entrarem em contato.',
+      '<strong>Conecte o WhatsApp (opcional)</strong> - escaneie o QR para que os compradores também falem com você por lá.',
     ],
     ctaLabel: 'Começar',
     ctaHint: 'Se o botão não funcionar, cola esse link',
-    guarantee: 'Quem assina pela primeira vez tem uma garantia de reembolso de 14 dias: se o Realtor não atender um lead real no WhatsApp em 14 dias, escreva para reembolso dos dias de assinatura não usados. Créditos de vídeo, foto e marketing já consumidos não são reembolsados.',
   },
 };
 
@@ -1244,7 +1310,6 @@ export async function notifyUsageWarning(opts: UsageWarningEmail): Promise<Notif
         <p style="color:#999;font-size:12px;">${copy.ctaHint}: ${url}</p>
     `);
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject,
     html,
@@ -1311,7 +1376,6 @@ export async function notifySubscriptionConfirmed(opts: SubscriptionConfirmedEma
         <p style="color:#999;font-size:12px;">${copy.hint} ${url}</p>
     `);
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject: copy.subject(opts.planName),
     html,
@@ -1320,7 +1384,8 @@ export async function notifySubscriptionConfirmed(opts: SubscriptionConfirmedEma
 }
 
 export async function notifyWelcome(opts: WelcomeEmail): Promise<NotifyResult> {
-  const copy = WELCOME_COPY[normalizeLocale(opts.locale)];
+  const brand = await emailBrand();
+  const copy = brandCopy(WELCOME_COPY[normalizeLocale(opts.locale)], brand);
   const url = appLink(opts.appUrl ?? env.APP_URL, opts.locale, '/app/onboarding');
   const html = emailShell(`
         <h1 style="${EMAIL_H1_STYLE}">${copy.heading}</h1>
@@ -1330,14 +1395,12 @@ export async function notifyWelcome(opts: WelcomeEmail): Promise<NotifyResult> {
           <li style="margin-bottom: 8px;">${copy.steps[1]}</li>
           <li style="margin-bottom: 8px;">${copy.steps[2]}</li>
         </ol>
-        <p style="color:#444; margin: 16px 0; padding: 10px 14px; background:#f0fdf4; border-left: 3px solid #22c55e; border-radius: 4px; font-size: 13px;">${copy.guarantee}</p>
         <p>
           <a href="${url}" style="${EMAIL_BUTTON_STYLE}">${copy.ctaLabel}</a>
         </p>
         <p style="color:#999;font-size:12px;">${copy.ctaHint}: ${url}</p>
-    `);
+    `, brand);
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject: copy.subject,
     html,
@@ -1399,8 +1462,12 @@ export function complianceFooterHtml(opts: {
   locale: string | null | undefined;
   unsubUrl: string;
   postalAddress?: string;
+  brand?: string;
 }): string {
-  const copy = COMPLIANCE_FOOTER_COPY[normalizeLocale(opts.locale)];
+  const copy = brandCopy(
+    COMPLIANCE_FOOTER_COPY[normalizeLocale(opts.locale)],
+    opts.brand,
+  );
   const addressLine = opts.postalAddress
     ? `<p style="color:#999;font-size:11px;margin:6px 0 0;">${escapeHtml(
         opts.postalAddress,
@@ -1500,6 +1567,8 @@ const SANDBOX_NUDGE_COPY: Record<CelebrationLocale, SandboxNudgeCopy> = {
 };
 
 export interface SandboxNudgeRenderOpts {
+  /** Instance product name shown in the copy; defaults to the stock brand. */
+  brand?: string;
   /** users.id of the recipient — signs the compliance-footer unsubscribe link. */
   userId: string;
   locale?: string | null;
@@ -1516,12 +1585,13 @@ export function renderSandboxNudge(opts: SandboxNudgeRenderOpts): {
   subject: string;
   html: string;
 } {
-  const copy = SANDBOX_NUDGE_COPY[normalizeLocale(opts.locale)];
+  const copy = brandCopy(SANDBOX_NUDGE_COPY[normalizeLocale(opts.locale)], opts.brand);
   // A9: recipients are signed-in unpaid users; land them on the in-app
   // paywall (charge-now plan picker + sample video), not the marketing page.
   const url = appLink(opts.appUrl, opts.locale, '/app/billing');
   const footer = complianceFooterHtml({
     locale: opts.locale,
+    brand: opts.brand,
     unsubUrl: unsubscribeUrl(opts.appUrl, {
       userId: opts.userId,
       locale: localeForToken(opts.locale),
@@ -1536,7 +1606,7 @@ export function renderSandboxNudge(opts: SandboxNudgeRenderOpts): {
         </p>
         <p style="color:#999;font-size:12px;">${copy.ctaHint}: ${url}</p>
         ${footer}
-    `);
+    `, opts.brand);
   return { subject: copy.subject, html };
 }
 
@@ -1558,9 +1628,9 @@ export async function notifySandboxNudge(opts: SandboxNudgeEmail): Promise<Notif
     userId: opts.userId,
     locale: opts.locale,
     appUrl,
+    brand: await emailBrand(),
   });
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject,
     html,
@@ -1601,29 +1671,31 @@ interface CreateFirstVideoCopy {
 
 const CREATE_FIRST_VIDEO_COPY: Record<CelebrationLocale, CreateFirstVideoCopy> = {
   en: {
-    subject: "You're subscribed — let's make your first listing video",
-    heading: "Your credits are waiting",
-    body: "You're paying for Realtor but haven't generated a video yet. It takes under 2 minutes: add a listing, upload a few photos, and the AI handles the rest. Let's get you to your first result.",
+    subject: "Let's make your first listing video",
+    heading: 'Your first video is a few photos away',
+    body: "You haven't generated a video in Realtor yet. Add a listing, upload a few photos, and the render runs on its own. Let's get you to your first result.",
     ctaLabel: 'Add your first listing',
     ctaHint: 'or paste this link',
   },
   'es-AR': {
-    subject: 'Estás suscripto — hagamos tu primer video de propiedad',
-    heading: 'Tus créditos están esperando',
-    body: 'Estás pagando Realtor pero todavía no generaste ningún video. Tarda menos de 2 minutos: agregá una propiedad, subí algunas fotos y la IA hace el resto. Vamos a tu primer resultado.',
+    subject: 'Hagamos tu primer video de propiedad',
+    heading: 'Tu primer video está a unas fotos de distancia',
+    body: 'Todavía no generaste ningún video en Realtor. Agregá una propiedad, subí algunas fotos y el video se arma solo. Vamos a tu primer resultado.',
     ctaLabel: 'Agregar tu primera propiedad',
     ctaHint: 'o pegá este link',
   },
   'pt-BR': {
-    subject: 'Você é assinante — vamos fazer seu primeiro vídeo de imóvel',
-    heading: 'Seus créditos estão esperando',
-    body: 'Você está pagando a Realtor mas ainda não gerou nenhum vídeo. Leva menos de 2 minutos: adicione um imóvel, suba algumas fotos e a IA cuida do resto. Vamos ao seu primeiro resultado.',
+    subject: 'Vamos fazer seu primeiro vídeo de imóvel',
+    heading: 'Seu primeiro vídeo está a algumas fotos de distância',
+    body: 'Você ainda não gerou nenhum vídeo na Realtor. Adicione um imóvel, suba algumas fotos e o vídeo é montado sozinho. Vamos ao seu primeiro resultado.',
     ctaLabel: 'Adicionar seu primeiro imóvel',
     ctaHint: 'ou cole este link',
   },
 };
 
 export interface CreateFirstVideoRenderOpts {
+  /** Instance product name shown in the copy; defaults to the stock brand. */
+  brand?: string;
   /** users.id of the recipient — signs the compliance-footer unsubscribe link. */
   userId: string;
   locale?: string | null;
@@ -1640,10 +1712,11 @@ export function renderCreateFirstVideo(opts: CreateFirstVideoRenderOpts): {
   subject: string;
   html: string;
 } {
-  const copy = CREATE_FIRST_VIDEO_COPY[normalizeLocale(opts.locale)];
+  const copy = brandCopy(CREATE_FIRST_VIDEO_COPY[normalizeLocale(opts.locale)], opts.brand);
   const url = appLink(opts.appUrl, opts.locale, '/app/listings/new');
   const footer = complianceFooterHtml({
     locale: opts.locale,
+    brand: opts.brand,
     unsubUrl: unsubscribeUrl(opts.appUrl, {
       userId: opts.userId,
       locale: localeForToken(opts.locale),
@@ -1658,7 +1731,7 @@ export function renderCreateFirstVideo(opts: CreateFirstVideoRenderOpts): {
         </p>
         <p style="color:#999;font-size:12px;">${copy.ctaHint}: ${url}</p>
         ${footer}
-    `);
+    `, opts.brand);
   return { subject: copy.subject, html };
 }
 
@@ -1675,9 +1748,9 @@ export async function notifyCreateFirstVideo(opts: CreateFirstVideoEmail): Promi
     userId: opts.userId,
     locale: opts.locale,
     appUrl,
+    brand: await emailBrand(),
   });
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject,
     html,
@@ -1721,27 +1794,29 @@ const CONNECT_WHATSAPP_COPY: Record<CelebrationLocale, ConnectWhatsappCopy> = {
   en: {
     subject: 'One step left — connect WhatsApp so your AI can answer buyers',
     heading: 'Your AI is ready, but it has no line out',
-    body: "You're subscribed, but you haven't connected a WhatsApp number yet — so your AI can't reply to a single buyer. It takes about a minute and keeps your own number. Connect it and your AI starts answering 24/7.",
+    body: "You haven't connected a WhatsApp number yet, so your AI can't reply to buyers there. It takes about a minute and keeps your own number. Connect it and your AI starts answering 24/7.",
     ctaLabel: 'Connect WhatsApp',
     ctaHint: 'or paste this link',
   },
   'es-AR': {
     subject: 'Falta un paso — conectá WhatsApp para que tu IA responda a los compradores',
     heading: 'Tu IA está lista, pero no tiene línea',
-    body: 'Estás suscripto, pero todavía no conectaste un número de WhatsApp — así tu IA no puede responderle a ningún comprador. Tarda un minuto y seguís usando tu propio número. Conectalo y tu IA empieza a responder 24/7.',
+    body: 'Todavía no conectaste un número de WhatsApp, así que tu IA no puede responderles a los compradores por ahí. Tarda un minuto y seguís usando tu propio número. Conectalo y tu IA empieza a responder 24/7.',
     ctaLabel: 'Conectar WhatsApp',
     ctaHint: 'o pegá este link',
   },
   'pt-BR': {
     subject: 'Falta um passo — conecte o WhatsApp para sua IA responder os compradores',
     heading: 'Sua IA está pronta, mas sem linha',
-    body: 'Você é assinante, mas ainda não conectou um número de WhatsApp — então sua IA não consegue responder a nenhum comprador. Leva cerca de um minuto e você mantém o seu próprio número. Conecte e sua IA passa a responder 24/7.',
+    body: 'Você ainda não conectou um número de WhatsApp, então sua IA não consegue responder aos compradores por lá. Leva cerca de um minuto e você mantém o seu próprio número. Conecte e sua IA passa a responder 24/7.',
     ctaLabel: 'Conectar o WhatsApp',
     ctaHint: 'ou cole este link',
   },
 };
 
 export interface ConnectWhatsappRenderOpts {
+  /** Instance product name shown in the copy; defaults to the stock brand. */
+  brand?: string;
   /** users.id of the recipient — signs the compliance-footer unsubscribe link. */
   userId: string;
   locale?: string | null;
@@ -1758,10 +1833,11 @@ export function renderConnectWhatsapp(opts: ConnectWhatsappRenderOpts): {
   subject: string;
   html: string;
 } {
-  const copy = CONNECT_WHATSAPP_COPY[normalizeLocale(opts.locale)];
+  const copy = brandCopy(CONNECT_WHATSAPP_COPY[normalizeLocale(opts.locale)], opts.brand);
   const url = appLink(opts.appUrl, opts.locale, '/app/whatsapp');
   const footer = complianceFooterHtml({
     locale: opts.locale,
+    brand: opts.brand,
     unsubUrl: unsubscribeUrl(opts.appUrl, {
       userId: opts.userId,
       locale: localeForToken(opts.locale),
@@ -1776,7 +1852,7 @@ export function renderConnectWhatsapp(opts: ConnectWhatsappRenderOpts): {
         </p>
         <p style="color:#999;font-size:12px;">${copy.ctaHint}: ${url}</p>
         ${footer}
-    `);
+    `, opts.brand);
   return { subject: copy.subject, html };
 }
 
@@ -1793,9 +1869,9 @@ export async function notifyConnectWhatsapp(opts: ConnectWhatsappEmail): Promise
     userId: opts.userId,
     locale: opts.locale,
     appUrl,
+    brand: await emailBrand(),
   });
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject,
     html,
@@ -1829,7 +1905,7 @@ const IMPORT_FAILED_COPY: Record<
     heading: 'We could not finish that import',
     body: (url) =>
       url
-        ? `The import for <strong>${escapeHtml(url)}</strong> failed. Open Realtor to retry or create the listing manually.`
+        ? `The import for <strong>${url}</strong> failed. Open Realtor to retry or create the listing manually.`
         : 'A listing import failed. Open Realtor to retry or create the listing manually.',
     cta: 'Open listings',
   },
@@ -1838,7 +1914,7 @@ const IMPORT_FAILED_COPY: Record<
     heading: 'No pudimos terminar esa importación',
     body: (url) =>
       url
-        ? `La importación de <strong>${escapeHtml(url)}</strong> falló. Abrí Realtor para reintentar o crear el listado a mano.`
+        ? `La importación de <strong>${url}</strong> falló. Abrí Realtor para reintentar o crear el listado a mano.`
         : 'Falló una importación. Abrí Realtor para reintentar o crear el listado a mano.',
     cta: 'Abrir listados',
   },
@@ -1847,7 +1923,7 @@ const IMPORT_FAILED_COPY: Record<
     heading: 'Não conseguimos concluir essa importação',
     body: (url) =>
       url
-        ? `A importação de <strong>${escapeHtml(url)}</strong> falhou. Abra o Realtor para tentar de novo ou criar o anúncio manualmente.`
+        ? `A importação de <strong>${url}</strong> falhou. Abra o Realtor para tentar de novo ou criar o anúncio manualmente.`
         : 'Uma importação falhou. Abra o Realtor para tentar de novo ou criar o anúncio manualmente.',
     cta: 'Abrir anúncios',
   },
@@ -1857,21 +1933,21 @@ export async function notifyImportFailed(
   opts: ImportFailedEmail,
 ): Promise<NotifyResult> {
   const locale = normalizeLocale(opts.locale);
-  const copy = IMPORT_FAILED_COPY[locale];
+  const brand = await emailBrand();
+  const copy = brandCopy(IMPORT_FAILED_COPY[locale], brand);
   const url = appLink(opts.appUrl ?? env.APP_URL, locale, '/app/listings/new');
   const safeUrl = escapeHtml(url);
   const html = emailShell(`
         <h1 style="${EMAIL_H1_STYLE}">${copy.heading}</h1>
-        <p style="${EMAIL_P_STYLE}">${copy.body(opts.sourceUrl ?? '')}</p>
+        <p style="${EMAIL_P_STYLE}">${copy.body(escapeHtml(opts.sourceUrl ?? ''))}</p>
         ${
           opts.reason
             ? `<p style="color:#666;font-size:13px;">${escapeHtml(opts.reason.slice(0, 280))}</p>`
             : ''
         }
         <p><a href="${safeUrl}" style="${EMAIL_BUTTON_STYLE}">${copy.cta}</a></p>
-    `);
+    `, brand);
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject: copy.subject,
     html,
@@ -1941,7 +2017,6 @@ export async function notifyPaymentActionRequired(
         <p style="color:#999;font-size:12px;">${copy.ctaHint}: ${safeUrl}</p>
     `);
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject: copy.subject,
     html,
@@ -2120,7 +2195,6 @@ export async function notifyRenewalUpcoming(
         <p style="color:#999;font-size:12px;">${copy.ctaHint}: ${safeUrl}</p>
     `);
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject: copy.subject(opts.interval, date),
     html,
@@ -2170,17 +2244,18 @@ export async function sendComposedEmail(opts: ComposedEmail): Promise<NotifyResu
     userId: opts.userId,
     locale: localeForToken(opts.locale),
   });
+  const brand = await emailBrand();
   const html = opts.promotional
     ? emailShell(`${opts.bodyHtml}${complianceFooterHtml(
         {
           locale: opts.locale,
+          brand,
           unsubUrl,
           postalAddress: env.BUSINESS_POSTAL_ADDRESS,
         },
-      )}`)
-    : emailShell(`${opts.bodyHtml}`);
+      )}`, brand)
+    : emailShell(`${opts.bodyHtml}`, brand);
   return sendViaTransport({
-    from: defaultEmailFrom(),
     to: opts.to,
     subject: opts.subject,
     html,
@@ -2211,10 +2286,11 @@ export async function sendAuthMagicLinkEmail(
     to: opts.to,
     url: opts.url,
     locale: opts.locale,
+    brand: await emailBrand(),
   });
   return sendEmail(
     {
-      from: opts.from ?? defaultEmailFrom(),
+      ...(opts.from ? { from: opts.from } : {}),
       to: opts.to,
       subject,
       html,
@@ -2250,11 +2326,12 @@ export async function sendOpsAlertEmail(
     `Release: ${opts.releaseSha ?? process.env.RELEASE_SHA ?? 'unknown'}`,
     `Time: ${new Date().toISOString()}`,
   ].join('\n');
+  const brand = await emailBrand();
   return sendEmail(
     {
-      from: opts.from ?? defaultEmailFrom(),
+      ...(opts.from ? { from: opts.from } : {}),
       to: opts.to,
-      subject: `[Realtor ${tag}] ${opts.rule}: ${opts.subject}`,
+      subject: `[${brand} ${tag}] ${opts.rule}: ${opts.subject}`,
       text,
       idempotencyKey: opts.idempotencyKey,
     },
@@ -2296,9 +2373,10 @@ function buildViewingCancelledEmail(opts: ViewingRequestedEmail): {
     return {
       subject: `Visita cancelada: ${label}`,
       html: emailShell(
-        `<p style="margin:0 0 12px;">Hola ${safeAgent},</p>` +
+        `<p style="margin:0 0 12px;">${greet('Hola', safeAgent)}</p>` +
           `<p style="${EMAIL_P_STYLE}">Se canceló la visita de <strong>${safeBuyer}</strong> (${safeWhen}) para <strong>${safeLabel}</strong>.</p>` +
           `<p><a href="${safeHref}" style="${EMAIL_BUTTON_STYLE}">Abrir bandeja</a></p>`,
+        opts.brand,
       ),
     };
   }
@@ -2306,18 +2384,20 @@ function buildViewingCancelledEmail(opts: ViewingRequestedEmail): {
     return {
       subject: `Visita cancelada: ${label}`,
       html: emailShell(
-        `<p style="margin:0 0 12px;">Olá ${safeAgent},</p>` +
+        `<p style="margin:0 0 12px;">${greet('Olá', safeAgent)}</p>` +
           `<p style="${EMAIL_P_STYLE}">A visita de <strong>${safeBuyer}</strong> (${safeWhen}) para <strong>${safeLabel}</strong> foi cancelada.</p>` +
           `<p><a href="${safeHref}" style="${EMAIL_BUTTON_STYLE}">Abrir caixa de entrada</a></p>`,
+        opts.brand,
       ),
     };
   }
   return {
     subject: `Viewing cancelled: ${label}`,
     html: emailShell(
-      `<p style="margin:0 0 12px;">Hi ${safeAgent},</p>` +
+      `<p style="margin:0 0 12px;">${greet('Hi', safeAgent)}</p>` +
         `<p style="${EMAIL_P_STYLE}">The viewing with <strong>${safeBuyer}</strong> (${safeWhen}) for <strong>${safeLabel}</strong> was cancelled.</p>` +
         `<p><a href="${safeHref}" style="${EMAIL_BUTTON_STYLE}">Open inbox</a></p>`,
+      opts.brand,
     ),
   };
 }
@@ -2326,9 +2406,10 @@ export async function sendViewingRequestEmail(
   opts: ViewingRequestEmailOptions,
 ): Promise<EmailSendResult> {
   const cancel = opts.cancelled === true || opts.icsMethod === 'CANCEL';
+  const branded = { ...opts, brand: opts.brand ?? (await emailBrand()) };
   const { subject, html } = cancel
-    ? buildViewingCancelledEmail(opts)
-    : buildViewingRequestedEmail(opts);
+    ? buildViewingCancelledEmail(branded)
+    : buildViewingRequestedEmail(branded);
   const method = opts.icsMethod ?? (cancel ? 'CANCEL' : 'REQUEST');
   const attachments = opts.icsContent
     ? [
@@ -2341,7 +2422,7 @@ export async function sendViewingRequestEmail(
     : undefined;
   return sendEmail(
     {
-      from: opts.from ?? defaultEmailFrom(),
+      ...(opts.from ? { from: opts.from } : {}),
       to: opts.to,
       subject,
       html,
@@ -2370,6 +2451,7 @@ export interface SupportEmailOptions {
 export async function sendSupportEmail(
   opts: SupportEmailOptions,
 ): Promise<EmailSendResult> {
+  const brand = await emailBrand();
   const html = emailShell(
     `<p style="${EMAIL_P_STYLE}">${escapeHtml(opts.issue)}</p>` +
       (opts.contactName
@@ -2382,12 +2464,13 @@ export async function sendSupportEmail(
         ? `<p style="margin:0 0 8px;">User: ${escapeHtml(opts.userEmail)}</p>`
         : '') +
       `<p style="color:#666;font-size:12px;margin:12px 0 0;">Escalation ID: ${escapeHtml(opts.escalationId)}</p>`,
+    brand,
   );
   return sendEmail(
     {
-      from: opts.from ?? defaultEmailFrom(),
+      ...(opts.from ? { from: opts.from } : {}),
       to: opts.to,
-      subject: opts.subject ?? '[Realtor] Support escalation',
+      subject: opts.subject ?? `[${brand}] Support escalation`,
       html,
       text: htmlToText(html),
       replyTo: opts.replyTo ?? opts.contactEmail ?? opts.userEmail ?? undefined,

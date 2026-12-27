@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // no send fires).
 const sentEmails: Array<Record<string, unknown>> = [];
 vi.mock('resend', () => ({
-  Resend: vi.fn().mockImplementation(() => ({
+  Resend: vi.fn().mockImplementation(function () {
+    return {
     emails: {
       send: vi.fn(async (payload: Record<string, unknown>) => {
         if (resendErrorMode.fail) {
@@ -23,7 +24,8 @@ vi.mock('resend', () => ({
         return { data: { id: 'mock' }, error: null };
       }),
     },
-  })),
+  };
+  }),
 }));
 
 // E-a (M18): a flag the resend stub honours to simulate Resend returning an
@@ -708,8 +710,8 @@ describe('notify*: Resend send path (subject + plain-text alternative)', () => {
     });
     expect(sentEmails).toHaveLength(1);
     expect(String(sentEmails[0]!.subject)).toContain('Av. Corrientes 1234');
-    // The localized bucket one-liner (voseo) carries the refund promise.
-    expect(String(sentEmails[0]!.html)).toContain('te devolvimos el crédito');
+    // Self-hosted installs have no credits, so no refund may be promised.
+    expect(String(sentEmails[0]!.html)).not.toMatch(/crédito/i);
     expect(String(sentEmails[0]!.html)).toContain('El renderizado tardó demasiado');
   });
 
@@ -745,6 +747,53 @@ describe('notify*: Resend send path (subject + plain-text alternative)', () => {
     expect(text).not.toMatch(/<[a-z/][^>]*>/i);
   });
 
+  it('escapes the listing address in the video emails', async () => {
+    const address = '<a href="https://evil.test">x</a>';
+    await notifyVideoReady({ to: 'a@example.com', address, videoId: 'v', locale: 'en' });
+    await notifyVideoFailed({
+      to: 'a@example.com',
+      address,
+      videoId: 'v',
+      reason: 'timeout',
+      locale: 'en',
+    });
+    expect(sentEmails).toHaveLength(2);
+    for (const sent of sentEmails) {
+      expect(String(sent.html)).not.toContain('evil.test">x</a>');
+      expect(String(sent.html)).toContain('&lt;a href=');
+    }
+  });
+
+  it('uses the configured EMAIL_FROM and PRODUCT_NAME from the live settings', async () => {
+    const g = globalThis as { __reeltorGetSettings__?: unknown };
+    const previous = g.__reeltorGetSettings__;
+    g.__reeltorGetSettings__ = async () => ({
+      EMAIL_PROVIDER: 'resend',
+      RESEND_API_KEY: 're_test_key',
+      EMAIL_FROM: 'Casa Nova <hola@casanova.test>',
+      PRODUCT_NAME: 'Casa & Nova',
+    });
+    try {
+      await notifyWelcome({ to: 'a@example.com', locale: 'en' });
+      await notifyInvitation({
+        to: 'b@example.com',
+        orgName: 'Realtor Group',
+        inviterName: 'Ana',
+        joinUrl: 'https://example.com/en/app/team/join?token=t',
+        locale: 'en',
+      } as Parameters<typeof notifyInvitation>[0]);
+    } finally {
+      g.__reeltorGetSettings__ = previous;
+    }
+    expect(sentEmails).toHaveLength(2);
+    expect(sentEmails[0]!.from).toBe('Casa Nova <hola@casanova.test>');
+    expect(String(sentEmails[0]!.subject)).not.toContain('Realtor');
+    expect(String(sentEmails[0]!.html)).toContain('Casa &amp; Nova');
+    expect(String(sentEmails[0]!.html)).not.toContain('Realtor');
+    // Only the product name is rebranded, never a tenant's own data.
+    expect(String(sentEmails[1]!.html)).toContain('Realtor Group');
+  });
+
   // ── video-failed: localized BUCKET copy only, never raw stderr/temp paths ──
 
   it('video-failed renders the localized assemble bucket line and leaks NO ffmpeg stderr / /tmp paths', async () => {
@@ -766,9 +815,9 @@ describe('notify*: Resend send path (subject + plain-text alternative)', () => {
       const html = String(sent.html);
       const text = String(sent.text);
       const expectedLine = {
-        en: 'A rendering step failed on our side',
-        'es-AR': 'Falló un paso del renderizado de nuestro lado',
-        'pt-BR': 'Uma etapa da renderização falhou do nosso lado',
+        en: 'A rendering step failed. Try generating it again.',
+        'es-AR': 'Falló un paso del renderizado. Probá generarlo de nuevo.',
+        'pt-BR': 'Uma etapa da renderização falhou. Tente gerar de novo.',
       }[locale];
       expect(html).toContain(expectedLine);
       // None of the internal failure-dump fragments may survive into the email.
@@ -800,8 +849,8 @@ describe('notify*: Resend send path (subject + plain-text alternative)', () => {
     expect(html).not.toContain('<script>');
     expect(html).not.toContain('/tmp/');
     expect(html).not.toMatch(/ffmpeg/i);
-    // And the generic unknown-bucket copy is what renders instead.
-    expect(html).toContain('Something went wrong on our side');
+    // The raw text only picks a bucket; its localized copy renders instead.
+    expect(html).toContain('A rendering step failed. Try generating it again.');
   });
 
   // ── CAN-SPAM / RFC 8058 compliance: PROMOTIONAL nudges only ───────────────
@@ -893,7 +942,7 @@ describe('notify*: Resend send path (subject + plain-text alternative)', () => {
       videoId: 'vid-1',
       locale: 'en',
     });
-    expect(res).toEqual({ sent: true });
+    expect(res).toMatchObject({ sent: true });
   });
 
   it('notifySignInLink throws when Resend returns an error result', async () => {

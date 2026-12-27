@@ -84,6 +84,7 @@ describe("POST /api/admin/videos/[id]/retry", () => {
     vi.mocked(ensureUser).mockResolvedValue({
       id: "op1",
       email: "op@example.com",
+      emailVerified: new Date("2026-01-01"),
     } as never);
     const res = await POST(req(), ctx);
     expect(res.status).toBe(200);
@@ -103,6 +104,7 @@ describe("POST /api/admin/videos/[id]/retry", () => {
     vi.mocked(ensureUser).mockResolvedValue({
       id: "op1",
       email: "op@example.com",
+      emailVerified: new Date("2026-01-01"),
     } as never);
     selectWhere.mockResolvedValue([
       { id: "v1", status: "ready", userId: "agent-1", orgId: null },

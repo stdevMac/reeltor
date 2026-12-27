@@ -104,4 +104,20 @@ describe('AgendaView', () => {
     expect(screen.getByRole('link', { name: 'Set viewing hours' }).getAttribute('href'))
       .toBe('/en/app/availability');
   });
+
+  it('shows the new window after a prev/next navigation re-renders it', () => {
+    const { rerender } = render(view());
+    rerender(view({ viewings: [] }));
+    expect(screen.queryByTestId('agenda-viewing-v1')).toBeNull();
+  });
+
+  it('steps to the next local week when DST ends inside the window', () => {
+    // Monday 2026-10-26 00:00 in New York (EDT); DST ends on Sunday Nov 1.
+    render(view({ timezone: 'America/New_York', anchorIso: day('2026-10-26T04:00:00Z') }));
+    const href = screen.getByRole('link', { name: 'Next' }).getAttribute('href')!;
+    const anchor = new Date(new URLSearchParams(href.slice(1)).get('anchor')!);
+    expect(
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(anchor),
+    ).toBe('2026-11-02');
+  });
 });

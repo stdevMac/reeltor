@@ -20,7 +20,7 @@
  *   400 { error: 'invalid_json' }
  *   404 { error: 'unknown_listing' }     — listing id doesn't exist (or
  *                                          was deleted)
- *   429 { error: 'rate_limited' }        — 1 rps per IP
+ *   429 { error: 'rate_limited' }        — 5 per 5 s per IP
  *
  * Why this route is public/unauthenticated: the listing page is public and
  * a non-trivial fraction of agents will send these links to leads who are
@@ -56,11 +56,12 @@ const Body = z.object({
   kind: z.enum(LISTING_EVENT_KINDS),
 });
 
-// 1 rps per IP — the only thing this endpoint should be doing is one
-// beacon per page mount and a small number of CTA-click events. Generous
-// in absolute terms; abuse-resistant in burst terms.
-const RL_LIMIT = 1;
-const RL_WINDOW_S = 1;
+// 1 rps per IP sustained, with room for the burst a real page load makes: the
+// mount 'view' and an autoplaying hero's 'video_play' (or a quick CTA click)
+// arrive in the same second, and the client marks a beacon as sent for an hour
+// whether or not it was accepted.
+const RL_LIMIT = 5;
+const RL_WINDOW_S = 5;
 
 export async function POST(req: Request, ctx: RouteContext) {
   const { id: listingId } = await ctx.params;
@@ -104,7 +105,7 @@ export async function POST(req: Request, ctx: RouteContext) {
   // into `eq()` makes Postgres raise 22P02 → a bare HTTP 500. Validate the
   // shape first and fold a malformed id into the same 404 a valid-but-unknown
   // id already yields — a prober learns nothing either way.
-  if (!z.string().uuid().safeParse(listingId).success) {
+  if (!z.string().guid().safeParse(listingId).success) {
     return NextResponse.json({ error: 'unknown_listing' }, { status: 404 });
   }
 

@@ -6,10 +6,12 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { agentProfile, db, listingPhotos, users } from '@reeltor/db';
 import {
   getListingForViewers,
+  getMarketProfile,
   getReadyVideoForListing,
 } from '@reeltor/listings';
 import { publicDownload } from '@reeltor/storage-notify/r2';
 import { getVisibleScope } from '@/lib/org-context';
+import { formatAreaUnit } from '@/lib/format-area';
 import { formatPrice } from '@/lib/format-price';
 import { StatusBadge } from '../../../../_components/status-badge';
 import type { ListingStatus } from '../../_components/listings-list';
@@ -106,8 +108,14 @@ export default async function CompanyListingDetailPage({
     stats.push({ label: tPublic('beds'), value: String(listing.beds) });
   if (listing.baths != null)
     stats.push({ label: tPublic('baths'), value: String(listing.baths) });
-  if (listing.m2 != null)
-    stats.push({ label: 'm²', value: String(listing.m2) });
+  if (listing.m2 != null) {
+    const [value = '', label = ''] = formatAreaUnit(
+      listing.m2,
+      getMarketProfile(listing.market).areaUnit,
+      locale,
+    ).split(' ');
+    stats.push({ label, value });
+  }
   if (listing.parkingSpots != null && listing.parkingSpots > 0)
     stats.push({
       label: tPublic('parking'),

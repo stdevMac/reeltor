@@ -161,7 +161,7 @@ export const OPS_PLAYBOOKS: OpsPlaybook[] = [
   },
   {
     id: 'billing',
-    title: 'Billing & credits',
+    title: 'Usage & limits',
     commonIntents: [
       'upgrade',
       'credits',
@@ -184,8 +184,7 @@ export const OPS_PLAYBOOKS: OpsPlaybook[] = [
       'assinatura',
       'plano',
     ],
-    destination: '/app/billing',
-    requiredPermission: 'billing',
+    destination: '/app/settings',
     steps: [
       'Open Settings to review workspace usage counters and soft limits.',
       'Adjust optional monthly brokerage limits in instance configuration.',
@@ -357,10 +356,10 @@ export const OPS_PLAYBOOKS: OpsPlaybook[] = [
       'link de indicação',
       'programa de indicações',
     ],
-    destination: '/app/referrals',
+    destination: '/app/team',
     steps: [
-      'Open Referrals to copy your invite link or share it directly to WhatsApp.',
-      'Track invited colleagues and workspace onboarding progress on the same page.',
+      'There is no referral program or reward in this app.',
+      'To bring in a colleague, open Team and send them an invite.',
     ],
   },
   {

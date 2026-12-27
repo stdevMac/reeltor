@@ -88,7 +88,7 @@ function isLocalVisionBaseUrl(baseUrl: string): boolean {
   }
 }
 
-function isOpenRouterUrl(baseUrl: string): boolean {
+export function isOpenRouterUrl(baseUrl: string): boolean {
   try {
     const host = new URL(baseUrl).hostname.toLowerCase();
     return host === 'openrouter.ai' || host.endsWith('.openrouter.ai');
@@ -97,7 +97,7 @@ function isOpenRouterUrl(baseUrl: string): boolean {
   }
 }
 
-function buildChatCompletionsUrl(baseUrl: string): string {
+export function buildChatCompletionsUrl(baseUrl: string): string {
   const trimmed = baseUrl.replace(/\/+$/, '');
   if (trimmed.endsWith('/chat/completions')) return trimmed;
   return `${trimmed}/chat/completions`;
@@ -107,10 +107,15 @@ type LiveSettingsFetcher = (
   keys: readonly string[],
 ) => Promise<Record<string, string | undefined>>;
 
-async function resolveVisionEndpoint(opts: DescribeInboundMediaOptions): Promise<{
+/** Shared OpenAI-compatible vision endpoint resolution (null = not configured). */
+export async function resolveVisionEndpoint(
+  opts: Pick<DescribeInboundMediaOptions, 'baseUrl' | 'apiKey' | 'model'>,
+): Promise<{
   baseUrl: string;
   apiKey: string;
   model: string;
+  /** False when `model` is only the general chat model (it may not accept images). */
+  visionModelSet: boolean;
 } | null> {
   let live: Record<string, string | undefined> = {};
   const fetcher = (
@@ -165,18 +170,20 @@ async function resolveVisionEndpoint(opts: DescribeInboundMediaOptions): Promise
   const fallbackModel = isOpenRouterUrl(baseUrl)
     ? 'google/gemini-2.5-flash'
     : 'gpt-4o-mini';
-  const model = (
+  const visionModel =
     opts.model ??
     live.LLM_VISION_MODEL ??
     process.env.LLM_VISION_MODEL ??
-    process.env.OPENROUTER_VISION_MODEL ??
+    process.env.OPENROUTER_VISION_MODEL;
+  const model = (
+    visionModel ??
     live.LLM_MODEL ??
     process.env.LLM_MODEL ??
     fallbackModel
   ).trim();
 
   if (!model) return null;
-  return { baseUrl, apiKey, model };
+  return { baseUrl, apiKey, model, visionModelSet: Boolean(visionModel?.trim()) };
 }
 
 function promptFor(lang: DescribeInboundMediaOptions['lang']): string {

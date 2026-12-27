@@ -255,3 +255,33 @@ describe('transcribeAudio (OpenAI /v1/audio/transcriptions)', () => {
     expect(result).toBeNull();
   });
 });
+
+describe('blank STT environment', () => {
+  it('uses the defaults when compose passes empty strings', async () => {
+    const saved = { url: process.env.STT_BASE_URL, model: process.env.STT_MODEL };
+    process.env.STT_BASE_URL = '';
+    process.env.STT_MODEL = '';
+    try {
+      let model: unknown;
+      const out = await transcribeAudio({
+        buffer: fakeAudioBuf(),
+        mimeType: 'audio/ogg',
+        apiKey: 'gsk_test',
+        fetchImpl: (async (url: string, init: RequestInit) => {
+          expect(String(url)).toBe(STT_URL);
+          model = (init.body as FormData).get('model');
+          return new Response(JSON.stringify({ text: 'hola' }), {
+            headers: { 'content-type': 'application/json' },
+          });
+        }) as unknown as typeof fetch,
+      });
+      expect(out?.text).toBe('hola');
+      expect(model).toBe('whisper-large-v3-turbo');
+    } finally {
+      if (saved.url === undefined) delete process.env.STT_BASE_URL;
+      else process.env.STT_BASE_URL = saved.url;
+      if (saved.model === undefined) delete process.env.STT_MODEL;
+      else process.env.STT_MODEL = saved.model;
+    }
+  });
+});

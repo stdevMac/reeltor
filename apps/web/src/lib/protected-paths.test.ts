@@ -12,6 +12,7 @@ describe('isProtectedPath — public booking endpoints', () => {
 
   it('leaves the open-slots GET public', () => {
     expect(isProtectedPath('/api/listings/abc123/slots')).toBe(false);
+    expect(isProtectedPath('/api/listings/abc123/viewing-request')).toBe(false);
     expect(isProtectedPath('/pt-BR/api/listings/abc123/slots')).toBe(false);
   });
 

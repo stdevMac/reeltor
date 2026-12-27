@@ -65,19 +65,43 @@ export async function GET(request: Request) {
     const encoder = new TextEncoder();
     const { subscriber, redis } = makeWaSubscriber();
 
+    let closed = false;
+    let keepalive: ReturnType<typeof setInterval> | null = null;
+    // Every exit (client abort, reader cancel, failed subscribe) must release
+    // the dedicated Redis connection, or each dropped tab leaks one.
+    const release = () => {
+      if (closed) return;
+      closed = true;
+      if (keepalive) clearInterval(keepalive);
+      void redis.quit().catch(() => {});
+    };
+
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
-        let closed = false;
-        const send = (event: string, data: unknown) => {
-          if (closed) return;
+        const abort = () => {
+          release();
           try {
-            controller.enqueue(
-              encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
-            );
+            controller.close();
           } catch {
-            closed = true;
+            // already closed
           }
         };
+        if (request.signal.aborted) {
+          abort();
+          return;
+        }
+        request.signal.addEventListener('abort', abort, { once: true });
+
+        const write = (chunk: string) => {
+          if (closed) return;
+          try {
+            controller.enqueue(encoder.encode(chunk));
+          } catch {
+            release();
+          }
+        };
+        const send = (event: string, data: unknown) =>
+          write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 
         send('status', {
           transport: config.waTransport,
@@ -87,29 +111,20 @@ export async function GET(request: Request) {
           workJid: session?.workJid ?? null,
         });
 
-        await subscriber.onEvent(user.id, (evt) => {
-          send(evt.kind, evt);
-        });
-
-        const keepalive = setInterval(() => {
-          if (closed) return;
-          try {
-            controller.enqueue(encoder.encode(': keepalive\n\n'));
-          } catch {
-            closed = true;
-          }
-        }, 25_000);
-
-        request.signal.addEventListener('abort', () => {
-          closed = true;
-          clearInterval(keepalive);
-          void redis.quit().catch(() => {});
-          try {
-            controller.close();
-          } catch {
-            // already closed
-          }
-        });
+        try {
+          await subscriber.onEvent(user.id, (evt) => {
+            send(evt.kind, evt);
+          });
+        } catch {
+          abort();
+          return;
+        }
+        // The client may have gone away while the subscribe was in flight.
+        if (closed) return;
+        keepalive = setInterval(() => write(': keepalive\n\n'), 25_000);
+      },
+      cancel() {
+        release();
       },
     });
 

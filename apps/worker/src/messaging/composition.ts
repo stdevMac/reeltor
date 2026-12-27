@@ -16,7 +16,7 @@ import {
   type ChatLocale,
   type LlmClient,
 } from "@reeltor/conversation";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import {
   actorRecordPredicate,
   agentProfile,
@@ -59,6 +59,7 @@ import {
   getMarketProfile,
   isFieldPublic,
   M2_TO_SQFT,
+  projectPublic,
   publicListingTitle,
   rankListingsForLead,
   scoreLeadAgainstListing,
@@ -164,7 +165,8 @@ export interface AgentEngineDeps {
   agentWorkOwnJid: string;
   agentPersonalJid: string;
   transport: WhatsappTransport;
-  llm: LlmClient;
+  /** Null when no model is configured: replies use the no-model fallback. */
+  llm: LlmClient | null;
   /**
    * Optional stronger model (e.g. Pro) consulted only when `llm` (e.g. Flash)
    * is uncertain. Wired into the buyer-facing conversation policy. Lead
@@ -554,7 +556,7 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
         const area = l.m2 == null ? null : sqft ? Math.round(l.m2 * M2_TO_SQFT) : l.m2;
         return {
           id: l.id,
-          label: publicListingTitle(l),
+          label: publicListingTitle(projectPublic(l)),
           operation: isFieldPublic("operationType", l.fieldVisibility)
             ? l.operationType
             : null,
@@ -969,7 +971,6 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
       }
 
       let liveSettings: {
-        WA_META_ACCESS_TOKEN?: string;
         STT_BASE_URL?: string;
         STT_API_KEY?: string;
         STT_MODEL?: string;
@@ -977,7 +978,6 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
       try {
         if (typeof getSettings === "function") {
           liveSettings = await getSettings([
-            "WA_META_ACCESS_TOKEN",
             "STT_BASE_URL",
             "STT_API_KEY",
             "STT_MODEL",
@@ -1001,9 +1001,6 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
           url: media.url,
           mimeType: media.mimeType,
           sizeBytes: media.sizeBytes,
-          bearerToken:
-            liveSettings.WA_META_ACCESS_TOKEN ??
-            process.env.WA_META_ACCESS_TOKEN,
           // Compliance-only voice inspection must be bounded by the same actual
           // byte cap and timeout, but must not leave an unreferenced R2 object
           // when the denied non-STOP inbound is intentionally not recorded.
@@ -1248,7 +1245,8 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
       return rows.length > 0;
     },
     synthesizeVoiceReply: async ({ text, buyerLocale }) => {
-      const apiKey = process.env.ELEVENLABS_API_KEY;
+      // The key can be set from Settings -> Integrations, not only in the env.
+      const apiKey = (await getSettings(['ELEVENLABS_API_KEY'])).ELEVENLABS_API_KEY;
       if (!apiKey) return null;
       const [profile] = await db
         .select({
@@ -1587,8 +1585,11 @@ async function resolveBuyerLocale(
     .where(
       and(eq(messages.conversationId, conv.id), eq(messages.direction, "in")),
     )
-    .orderBy(asc(messages.createdAt))
+    // The most recent turns, oldest first: a buyer who switched language is
+    // answered in the language they write now.
+    .orderBy(desc(messages.createdAt))
     .limit(BUYER_LOCALE_HISTORY_LIMIT);
+  rows.reverse();
 
   const buyerTurns = rows
     .map((r) => r.bodyText)

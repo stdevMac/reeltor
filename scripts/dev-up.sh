@@ -18,9 +18,9 @@ for i in $(seq 1 20); do
   sleep 1
 done
 
-echo "→ Pushing schema…"
+echo "→ Applying SQL migrations…"
 DATABASE_URL=${DATABASE_URL:-postgres://reeltor:reeltor@localhost:5433/reeltor} \
-  pnpm -F @reeltor/db db:push
+  pnpm -F @reeltor/db migrate
 
 echo
 echo "Dev infra up. Next:"

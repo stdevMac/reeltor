@@ -34,6 +34,27 @@ function luxonWeekday(jsWeekday: number): number {
 }
 
 /**
+ * Join windows that overlap on the same weekday. The editor accepts 09:00-13:00
+ * plus 12:00-17:00, and expanding each on its own would offer 12:00 twice (or
+ * two colliding slot grids). Windows that only touch keep their own grid.
+ */
+function mergeOverlappingWindows(windows: Window[]): Window[] {
+  const sorted = [...windows].sort(
+    (a, b) => a.weekday - b.weekday || a.startMinute - b.startMinute,
+  );
+  const merged: Window[] = [];
+  for (const w of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && last.weekday === w.weekday && w.startMinute < last.endMinute) {
+      last.endMinute = Math.max(last.endMinute, w.endMinute);
+    } else {
+      merged.push({ ...w });
+    }
+  }
+  return merged;
+}
+
+/**
  * Expand recurring weekly windows into concrete UTC slots over the horizon.
  * Pure: no DB, no clock beyond the passed `fromUtc`.
  *
@@ -52,7 +73,8 @@ function luxonWeekday(jsWeekday: number): number {
  * what a buyer reading "01:30" expects.
  */
 export function expandWeeklyWindows(input: ExpandInput): Slot[] {
-  const { windows, settings, tz, fromUtc } = input;
+  const { settings, tz, fromUtc } = input;
+  const windows = mergeOverlappingWindows(input.windows);
   const step = settings.slotLengthMin + settings.bufferMin;
   if (step <= 0) return [];
   const startDay = DateTime.fromJSDate(fromUtc, { zone: tz }).startOf('day');

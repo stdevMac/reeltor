@@ -41,6 +41,19 @@ function makeListing(overrides: Partial<Listing> = {}): Listing {
 }
 
 describe('buildListingContext', () => {
+  it('never puts a location the agent marked private in the title', () => {
+    const ctx = buildListingContext(
+      makeListing({
+        addressPublicPart: 'Av. Santa Fe 1200',
+        neighborhood: 'Recoleta',
+        propertyType: 'apartment',
+        slug: 'depto-luminoso',
+        fieldVisibility: { addressPublicPart: 'private', neighborhood: 'private' },
+      }),
+    );
+    expect(ctx.title).not.toMatch(/Santa Fe|Recoleta/);
+  });
+
   it('renders all default-public fields and omits addressFull (private by default)', () => {
     const ctx = buildListingContext(makeListing());
     expect(ctx.publicSummary).toContain('area: Recoleta, CABA');

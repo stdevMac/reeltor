@@ -16,6 +16,8 @@ import { CSS } from '@dnd-kit/utilities';
 import type { Photo } from './media-types';
 
 export interface FilmstripLabels {
+  prev: string;
+  next: string;
   reorderHint: string;
   cover: string;
   aiBadge: string;
@@ -52,7 +54,7 @@ export function MediaFilmstrip({
     <div className="relative">
       <button
         type="button"
-        aria-label="Previous"
+        aria-label={labels.prev}
         onClick={() => nudge(-1)}
         className="absolute left-0 top-1/2 z-10 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-neutral-100 backdrop-blur-md transition-colors duration-150 ease-out hover:bg-black/80"
       >
@@ -85,7 +87,7 @@ export function MediaFilmstrip({
       </DndContext>
       <button
         type="button"
-        aria-label="Next"
+        aria-label={labels.next}
         onClick={() => nudge(1)}
         className="absolute right-0 top-1/2 z-10 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-neutral-100 backdrop-blur-md transition-colors duration-150 ease-out hover:bg-black/80"
       >

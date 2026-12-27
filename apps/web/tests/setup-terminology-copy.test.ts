@@ -129,7 +129,8 @@ describe("customer-facing setup terminology", () => {
       expect(messages.leads.emptyStep1).toMatch(/personal|pessoal/i);
       expect(messages.leads.emptyStep2).toMatch(/active|ativo|activa|activo/i);
       expect(messages.leads.emptyStep3).toMatch(/share|compart/i);
-      expect(messages.interview).not.toHaveProperty("phoneSkip");
+      // $0 WhatsApp-disabled onboarding allows skipping the phone step.
+      expect(messages.interview.phoneSkip).toBeTruthy();
     },
   );
 

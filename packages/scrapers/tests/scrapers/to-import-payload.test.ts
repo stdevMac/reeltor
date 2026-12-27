@@ -119,6 +119,11 @@ describe('scrapedToImportMeta', () => {
     expect(listingMeta.market).toBe('US');
   });
 
+  it('leaves the market open for the generic scraper, which reads any country', () => {
+    const { listingMeta } = scrapedToImportMeta({ source: 'generic', address: 'Calle 1', photos: [] });
+    expect(listingMeta).not.toHaveProperty('market');
+  });
+
   it('maps new sources to their markets', () => {
     expect(scrapedToImportMeta({ source: 'inmuebles24', photos: [] }).listingMeta.market).toBe('MX');
     expect(scrapedToImportMeta({ source: 'idealista', photos: [] }).listingMeta.market).toBe('ES');

@@ -32,6 +32,10 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
   return (
     <span className={`group relative inline-block ${wrapperClassName}`}>
       <select
+        // React resets a form after its action but leaves the option picked at
+        // mount as the default, so a saved select would jump back to its old
+        // value. Remounting on a new default keeps it on what was saved.
+        key={props.defaultValue === undefined ? undefined : String(props.defaultValue)}
         ref={ref}
         className={`w-full cursor-pointer appearance-none disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
         {...props}

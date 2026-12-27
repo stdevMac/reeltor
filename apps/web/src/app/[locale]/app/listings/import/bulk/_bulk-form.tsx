@@ -168,7 +168,7 @@ export function BulkImportForm({
 
   return (
     <div className="space-y-4">
-      <form onSubmit={onSubmit} className="flex flex-col gap-2 sm:flex-row">
+      <form method="post" onSubmit={onSubmit} className="flex flex-col gap-2 sm:flex-row">
         <input
           type="url"
           value={url}

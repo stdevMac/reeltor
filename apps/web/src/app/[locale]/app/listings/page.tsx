@@ -44,10 +44,13 @@ export async function generateMetadata({
 
 export default async function ListingsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string }>;
+  searchParams?: Promise<{ error?: string }>;
 }) {
   const { locale } = await params;
+  const { error } = (await searchParams) ?? {};
   setRequestLocale(locale);
   const [t, instance] = await Promise.all([
     getTranslations({ locale, namespace: 'listings' }),
@@ -141,6 +144,15 @@ export default async function ListingsPage({
           </Link>
         </div>
       </header>
+
+      {error === 'viewer_read_only' && (
+        <div
+          role="alert"
+          className="mt-6 max-w-[720px] rounded-2xl border surface-error px-4 py-3 text-sm leading-relaxed"
+        >
+          {t('viewerReadOnly')}
+        </div>
+      )}
 
       {isEmpty ? (
         <EmptyListings

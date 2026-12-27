@@ -104,7 +104,7 @@ describe('claimAndEnqueueOnboardingImport (A1)', () => {
   });
 
   it('consumes the claim but creates no import for an unsupported URL', async () => {
-    const u = await seedUserWithProfile('https://example.com/some-listing');
+    const u = await seedUserWithProfile('ftp://example.com/some-listing');
     const res = await claimAndEnqueueOnboardingImport(u.id);
     expect(res).toEqual({ enqueued: false, reason: 'unsupported_source' });
     const imports = await db

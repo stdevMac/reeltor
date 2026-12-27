@@ -53,6 +53,25 @@ describe('queryWhatsappInboundFreshness', () => {
     expect(rows[0]?.lastInboundAt?.getTime()).toBe(newer.getTime());
   });
 
+  it('keeps each session separate, so one busy agent cannot hide another outage', async () => {
+    const busy = await seedUser();
+    const silent = await seedUser();
+    await db.insert(whatsappSessions).values([
+      { userId: busy, ...PAIRED },
+      { userId: silent, ...PAIRED },
+    ]);
+    const [conv] = await db
+      .insert(conversations)
+      .values({ userId: busy, buyerJid: '5491100000000@s.whatsapp.net' })
+      .returning();
+    await db
+      .insert(messages)
+      .values({ conversationId: conv!.id, direction: 'in', bodyText: 'hola' });
+    const rows = await queryWhatsappInboundFreshness(50);
+    expect(rows.find((r) => r.userId === busy)?.lastInboundAt).toBeInstanceOf(Date);
+    expect(rows.find((r) => r.userId === silent)?.lastInboundAt).toBeNull();
+  });
+
   it('marks a disconnected session as not connected', async () => {
     const userId = await seedUser();
     await db

@@ -44,6 +44,7 @@ export interface MatchingRow {
 export interface MatchingPanelLabels {
   qualified: string;
   soft: string;
+  score: string;
   inboxCta: string;
   empty: string;
   emptyHint: string;
@@ -169,7 +170,7 @@ function MatchingRowItem({
         </div>
         <div className="text-right">
           <div className={`${APP_EYEBROW} text-neutral-400`}>
-            Match
+            {labels.score}
           </div>
           <div className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-neutral-50 leading-none">
             {row.score}

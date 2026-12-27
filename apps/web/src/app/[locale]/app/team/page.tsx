@@ -15,6 +15,7 @@ import { CreateTeamForm } from './_components/create-team-form';
 import { InviteForm } from './_components/invite-form';
 import { LeaveTeamButton } from './_components/leave-team-button';
 import { MemberRow } from './_components/member-row';
+import { CopyInviteLink } from './_components/copy-invite-link';
 import { RevokeInviteButton } from './_components/revoke-invite-button';
 import { TeamActivitySurfaces } from './_components/team-activity-surfaces';
 import {
@@ -308,7 +309,10 @@ export default async function TeamPage({
             {t('visibility.subtitle')}
           </p>
           <form
+            // Remount on save: a reset select falls back to its first-mount value.
+            key={`${org.org.leadVisibility}:${org.org.clientVisibility}`}
             action={async (formData) => {
+              'use server';
               await setVisibilityAction(formData);
             }}
             className="mt-5 flex max-w-lg flex-col gap-4"
@@ -463,10 +467,13 @@ export default async function TeamPage({
                         </span>
                       </p>
                     </div>
-                    <RevokeInviteButton
-                      inviteId={inv.id}
-                      label={t('pending.revoke')}
-                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <CopyInviteLink locale={locale} token={inv.token} />
+                      <RevokeInviteButton
+                        inviteId={inv.id}
+                        label={t('pending.revoke')}
+                      />
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -520,10 +527,13 @@ export default async function TeamPage({
                           </span>
                         </p>
                       </div>
-                      <RevokeInviteButton
-                        inviteId={inv.id}
-                        label={t('pending.revoke')}
-                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <CopyInviteLink locale={locale} token={inv.token} />
+                        <RevokeInviteButton
+                          inviteId={inv.id}
+                          label={t('pending.revoke')}
+                        />
+                      </div>
                     </li>
                   ))}
                 </ul>

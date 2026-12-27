@@ -31,7 +31,7 @@ export async function GET(req: Request, ctx: Ctx) {
   // would make `eq()` raise 22P02 → a bare HTTP 500. Validate the shape before
   // any DB query and fold a malformed id into the same 404 a valid-but-unknown
   // id already yields (an unbookable listing, from the caller's POV).
-  if (!z.string().uuid().safeParse(id).success) {
+  if (!z.string().guid().safeParse(id).success) {
     return NextResponse.json({ ok: false, error: 'bookings_unavailable' }, { status: 404 });
   }
 

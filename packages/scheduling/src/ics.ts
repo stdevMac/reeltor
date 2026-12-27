@@ -14,19 +14,35 @@ export function icsEscape(value: string): string {
     .replace(/\\/g, '\\\\')
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,')
-    .replace(/\r?\n/g, '\\n');
+    .replace(/\r\n|\r|\n/g, '\\n');
 }
 
-/** RFC 5545 3.1 content-line folding at 75 octets, continuation lines start with a space. */
+/** URL is a URI value, not TEXT: backslash-escaping would corrupt the link. */
+function icsUri(value: string): string {
+  return value.replace(/[\r\n]/g, '');
+}
+
+/**
+ * RFC 5545 3.1 content-line folding at 75 octets, continuation lines start with
+ * a space. Counts UTF-8 bytes and breaks between code points, so an accented
+ * address stays within the limit and an emoji is never cut in half.
+ */
 export function foldIcsLine(line: string): string {
-  if (line.length <= 75) return line;
-  const parts: string[] = [line.slice(0, 75)];
-  let rest = line.slice(75);
-  while (rest.length > 74) {
-    parts.push(` ${rest.slice(0, 74)}`);
-    rest = rest.slice(74);
+  if (Buffer.byteLength(line, 'utf8') <= 75) return line;
+  const parts: string[] = [];
+  let current = '';
+  let octets = 0;
+  for (const char of line) {
+    const size = Buffer.byteLength(char, 'utf8');
+    if (octets + size > 75) {
+      parts.push(current);
+      current = ' ';
+      octets = 1;
+    }
+    current += char;
+    octets += size;
   }
-  if (rest.length > 0) parts.push(` ${rest}`);
+  parts.push(current);
   return parts.join('\r\n');
 }
 
@@ -71,7 +87,7 @@ export function buildViewingIcs(event: IcsEvent): string {
   ];
   if (event.description) lines.push(`DESCRIPTION:${icsEscape(event.description)}`);
   if (event.location) lines.push(`LOCATION:${icsEscape(event.location)}`);
-  if (event.url) lines.push(`URL:${icsEscape(event.url)}`);
+  if (event.url) lines.push(`URL:${icsUri(event.url)}`);
   if (event.organizerEmail) {
     lines.push(`ORGANIZER:mailto:${event.organizerEmail}`);
   }

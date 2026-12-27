@@ -15,6 +15,7 @@ import {
   CLOSING_CARD_SECONDS,
   totalWithCard,
   buildAspectVideoFilter,
+  buildXfadeChain,
   selectXfadeCapableFfmpeg,
 } from '../src/assemble';
 
@@ -471,4 +472,30 @@ describe('assemble unbranded target', () => {
     expect(decodesCleanly(out.master16x9UnbrandedPath!)).toBe(true);
     expect(out.master16x9UnbrandedPath).not.toBe(out.master16x9Path);
   }, 60_000);
+});
+
+describe('buildXfadeChain beat snapping', () => {
+  // 75 BPM: a beat every 0.8s, so the ideal 4.5s cut has beats at 4.0 and 4.8.
+  const beats = Array.from({ length: 30 }, (_, i) => i * 0.8);
+  const offsets = (segments: string[]) =>
+    segments.map((s) => Number(/offset=([\d.]+)/.exec(s)![1]));
+
+  it('never starts a transition too late for the outgoing clip to cover it', () => {
+    const chain = buildXfadeChain([5, 5], beats);
+    expect(offsets(chain.segments)).toEqual([4.5]);
+    expect(chain.duration).toBeCloseTo(9.5);
+  });
+
+  it('carries a snap forward and reports the real duration', () => {
+    const chain = buildXfadeChain([5, 5, 5], [4.3, 8.7]);
+    // Snapped 0.2s early, so the second clip ends at 9.3 and its cut is due at 8.8.
+    expect(offsets(chain.segments)).toEqual([4.3, 8.7]);
+    expect(chain.duration).toBeCloseTo(13.7);
+  });
+
+  it('keeps the plain arithmetic without music', () => {
+    const chain = buildXfadeChain([5, 5, 5]);
+    expect(offsets(chain.segments)).toEqual([4.5, 9]);
+    expect(chain.duration).toBeCloseTo(14);
+  });
 });

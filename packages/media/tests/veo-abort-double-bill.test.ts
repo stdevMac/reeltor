@@ -190,4 +190,42 @@ describe('veo hung-request aborts fail non-retryable (double-bill guard)', () =>
     expect(caught).toBeInstanceOf(Error);
     expect((caught as { retryable?: boolean }).retryable).toBe(false);
   });
+
+  it('keeps polling through 5xx and marks a failed download non-retryable', async () => {
+    let polls = 0;
+    requestMock.mockImplementation(async (url: string, opts?: { method?: string }) => {
+      if (opts?.method === 'POST') {
+        return {
+          statusCode: 202,
+          body: jsonBody({ id: 'vid_1', polling_url: 'https://openrouter.example/poll/vid_1' }),
+        };
+      }
+      if (String(url).includes('/poll/')) {
+        polls += 1;
+        // More consecutive 5xx than one poll's own retry budget (3).
+        if (polls <= 4) return { statusCode: 503, body: jsonBody('busy') };
+        return {
+          statusCode: 200,
+          body: jsonBody({
+            status: 'completed',
+            unsigned_urls: ['https://cdn.example/file.mp4'],
+          }),
+        };
+      }
+      return { statusCode: 403, body: jsonBody('expired') };
+    });
+
+    const { generateClip } = await import('../src/veo');
+    let caught: unknown;
+    try {
+      await runWithFakeTimers(() =>
+        generateClip({ prompt: 'p', imageUrl: 'https://example.com/x.jpg' }),
+      );
+    } catch (e) {
+      caught = e;
+    }
+    expect(polls).toBe(5);
+    expect((caught as Error).message).toMatch(/video download 403/);
+    expect((caught as { retryable?: boolean }).retryable).toBe(false);
+  });
 });

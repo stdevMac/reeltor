@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { CaretLeft, CaretRight } from '@phosphor-icons/react';
@@ -41,6 +41,9 @@ export function AgendaView(props: {
   const t = useTranslations('agenda');
   const tv = useTranslations('viewing');
   const [rows, setRows] = useState(props.viewings);
+  // Previous/next/day links only change the query string, so this component
+  // stays mounted: adopt the new window's viewings instead of the first ones.
+  useEffect(() => setRows(props.viewings), [props.viewings]);
   const [busy, setBusy] = useState<string | null>(null);
   const [outcomeError, setOutcomeError] = useState(false);
 
@@ -119,7 +122,9 @@ export function AgendaView(props: {
   }
 
   const shift = (deltaDays: number) => {
-    const d = new Date(props.anchorIso);
+    // Step from midday: the anchor is local midnight, and 7 UTC days after it can
+    // be 23:00 of the day before when DST ends, which snaps back to this week.
+    const d = new Date(new Date(props.anchorIso).getTime() + 12 * 3_600_000);
     d.setUTCDate(d.getUTCDate() + deltaDays);
     return `?mode=${props.mode}&anchor=${d.toISOString()}`;
   };
@@ -199,9 +204,9 @@ export function AgendaView(props: {
 
       {/* Horizontal scroll is confined to this container so the page body never
           scrolls sideways on a phone. */}
-      <div className="mt-6 overflow-x-auto">
+      <div className="relative mt-6 overflow-x-auto">
         <div
-          className="grid min-w-[720px] gap-3"
+          className={props.dayStartsIso.length > 1 ? 'grid min-w-[980px] gap-3' : 'grid gap-3'}
           style={{
             gridTemplateColumns: `repeat(${props.dayStartsIso.length}, minmax(0, 1fr))`,
           }}
@@ -288,7 +293,7 @@ export function AgendaView(props: {
                         {v.conversationId && (
                           <Link
                             href={`/${props.locale}/app/inbox/${v.conversationId}`}
-                            className="mt-1.5 inline-block text-xs font-medium text-sand-200 underline-offset-4 transition-colors duration-150 ease-out hover:text-sand-100 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 rounded"
+                            className="mt-1.5 inline-block max-w-full break-words text-xs font-medium text-sand-200 underline-offset-4 transition-colors duration-150 ease-out hover:text-sand-100 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 rounded"
                           >
                             {t('openConversation')}
                           </Link>

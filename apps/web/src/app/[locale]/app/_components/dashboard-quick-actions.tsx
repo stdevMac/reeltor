@@ -22,6 +22,7 @@ export interface DashboardQuickActionsLabels {
 export function DashboardQuickActions({
   locale,
   whatsappPaired,
+  whatsappEnabled = true,
   recentListingId,
   publicProfileUrl,
   recentListingHasPhotos,
@@ -29,6 +30,7 @@ export function DashboardQuickActions({
 }: {
   locale: string;
   whatsappPaired: boolean;
+  whatsappEnabled?: boolean;
   recentListingId: string | null;
   publicProfileUrl: string | null;
   recentListingHasPhotos: boolean;
@@ -37,6 +39,7 @@ export function DashboardQuickActions({
   const actions = buildQuickActions({
     locale,
     whatsappPaired,
+    whatsappEnabled,
     recentListingId,
     publicProfileUrl,
     recentListingHasPhotos,

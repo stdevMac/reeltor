@@ -81,3 +81,21 @@ describe('DST correctness', () => {
     expect(slots[0]!.startUtc.toISOString()).toBe('2026-03-08T18:00:00.000Z');
   });
 });
+
+describe('overlapping windows', () => {
+  it('never offers the same or a colliding slot twice', () => {
+    const windows: Window[] = [
+      { weekday: 1, startMinute: 12 * 60 + 15, endMinute: 14 * 60 },
+      { weekday: 1, startMinute: 11 * 60, endMinute: 13 * 60 },
+    ];
+    const slots = expandWeeklyWindows({
+      windows,
+      settings: { ...settings, horizonDays: 1 },
+      tz: 'UTC',
+      fromUtc: new Date('2026-06-08T00:00:00Z'),
+    });
+    expect(slots.map((s) => s.startUtc.toISOString().slice(11, 16))).toEqual([
+      '11:00', '11:30', '12:00', '12:30', '13:00', '13:30',
+    ]);
+  });
+});

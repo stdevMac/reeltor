@@ -1,6 +1,12 @@
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
-import { queryFailedVideos, queryStuckVideos, queryWhatsappHealth } from '@reeltor/db';
+import {
+  getSettings,
+  queryFailedVideos,
+  queryStuckVideos,
+  queryWhatsappHealth,
+} from '@reeltor/db';
+import { resolveMessagingConfig } from '@reeltor/messaging';
 import { requireAdmin } from '@/lib/admin';
 import { summarizePlatformHealth } from '@/lib/platform-health';
 import { RetryButton } from './_components/retry-button';
@@ -8,12 +14,25 @@ import { APP_BADGE, APP_EYEBROW, APP_PANEL } from '@/components/app-chrome';
 
 export const dynamic = 'force-dynamic';
 
+/** Same rule as /api/ready: without a channel the runner never starts. */
+async function isMessagingEnabled(): Promise<boolean> {
+  try {
+    const settings = await getSettings(['WA_TRANSPORT', 'TELEGRAM_BOT_TOKEN']);
+    return resolveMessagingConfig({ ...process.env, ...settings })
+      .externalMessagingEnabled;
+  } catch {
+    return resolveMessagingConfig().externalMessagingEnabled;
+  }
+}
+
 async function loadPlatformHealth() {
+  const messagingEnabled = await isMessagingEnabled();
   const IORedis = (await import('ioredis')).default;
   const url = process.env.REDIS_URL;
   if (!url) {
     return summarizePlatformHealth({
       now: Date.now(),
+      messagingEnabled,
       workerHeartbeatAt: null,
       waRunnerHeartbeatAt: null,
       backup: null,
@@ -38,6 +57,7 @@ async function loadPlatformHealth() {
     const backup = b?.trim().startsWith('{') ? JSON.parse(b) : null;
     return summarizePlatformHealth({
       now: Date.now(),
+      messagingEnabled,
       workerHeartbeatAt: worker?.at ?? null,
       waRunnerHeartbeatAt: wa?.trim().startsWith('{') ? JSON.parse(wa).at : (wa ?? null),
       backup: backup?.at
@@ -61,6 +81,7 @@ async function loadPlatformHealth() {
   } catch {
     return summarizePlatformHealth({
       now: Date.now(),
+      messagingEnabled,
       workerHeartbeatAt: null,
       waRunnerHeartbeatAt: null,
       backup: null,
@@ -174,7 +195,7 @@ export default async function AdminOpsPage(props?: {
       </section>
 
       <div className="mb-8 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Kpi label="Failed videos" value={String(failed.length)} sub="ready for retry or refund review" />
+        <Kpi label="Failed videos" value={String(failed.length)} sub="ready for retry" />
         <Kpi label="Stuck videos" value={String(stuck.length)} sub="queued/processing older than 15 minutes" />
         <Kpi label="WhatsApp issues" value={String(wa.length)} sub="sessions with disconnect reasons" />
       </div>
@@ -219,7 +240,6 @@ export default async function AdminOpsPage(props?: {
                 <th className="px-4 py-3 font-medium">User</th>
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium">Created</th>
-                <th className="px-4 py-3 text-right font-medium">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.06]">
@@ -230,11 +250,10 @@ export default async function AdminOpsPage(props?: {
                   </td>
                   <td className="px-4 py-3"><span className={`${APP_BADGE} border-amber-400/25 bg-amber-500/10 text-amber-300`}>{v.status}</span></td>
                   <td className="px-4 py-3 font-mono text-xs tabular-nums text-neutral-500">{v.createdAt.toISOString().slice(0, 16).replace('T', ' ')}</td>
-                  <td className="px-4 py-3 text-right"><RetryButton videoId={v.id} /></td>
                 </tr>
               ))}
               {stuck.length === 0 && (
-                <tr><td colSpan={4} className="px-4 py-8 text-center text-neutral-400">No stuck videos.</td></tr>
+                <tr><td colSpan={3} className="px-4 py-8 text-center text-neutral-400">No stuck videos.</td></tr>
               )}
             </tbody>
           </table>

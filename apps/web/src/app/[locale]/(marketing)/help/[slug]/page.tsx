@@ -6,7 +6,7 @@ import { ArrowLeft, ArrowRight } from '@phosphor-icons/react/dist/ssr';
 import { APP_CARD } from '@/components/app-chrome';
 import { MarketingShellNav } from '../../_components/marketing-shell-nav';
 import { MarketingFooter } from '../../_components/marketing-footer';
-import { buildLocaleAlternates, publicHostName } from '@/lib/public-url';
+import { buildLocaleAlternates, publicOrigin } from '@/lib/public-url';
 import { buildPublicOpenGraph, PUBLIC_ROBOTS } from '@/lib/seo-og';
 import { articleJsonLd, breadcrumbJsonLd, serializeJsonLd } from '@/lib/structured-data';
 import { HELP_SLUGS, getHelpArticle, getHelpArticles, helpHref } from '@/content/help';
@@ -70,7 +70,7 @@ export default async function HelpArticlePage({
   ]);
   const brand = instance.companyName || instance.productName || 'Realtor';
   const catalog = getHelpArticles(locale);
-  const host = `https://${publicHostName()}`;
+  const host = publicOrigin();
   const articleUrl = `${host}/${locale}/help/${article.slug}`;
   const articleLd = serializeJsonLd(
     articleJsonLd({

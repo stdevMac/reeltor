@@ -1,30 +1,28 @@
 import Link from 'next/link';
-import { ArrowRight, Camera, Image as ImageIcon } from '@phosphor-icons/react/dist/ssr';
+import { ArrowRight } from '@phosphor-icons/react/dist/ssr';
 import {
   publicListingTitle,
   getMarketProfile,
   resolveMarket,
-  type ListingStatus as ListingStatusValue,
 } from '@reeltor/listings';
 import { formatPrice } from '@/lib/format-price';
 import { formatAreaUnit } from '@/lib/format-area';
 import { languageName } from '@/lib/language-name';
 import { AgentAvatar } from '@/components/public/agent-avatar';
 import { WhatsAppGlyph } from '@/components/public/whatsapp-glyph';
-import {
-  LISTING_EYEBROW,
-  LISTING_MEDIA_BADGE,
-} from '@/components/public/listing-chrome';
-import { publicHostName } from '@/lib/public-url';
+import { publicOrigin } from '@/lib/public-url';
 import { itemListJsonLd, serializeJsonLd } from '@/lib/structured-data';
 import { AgentJsonLd } from '@/app/[locale]/u/[slug]/_jsonld';
-import { StatusBadge } from '@/app/[locale]/_components/status-badge';
 import {
   AgentTrustSignals,
   hasAgentTrustSignals,
 } from '@/components/public/agent-trust-signals';
 import { DemoCta, type DemoCtaConfig } from '@/components/public/demo-cta';
 import { PublicFooter, publicFooterLegal } from '@/components/public/public-footer';
+import {
+  StorefrontListingsGrid,
+  type StorefrontListingCardItem,
+} from '@/components/public/storefront-listings-grid';
 import type { AgentProfilePageData } from '@/lib/public-page-loaders';
 import type { DemoAgentCopy } from '@/lib/demo-agent-copy';
 
@@ -63,8 +61,42 @@ export function AgentProfileView({
     agentTrustFields,
     waPhone,
     ctaHref,
+    telegramHref = null,
     listingPhotos,
   } = data;
+  const cardItems: StorefrontListingCardItem[] = listings.map((l) => {
+    const photoData = listingPhotos[l.id];
+    const href = demo
+      ? `${demo.listingHrefBase}/${l.slug}`
+      : l.publicSlug
+        ? `/${locale}/p/${l.publicSlug}`
+        : `/${locale}/u/${slug}/listings/${l.slug}`;
+    return {
+      id: l.id,
+      href,
+      title: publicListingTitle(l, locale),
+      status: l.status,
+      statusLabel: tListings(`status.${l.status}` as 'status.active'),
+      operationType: l.operationType ?? null,
+      beds: l.beds,
+      baths: l.baths,
+      areaFormatted:
+        l.m2 !== null
+          ? formatAreaUnit(
+              l.m2,
+              getMarketProfile(resolveMarket(l.market, profile.market)).areaUnit,
+              locale,
+            )
+          : null,
+      priceCents: l.priceCents,
+      currency: l.currency,
+      priceFormatted:
+        l.priceCents !== null ? formatPrice(l.priceCents, l.currency, locale) : null,
+      thumbUrl: photoData?.thumbUrl ?? null,
+      thumbSrcSet: photoData?.thumbSrcSet,
+      photoCount: photoData?.photoCount ?? 0,
+    };
+  });
   const displaySpecialty = demoAgentCopy?.specialty ?? profile.specialty;
   // "Sample listings in Buenos Aires · Buenos Aires" reads as a bug; drop the
   // city when the specialty line already names it.
@@ -103,7 +135,7 @@ export function AgentProfileView({
           languages: profile.languages,
           areasServed: displayTrustFields.areasServed,
         }}
-        url={`https://${publicHostName()}/${locale}/u/${profile.slug}`}
+        url={`${publicOrigin()}/${locale}/u/${profile.slug}`}
       />
       {!demo && listings.length > 0 && (
         <script
@@ -114,7 +146,7 @@ export function AgentProfileView({
               itemListJsonLd(
                 profile.displayName,
                 listings.map((l) => {
-                  const origin = `https://${publicHostName()}`;
+                  const origin = publicOrigin();
                   const photo = listingPhotos[l.id]?.thumbUrl ?? null;
                   const image = photo
                     ? photo.startsWith('/')
@@ -125,7 +157,7 @@ export function AgentProfileView({
                     ? `${origin}/${locale}/p/${l.publicSlug}`
                     : `${origin}/${locale}/u/${profile.slug}/listings/${l.slug}`;
                   return {
-                    name: publicListingTitle(l),
+                    name: publicListingTitle(l, locale),
                     url,
                     image,
                   };
@@ -194,7 +226,7 @@ export function AgentProfileView({
             />
           </div>
         )}
-        {ctaHref && (
+        {ctaHref ? (
           <div id="message-agent" className="mt-8 scroll-mt-24">
             <a
               href={ctaHref}
@@ -206,10 +238,33 @@ export function AgentProfileView({
               {tPublic('waCta.label')}
             </a>
           </div>
-        )}
+        ) : telegramHref ? (
+          <div className="mt-8">
+            <a
+              href={telegramHref}
+              target="_blank"
+              rel="noopener"
+              data-testid="storefront-telegram-cta"
+              className="inline-flex min-h-11 items-center gap-2.5 rounded-full bg-sand-200 px-7 py-3 text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:text-base"
+            >
+              {tPublic('telegramCta.label')}
+            </a>
+          </div>
+        ) : visibleCount > 0 ? (
+          <div className="mt-8">
+            <a
+              href="#listings-grid"
+              data-testid="browse-properties-cta"
+              className="inline-flex min-h-11 items-center gap-2 rounded-full bg-sand-200 px-7 py-3 text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:text-base"
+            >
+              <span>{tPublic('browsePropertiesCta', { count: visibleCount })}</span>
+              <ArrowRight size={15} aria-hidden="true" />
+            </a>
+          </div>
+        ) : null}
       </header>
 
-      <section className="mt-8">
+      <section id="listings-grid" className="mt-8 scroll-mt-8">
         <div className="flex items-baseline justify-between gap-4 border-b border-white/[0.06] pb-3.5">
           <h2 className="text-sm font-medium text-sand-200">
             {tPublic('browseListings')}
@@ -234,94 +289,31 @@ export function AgentProfileView({
             ctaVisible={ctaHref != null}
           />
         ) : (
-          <ul className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2">
-            {listings.map((l) => {
-              const photoData = listingPhotos[l.id];
-              return (
-                <li key={l.id}>
-                  <Link
-                    href={
-                      demo
-                        ? `${demo.listingHrefBase}/${l.slug}`
-                        : `/${locale}/u/${slug}/listings/${l.slug}`
-                    }
-                    className="group flex h-full flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-surface transition-colors duration-150 ease-out hover:border-white/[0.16] hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
-                  >
-                    {/* Photo thumbnail */}
-                    <div className="relative h-52 w-full flex-none overflow-hidden bg-surface-elevated">
-                      {photoData?.thumbUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={photoData.thumbUrl}
-                          srcSet={photoData.thumbSrcSet}
-                          sizes="(min-width: 1024px) 360px, (min-width: 640px) 50vw, 100vw"
-                          alt={publicListingTitle(l)}
-                          className="h-full w-full object-cover"
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      ) : (
-                        /* Placeholder when no photos exist */
-                        <div className="flex h-full w-full items-center justify-center">
-                          <ImageIcon size={36} weight="thin" className="text-neutral-500" aria-hidden="true" />
-                        </div>
-                      )}
-                      {/* Status badge overlaid on the photo */}
-                      <div className="absolute left-3 top-3">
-                        <StatusBadge
-                          status={l.status as ListingStatusValue}
-                          label={tListings(
-                            `status.${l.status}` as 'status.active',
-                          )}
-                        />
-                      </div>
-                      {/* Photo count badge — shown when there are photos */}
-                      {photoData && photoData.photoCount > 1 && (
-                        <div className={`absolute bottom-3 right-3 ${LISTING_MEDIA_BADGE}`}>
-                          <Camera size={13} aria-hidden="true" />
-                          <span>{photoData.photoCount}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Card body */}
-                    <div className="flex flex-1 flex-col p-6">
-                      <div className="font-display text-lg font-medium leading-snug tracking-tight text-neutral-50">
-                        {publicListingTitle(l)}
-                      </div>
-                      {(l.beds !== null || l.baths !== null || l.m2 !== null) && (
-                        <dl className="mt-4 grid grid-cols-1 gap-3 border-t border-white/[0.06] pt-4 sm:grid-cols-3">
-                          {l.beds !== null && (
-                            <Stat label={tListings('field.beds')} value={l.beds} />
-                          )}
-                          {l.baths !== null && (
-                            <Stat label={tListings('field.baths')} value={l.baths} />
-                          )}
-                          {l.m2 !== null && (
-                            <Stat
-                              label={tListings('field.m2')}
-                              value={formatAreaUnit(
-                                l.m2,
-                                getMarketProfile(
-                                  resolveMarket(l.market, profile.market),
-                                ).areaUnit,
-                                locale,
-                              )}
-                            />
-                          )}
-                        </dl>
-                      )}
-                      {l.priceCents !== null && (
-                        <div className="mt-auto pt-5 font-display text-xl font-semibold tabular-nums tracking-tight text-sand-200">
-                          {formatPrice(l.priceCents, l.currency, locale)}
-                        </div>
-                      )}
-                    </div>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+          <StorefrontListingsGrid
+            listings={cardItems}
+            labels={{
+              bedsField: tListings('field.beds'),
+              bathsField: tListings('field.baths'),
+              areaField: tListings('field.m2'),
+              operationAll: tPublic('storefrontFilters.operationAll'),
+              operationSale: tPublic('storefrontFilters.operationSale'),
+              operationRent: tPublic('storefrontFilters.operationRent'),
+              operationTemporary: tPublic('storefrontFilters.operationTemporary'),
+              bedsAny: tPublic('storefrontFilters.bedsAny'),
+              beds1Plus: tPublic('storefrontFilters.beds1Plus'),
+              beds2Plus: tPublic('storefrontFilters.beds2Plus'),
+              beds3Plus: tPublic('storefrontFilters.beds3Plus'),
+              sortFeatured: tPublic('storefrontFilters.sortFeatured'),
+              sortPriceAsc: tPublic('storefrontFilters.sortPriceAsc'),
+              sortPriceDesc: tPublic('storefrontFilters.sortPriceDesc'),
+              noMatchingListings: tPublic('storefrontFilters.noMatchingListings'),
+              resetFilters: tPublic('storefrontFilters.resetFilters'),
+              showingCount: tPublic('storefrontFilters.showingCount', {
+                shown: '{shown}',
+                total: '{total}',
+              }),
+            }}
+          />
         )}
       </section>
 
@@ -372,17 +364,6 @@ function EmptyListings({
           <ArrowRight size={15} aria-hidden="true" />
         </a>
       )}
-    </div>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div className="border-l border-white/[0.08] pl-3">
-      <dt className={LISTING_EYEBROW}>
-        {label}
-      </dt>
-      <dd className="mt-0.5 font-mono text-sm font-medium tabular-nums text-neutral-100">{value}</dd>
     </div>
   );
 }

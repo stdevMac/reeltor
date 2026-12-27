@@ -120,6 +120,7 @@ vi.mock('@reeltor/db', () => ({
   orgInvitations: {},
   orgMembers: { role: 'role', orgId: 'orgId', userId: 'userId', status: 'status' },
   getOrgContext: vi.fn(),
+  getSetting: vi.fn(async () => undefined),
   acceptInvitation: vi.fn(),
   changeMemberRole: changeMemberRoleMock,
   countActiveMembers: countActiveMembersMock,
@@ -141,7 +142,7 @@ import {
   switchActiveOrgAction,
 } from './_actions';
 
-// UUIDs: setCapsAction / changeRoleAction validate userId with z.string().uuid().
+// UUIDs: setCapsAction / changeRoleAction validate userId with z.string().guid().
 const OWNER = '00000000-0000-4000-8000-000000000001';
 const MANAGER = {
   id: '00000000-0000-4000-8000-000000000002',
@@ -271,6 +272,25 @@ describe('inviteMemberAction · invitation email', () => {
     // throwing when Resend is unset — the try/catch never fires, so emailSent
     // must still be false so the toast falls back to the copy-link variant.
     notifyInvitationMock.mockResolvedValue({ sent: false, skipped: 'no_client' });
+
+    const res = await inviteMemberAction({
+      email: 'agent@brokerage.com',
+      role: 'agent',
+    });
+
+    expect(res).toEqual({
+      ok: true,
+      inviteToken: 'tok_abc123',
+      emailSent: false,
+    });
+    expect(notifyInvitationMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns emailSent:false (never claims delivery) when the log provider only printed the link', async () => {
+    // notifyInvitation resolves { sent:false, skipped:'no_client' } WITHOUT
+    // throwing when Resend is unset — the try/catch never fires, so emailSent
+    // must still be false so the toast falls back to the copy-link variant.
+    notifyInvitationMock.mockResolvedValue({ sent: true, provider: 'log' });
 
     const res = await inviteMemberAction({
       email: 'agent@brokerage.com',

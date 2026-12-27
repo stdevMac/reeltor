@@ -23,6 +23,8 @@ export interface PlatformHealthInput {
   now: number;
   workerHeartbeatAt: string | null;
   waRunnerHeartbeatAt: string | null;
+  /** False when no external channel is configured, so no runner is expected. */
+  messagingEnabled?: boolean;
   backup: {
     at: string;
     offsite: boolean;
@@ -70,6 +72,10 @@ export function summarizePlatformHealth(input: PlatformHealthInput): {
     ['worker', 'Worker', input.workerHeartbeatAt],
     ['wa-runner', 'WhatsApp runner', input.waRunnerHeartbeatAt],
   ] as const) {
+    if (key === 'wa-runner' && input.messagingEnabled === false) {
+      rows.push({ key, label, state: 'ok', detail: 'not enabled' });
+      continue;
+    }
     const a = age(input.now, iso);
     rows.push({
       key,

@@ -19,6 +19,7 @@ import {
 import { assetProxyUrl, listingPhotoProxyUrl } from './share';
 import { campaignFromGenerationMeta } from './campaign';
 import { loadSamplePreview } from '../sample-preview';
+import { generativeTouchupAvailable } from '../generative-touchup';
 
 export interface MarketingCopyPack {
   description: string;
@@ -72,7 +73,8 @@ export async function loadMarketingPageData(userId: string, locale: string) {
     listMarketingPostPackagesForAgent(userId),
   ]);
   const postCredits = 999;
-  const touchupCredits = 999;
+  // No ledger here: 0 only means a generative finish cannot run at all.
+  const touchupCredits = (await generativeTouchupAvailable()) ? 999 : 0;
   const listings =
     scope.kind === 'organization' && scope.role !== 'agent'
       ? [

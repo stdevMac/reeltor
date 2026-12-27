@@ -288,7 +288,7 @@ describe('processClassifyPhoto durable scope', () => {
     expect(classifyPhoto).not.toHaveBeenCalled();
   });
 
-  it('keeps a proven pre-egress configuration failure pending until BullMQ exhausts attempts', async () => {
+  it('settles once, without retrying, when no vision model is configured', async () => {
     selectedRows.push({
       id: 'photo-1',
       listingId: 'listing-1',
@@ -308,11 +308,15 @@ describe('processClassifyPhoto durable scope', () => {
       );
     });
 
-    await expect(processClassifyPhoto(TEAM_JOB)).rejects.toThrow(
-      'classification_configuration_unavailable',
-    );
+    await expect(processClassifyPhoto(TEAM_JOB)).resolves.toEqual({
+      ok: false,
+      error: 'classification_configuration_unavailable',
+      skipped: true,
+    });
 
     expect(setCalls.at(-1)).toMatchObject({
+      classificationStatus: 'failed',
+      classificationError: 'classification_configuration_unavailable',
       classificationClaimToken: null,
       classificationClaimProtocolVersion: null,
       classificationClaimExpiresAt: null,
@@ -325,9 +329,6 @@ describe('processClassifyPhoto durable scope', () => {
         classificationProviderResult: null,
       }),
     );
-    expect(
-      setCalls.some((call) => call.classificationStatus === 'failed'),
-    ).toBe(false);
   });
 
   it('does not pay while another worker holds an unexpired generation claim', async () => {

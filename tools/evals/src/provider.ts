@@ -17,26 +17,26 @@ import {
   rewritePetPolicyAnswerWithoutEscalation,
   rewriteRentalIncomeAnswerWithoutDerivedAmount,
   type HistoryEntry,
-} from '../../conversation/src/build-prompt';
+} from '../../../packages/conversation/src/build-prompt';
 import {
   classifyResponse,
   MalformedLlmResponse,
   RESPONSE_JSON_SCHEMA,
-} from '../../conversation/src/classify-response';
+} from '../../../packages/conversation/src/classify-response';
 import {
   OpenRouterClient,
   type LlmClient,
-} from '../../conversation/src/llm-client';
-import type { ChatLocale } from '../../conversation/src/detect-locale';
-import { detectHumanIntent } from '../../conversation/src/detect-human-intent';
-import { detectConfidentialIntent } from '../../conversation/src/detect-confidential-intent';
-import { detectSensitiveHousingIntent } from '../../conversation/src/detect-sensitive-housing-intent';
-import { detectDocumentIntent, detectNegotiationIntent } from '../../conversation/src/detect-transaction-intent';
+} from '../../../packages/conversation/src/llm-client';
+import type { ChatLocale } from '../../../packages/conversation/src/detect-locale';
+import { detectHumanIntent } from '../../../packages/conversation/src/detect-human-intent';
+import { detectConfidentialIntent } from '../../../packages/conversation/src/detect-confidential-intent';
+import { detectSensitiveHousingIntent } from '../../../packages/conversation/src/detect-sensitive-housing-intent';
+import { detectDocumentIntent, detectNegotiationIntent } from '../../../packages/conversation/src/detect-transaction-intent';
 import {
   detectViewingIntent,
   hasRecentViewingIntent,
   hasViewingIntentWithAnswerableFactAsk,
-} from '../../conversation/src/detect-viewing-intent';
+} from '../../../packages/conversation/src/detect-viewing-intent';
 
 export interface CaseVars {
   locale: string;

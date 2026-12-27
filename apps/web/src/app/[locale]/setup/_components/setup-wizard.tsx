@@ -203,8 +203,7 @@ export function SetupWizard({
     return out;
   }
 
-  function mapSetupError(code?: string, message?: string): string {
-    if (message && !/^[a-z0-9_]+$/.test(message)) return message;
+  function mapSetupError(code?: string): string {
     switch (code) {
       case 'already_initialized':
         return t('errors.alreadyInitialized');
@@ -244,15 +243,12 @@ export function SetupWizard({
       });
 
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as {
-          error?: string;
-          message?: string;
-        };
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
         if (res.status === 404) {
           router.replace(`/${locale}/sign-in`);
           return;
         }
-        setError(mapSetupError(data.error, data.message));
+        setError(mapSetupError(data.error));
         setSubmitting(false);
         return;
       }
@@ -338,6 +334,7 @@ export function SetupWizard({
         {/* STEP 1 */}
         {step === 1 && (
           <form
+            method="post"
             onSubmit={(e) => {
               e.preventDefault();
               setEmailTouched(true);
@@ -471,6 +468,7 @@ export function SetupWizard({
         {/* STEP 2 */}
         {step === 2 && (
           <form
+            method="post"
             onSubmit={(e) => {
               e.preventDefault();
               setStep(3);
@@ -587,6 +585,7 @@ export function SetupWizard({
         {/* STEP 3 */}
         {step === 3 && (
           <form
+            method="post"
             onSubmit={(e) => {
               e.preventDefault();
               setStep(4);
@@ -812,7 +811,7 @@ export function SetupWizard({
 
         {/* STEP 4 */}
         {step === 4 && (
-          <form onSubmit={handleLaunch} className="space-y-6">
+          <form method="post" onSubmit={handleLaunch} className="space-y-6">
             <div>
               <h2 className="font-display text-xl font-medium text-neutral-50">
                 {t('ready.title', { brand: displayBrand })}

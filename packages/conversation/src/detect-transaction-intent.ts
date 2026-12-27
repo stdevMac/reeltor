@@ -14,8 +14,9 @@ export function detectNegotiationIntent(text: string): boolean {
 }
 
 export function detectDocumentIntent(text: string): boolean {
+  // "planta baja/alta" is a floor ("¿es planta baja?"), not a floor plan.
   const t = fold(text);
-  return /\b(floor\s+plan|planos?|planta|escritura|title\s+deed|bylaws?|reglamento|regulamento|documentos?)\b/u.test(
+  return /\b(floor\s+plan|planos?|planta(?!\s+(?:baja|alta)\b)|escritura|title\s+deed|bylaws?|reglamento|regulamento|documentos?)\b/u.test(
     t,
   );
 }

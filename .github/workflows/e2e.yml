@@ -53,6 +53,12 @@ jobs:
             exit 1
           fi
 
+      - name: Admin CLI works inside the shipped worker image
+        working-directory: deploy
+        run: |
+          docker compose exec -T worker node_modules/.bin/tsx scripts/admin-cli.ts \
+            invite --email teammate@example.com | grep -q '"ok":true'
+
       - name: Run backup and verified atomic restore drill
         working-directory: deploy
         run: |

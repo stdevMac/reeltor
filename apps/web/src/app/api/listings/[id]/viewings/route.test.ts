@@ -174,6 +174,8 @@ describe('POST /api/listings/:id/viewings', () => {
     const listingId = await seedListing();
     const prev = process.env.TURNSTILE_SECRET_KEY;
     process.env.TURNSTILE_SECRET_KEY = 'test-secret';
+    const prevProvider = process.env.CAPTCHA_PROVIDER;
+    process.env.CAPTCHA_PROVIDER = 'turnstile';
     try {
       const res = await call(listingId, {
         name: 'Ana',
@@ -188,6 +190,8 @@ describe('POST /api/listings/:id/viewings', () => {
       const rows = await db.select().from(viewings);
       expect(rows).toHaveLength(0);
     } finally {
+      if (prevProvider === undefined) delete process.env.CAPTCHA_PROVIDER;
+      else process.env.CAPTCHA_PROVIDER = prevProvider;
       if (prev === undefined) delete process.env.TURNSTILE_SECRET_KEY;
       else process.env.TURNSTILE_SECRET_KEY = prev;
     }
@@ -228,9 +232,18 @@ describe('POST /api/listings/:id/viewings', () => {
       startAt: slots[0]!.startUtc.toISOString(),
     });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { ok?: boolean; viewingId?: string };
+    const body = (await res.json()) as {
+      ok?: boolean;
+      viewingId?: string;
+      startAtIso?: string;
+      endAtIso?: string;
+      heldUntilIso?: string;
+    };
     expect(body.ok).toBe(true);
     expect(body.viewingId).toBeTruthy();
+    expect(body.startAtIso).toBe(slots[0]!.startUtc.toISOString());
+    expect(body.endAtIso).toBe(slots[0]!.endUtc.toISOString());
+    expect(body.heldUntilIso).toBeTruthy();
     // The per-agent ceiling key must have been checked.
     expect(rateLimitKeys.some((k) => k.startsWith('viewing-book-agent:'))).toBe(
       true,
@@ -394,9 +407,18 @@ describe('POST /api/listings/:id/viewings', () => {
       startAt: slots[0]!.startUtc.toISOString(),
     });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { ok?: boolean; viewingId?: string };
+    const body = (await res.json()) as {
+      ok?: boolean;
+      viewingId?: string;
+      startAtIso?: string;
+      endAtIso?: string;
+      heldUntilIso?: string;
+    };
     expect(body.ok).toBe(true);
     expect(body.viewingId).toBeTruthy();
+    expect(body.startAtIso).toBe(slots[0]!.startUtc.toISOString());
+    expect(body.endAtIso).toBe(slots[0]!.endUtc.toISOString());
+    expect(body.heldUntilIso).toBeTruthy();
     expect(await db.select().from(viewings)).toHaveLength(1);
     const intents = await db
       .select()

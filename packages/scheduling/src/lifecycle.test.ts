@@ -78,6 +78,13 @@ describe('lifecycle', () => {
     expect(out?.status).toBe('confirmed');
     expect(out?.decidedAt).not.toBeNull();
   });
+  it('gives the buyer a manage link with the request and keeps it on approval', async () => {
+    const userId = await newUser();
+    const v = await pending(userId, '2026-07-01T19:00:00Z');
+    expect(v.buyerToken).toMatch(/^[a-f0-9]{32}$/);
+    const out = await approveViewing(v.id, await resolveWorkspaceScope(userId));
+    expect(out?.buyerToken).toBe(v.buyerToken);
+  });
   it('decline reopens the slot (another hold can be placed)', async () => {
     const userId = await newUser();
     const v = await pending(userId, '2026-07-02T17:00:00Z');

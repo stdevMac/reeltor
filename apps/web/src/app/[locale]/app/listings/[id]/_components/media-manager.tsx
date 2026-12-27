@@ -8,8 +8,10 @@ import {
   useState,
   useTransition,
 } from "react";
+import { useSearchParams } from "next/navigation";
 import type { DragEndEvent } from "@dnd-kit/core";
 import { CircleNotch } from "@phosphor-icons/react";
+import { attachPortalPhotos } from "./attach-portal-photos";
 import { applyReorder, persistPhotoOrder } from "./photo-reorder";
 import { filterByCategory } from "./media-categories";
 import type { Photo } from "./media-types";
@@ -27,6 +29,12 @@ import { APP_CARD, APP_EYEBROW } from "@/components/app-chrome";
 const MAX_FILE_MB = 20;
 const MAX_FILES_PER_BATCH = 20;
 
+/** fetch() that turns a dropped connection into a failed response, so every
+ *  caller rolls back and shows its localized error instead of throwing. */
+function fetchOrFail(input: string, init?: RequestInit): Promise<Response> {
+  return fetch(input, init).catch(() => new Response(null, { status: 503 }));
+}
+
 export interface MediaManagerLabels extends EditorLabels {
   title: string;
   empty: string;
@@ -34,10 +42,17 @@ export interface MediaManagerLabels extends EditorLabels {
   uploading: string;
   importFromUrl: string;
   importFromUrlHint: string;
+  portalImport: {
+    importing: string;
+    failed: string;
+    noPhotos: string;
+    timeout: string;
+  };
   portalPaste: PortalLinkPasteLabels;
   classify: string;
   classifying: string;
   classificationPending: string;
+  classificationNeedsModel: string;
   classificationFailed: string;
   classificationRetryHint: string;
   reorderHint: string;
@@ -90,6 +105,7 @@ export function MediaManager({
   billingHref,
   locale,
   listingHref,
+  generativeEnabled,
 }: {
   listingId: string;
   labels: MediaManagerLabels;
@@ -101,6 +117,8 @@ export function MediaManager({
   locale?: string;
   /** Listing detail path used as the portal-paste return destination. */
   listingHref?: string;
+  /** Whether this instance can run generative (non-Sharp) photo edits. */
+  generativeEnabled?: boolean;
 }) {
   const hasInitialPhotos = initialPhotos !== undefined;
   const [photos, setPhotos] = useState<Photo[]>(initialPhotos ?? []);
@@ -184,6 +202,43 @@ export function MediaManager({
     void fetchPhotos(!hasInitialPhotos);
   }, [fetchPhotos, hasInitialPhotos]);
 
+  // Portal paste returns here as `?photoImportId=<id>`: wait for the worker, then
+  // attach the gallery to this listing.
+  const photoImportId = useSearchParams()?.get("photoImportId") ?? null;
+  const [portalImporting, setPortalImporting] = useState(false);
+  const portalImportLabels = labels.portalImport;
+  const viewerReadOnlyLabel = labels.viewerReadOnly;
+  useEffect(() => {
+    if (!photoImportId || readOnly) return;
+    let cancelled = false;
+    void (async () => {
+      setPortalImporting(true);
+      setPortalPasteOpen(false);
+      setErr(null);
+      setErrBilling(false);
+      const outcome = await attachPortalPhotos(listingId, photoImportId, {
+        isCancelled: () => cancelled,
+      });
+      if (outcome === "cancelled" || cancelled) return;
+      await fetchPhotos(false);
+      if (cancelled) return;
+      setPortalImporting(false);
+      if (outcome === "no_photos") setErr(portalImportLabels.noPhotos);
+      else if (outcome === "timeout") setErr(portalImportLabels.timeout);
+      else if (outcome === "viewer_read_only") setErr(viewerReadOnlyLabel);
+      else if (outcome === "failed") setErr(portalImportLabels.failed);
+      // Drop the param so a reload does not attach the same gallery twice.
+      const url = new URL(window.location.href);
+      url.searchParams.delete("photoImportId");
+      window.history.replaceState(null, "", url);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Labels are server-rendered strings; only a new import id restarts this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photoImportId, listingId, readOnly, fetchPhotos]);
+
   async function handleFiles(files: FileList | null) {
     if (readOnly) return;
     if (!files || files.length === 0) return;
@@ -201,7 +256,7 @@ export function MediaManager({
     setUploading(true);
     try {
       for (const file of arr) {
-        const presign = await fetch("/api/upload-url", {
+        const presign = await fetchOrFail("/api/upload-url", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -219,7 +274,7 @@ export function MediaManager({
           url: string;
           intentToken: string;
         };
-        const put = await fetch(url, {
+        const put = await fetchOrFail(url, {
           method: "PUT",
           headers: { "content-type": file.type || "image/jpeg" },
           body: file,
@@ -233,7 +288,7 @@ export function MediaManager({
           );
           break;
         }
-        const reg = await fetch(`/api/listings/${listingId}/photos`, {
+        const reg = await fetchOrFail(`/api/listings/${listingId}/photos`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ r2Key: key, intentToken }),
@@ -258,7 +313,7 @@ export function MediaManager({
       ),
     );
     startTransition(async () => {
-      const res = await fetch(`/api/listings/${listingId}/photos/${photo.id}`, {
+      const res = await fetchOrFail(`/api/listings/${listingId}/photos/${photo.id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ isPublic: !photo.isPublic }),
@@ -283,7 +338,7 @@ export function MediaManager({
       setActiveId(next[idx]?.id ?? next[idx - 1]?.id ?? next[0]?.id ?? null);
     }
     startTransition(async () => {
-      const res = await fetch(`/api/listings/${listingId}/photos/${photoId}`, {
+      const res = await fetchOrFail(`/api/listings/${listingId}/photos/${photoId}`, {
         method: "DELETE",
       });
       if (!res.ok) {
@@ -301,7 +356,7 @@ export function MediaManager({
         p.id === photo.id ? { ...p, touchedUpR2Key: null, touchedUrl: null } : p,
       ),
     );
-    const res = await fetch(`/api/listings/${listingId}/photos/${photo.id}`, {
+    const res = await fetchOrFail(`/api/listings/${listingId}/photos/${photo.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ touchedUpR2Key: null }),
@@ -315,7 +370,7 @@ export function MediaManager({
     clearError();
     setBusyPreset(preset);
     try {
-      const res = await fetch(
+      const res = await fetchOrFail(
         `/api/listings/${listingId}/photos/${photo.id}/touchup`,
         {
           method: "POST",
@@ -377,7 +432,7 @@ export function MediaManager({
           : p,
       ),
     );
-    const res = await fetch(`/api/listings/${listingId}/photos/${photo.id}`, {
+    const res = await fetchOrFail(`/api/listings/${listingId}/photos/${photo.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ roomTag: tag }),
@@ -417,7 +472,7 @@ export function MediaManager({
     setClassifying(true);
     clearError();
     try {
-      const res = await fetch(`/api/listings/${listingId}/photos/classify`, {
+      const res = await fetchOrFail(`/api/listings/${listingId}/photos/classify`, {
         method: "POST",
       });
       if (!res.ok) {
@@ -588,7 +643,7 @@ export function MediaManager({
           <PortalLinkPaste
             locale={locale}
             labels={labels.portalPaste}
-            destinationHref={`${listingHref}?photoImportId={id}`}
+            destinationHref={`${listingHref}?tab=photos&photoImportId={id}`}
           />
           <p className="mt-2 text-xs text-neutral-400">
             {labels.importFromUrlHint}
@@ -596,8 +651,23 @@ export function MediaManager({
         </div>
       )}
 
+      {portalImporting && (
+        <p
+          role="status"
+          className="mt-3 inline-flex items-center gap-1.5 text-xs text-neutral-300"
+        >
+          <CircleNotch
+            size={12}
+            weight="bold"
+            aria-hidden="true"
+            className="animate-spin motion-reduce:animate-none"
+          />
+          {labels.portalImport.importing}
+        </p>
+      )}
+
       {err && (
-        <p className="mt-3 text-xs text-rose-300">
+        <p role="alert" className="mt-3 text-xs text-rose-300">
           {err}
           {errBilling && billingHref && (
             <a
@@ -669,6 +739,7 @@ export function MediaManager({
                 isCover={!!activePhoto && activePhoto.id === coverId}
                 busyPreset={busyPreset}
                 locale={locale}
+                generativeEnabled={generativeEnabled}
                 labels={labels}
                 onRoomTag={changeRoomTag}
                 onTouchup={touchup}
@@ -688,6 +759,8 @@ export function MediaManager({
                 reorderHint: labels.reorderHint,
                 cover: labels.cover,
                 aiBadge: labels.aiBadge,
+                prev: labels.prevPhoto,
+                next: labels.nextPhoto,
               }}
               onSelect={setActiveId}
               onDragEnd={(e) => void handleDragEnd(e)}

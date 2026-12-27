@@ -78,6 +78,8 @@ interface Props {
   marketLabels: Record<MarketCode, string>;
   sampleVideoUrl: string | null;
   paid: boolean;
+  /** Whether WhatsApp transport is enabled; false allows skipping the phone step. */
+  whatsappEnabled?: boolean;
   /** Read-only team member. Orthogonal to `paid`: access is inherited from the
    *  owner's plan, so a viewer is `paid` and still refused on every write. */
   viewer: boolean;
@@ -115,6 +117,7 @@ export function InterviewChat({
   marketLabels,
   sampleVideoUrl,
   paid,
+  whatsappEnabled = true,
   viewer,
   teamIntent = false,
   billingHref,
@@ -140,6 +143,7 @@ export function InterviewChat({
   const [listingUrl, setListingUrl] = useState(initial?.listingUrl ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<InterviewErrorCode | null>(null);
+  const [importedId, setImportedId] = useState<string | null>(null);
 
   // A2: restore an in-progress draft (per user). Runs once on mount; the
   // profile prefill above is the base, a saved draft wins on top of it.
@@ -246,9 +250,14 @@ export function InterviewChat({
     ? { href: companyListingsHref, label: labels.wowCtaViewer }
     : teamIntent && paid && welcomeTeamHref
       ? { href: welcomeTeamHref, label: labels.wowCtaTeam ?? labels.wowCtaPaid }
-      : paid
-        ? { href: listingsNewHref, label: labels.wowCtaPaid }
-        : { href: billingHref, label: labels.wowCta };
+      : paid && importedId
+        ? {
+            href: `${listingsNewHref}?importId=${encodeURIComponent(importedId)}`,
+            label: labels.wowCtaImported ?? 'Review your imported listing',
+          }
+        : paid
+          ? { href: listingsNewHref, label: labels.wowCtaPaid }
+          : { href: billingHref, label: labels.wowCta };
   const title = labels.title ?? labels.metadataTitle;
   const marketDetectedText = marketDetectedLabel.replace(
     '{market}',
@@ -258,7 +267,7 @@ export function InterviewChat({
     ? { duration: 0 }
     : { type: 'spring' as const, stiffness: 340, damping: 32 };
 
-  async function submit(url: string) {
+  async function submit(url: string, opts?: { skipPhone?: boolean }) {
     setSubmitting(true);
     setError(null);
     let res: Awaited<ReturnType<typeof action>>;
@@ -269,7 +278,7 @@ export function InterviewChat({
         specialty: specialty.trim() || undefined,
         city: city.trim(),
         languages,
-        personalWhatsappE164: normalizedPhone ?? '',
+        personalWhatsappE164: opts?.skipPhone ? '' : (normalizedPhone ?? ''),
         listingUrl: normalizeInterviewListingUrl(url) || undefined,
         locale,
         aiName: aiName.trim() || undefined,
@@ -281,6 +290,7 @@ export function InterviewChat({
     }
     setSubmitting(false);
     if (res.ok) {
+      setImportedId(res.importId ?? null);
       try {
         window.localStorage.removeItem(draftKey(userId));
       } catch {
@@ -353,212 +363,281 @@ export function InterviewChat({
             transition={motionTransition}
           >
             {step === 'name' && (
-              <Question prompt={labels.nameQ}>
-                <input
-                  id="interview-name"
-                  aria-label={labels.nameLabel ?? labels.nameQ}
-                  autoFocus
-                  autoComplete="name"
-                  value={name}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    clearErrorOwnedBy('name');
-                  }}
-                  className={`${APP_INPUT} py-2.5`}
-                />
-                <label className="mt-3 grid gap-1.5">
-                  <span className="text-xs font-medium text-neutral-300">
-                    {labels.aiName}
-                  </span>
+              <form
+                method="post"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (name.trim().length >= 2) go(nextStep('name'));
+                }}
+              >
+                <Question prompt={labels.nameQ}>
                   <input
-                    id="interview-ai-name"
-                    name="aiName"
-                    type="text"
-                    maxLength={40}
-                    aria-label={labels.aiName}
-                    value={aiName}
-                    placeholder={labels.aiNamePlaceholder}
-                    onChange={(e) => setAiName(e.target.value)}
+                    id="interview-name"
+                    aria-label={labels.nameLabel ?? labels.nameQ}
+                    autoFocus
+                    autoComplete="name"
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      clearErrorOwnedBy('name');
+                    }}
                     className={`${APP_INPUT} py-2.5`}
                   />
-                  <span className="text-xs leading-snug text-neutral-400">
-                    {labels.aiNameHint}
-                  </span>
-                </label>
-                <NextBtn disabled={name.trim().length < 2} label={labels.next} onClick={() => go(nextStep('name'))} />
-              </Question>
+                  <label className="mt-3 grid gap-1.5">
+                    <span className="text-xs font-medium text-neutral-300">
+                      {labels.aiName}
+                    </span>
+                    <input
+                      id="interview-ai-name"
+                      name="aiName"
+                      type="text"
+                      maxLength={40}
+                      aria-label={labels.aiName}
+                      value={aiName}
+                      placeholder={labels.aiNamePlaceholder}
+                      onChange={(e) => setAiName(e.target.value)}
+                      className={`${APP_INPUT} py-2.5`}
+                    />
+                    <span className="text-xs leading-snug text-neutral-400">
+                      {labels.aiNameHint}
+                    </span>
+                  </label>
+                  <NextBtn type="submit" disabled={name.trim().length < 2} label={labels.next} />
+                </Question>
+              </form>
             )}
 
             {step === 'listing' && (
-              <Question prompt={labels.listingQ}>
-                {/* This message is the ONLY thing that explains the disabled
-                    Next below it, so it has to be announced and bound to the
-                    field: unlabelled, a screen-reader user meets a dead button
-                    with no stated reason. */}
-                <input
-                  aria-label={labels.listingLabel ?? labels.listingQ}
-                  aria-invalid={listingUrlInvalid}
-                  aria-describedby={
-                    listingUrlInvalid ? 'interview-listing-error' : 'interview-listing-help'
-                  }
-                  value={listingUrl}
-                  placeholder={labels.listingPlaceholder}
-                  onChange={(e) => {
-                    setListingUrl(e.target.value);
-                    clearErrorOwnedBy('listing');
-                  }}
-                  className={`${APP_INPUT} py-2.5`}
-                />
-                <p id="interview-listing-help" className="text-xs leading-snug text-neutral-400">
-                  {labels.listingHelp}
-                </p>
-                {listingUrlInvalid && (
-                  <p id="interview-listing-error" role="alert" className="text-sm text-rose-300">
-                    {labels.errorInvalidListing}
-                  </p>
-                )}
-                <Row>
-                  <BackBtn label={labels.back} onClick={() => go(prevStep('listing'))} />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setListingUrl('');
-                      go(nextStep('listing'));
+              <form
+                method="post"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!listingUrlInvalid) go(nextStep('listing'));
+                }}
+              >
+                <Question prompt={labels.listingQ}>
+                  {/* This message is the ONLY thing that explains the disabled
+                      Next below it, so it has to be announced and bound to the
+                      field: unlabelled, a screen-reader user meets a dead button
+                      with no stated reason. */}
+                  <input
+                    aria-label={labels.listingLabel ?? labels.listingQ}
+                    aria-invalid={listingUrlInvalid}
+                    aria-describedby={
+                      listingUrlInvalid ? 'interview-listing-error' : 'interview-listing-help'
+                    }
+                    value={listingUrl}
+                    placeholder={labels.listingPlaceholder}
+                    onChange={(e) => {
+                      setListingUrl(e.target.value);
+                      clearErrorOwnedBy('listing');
                     }}
-                    className={`${APP_BTN_GHOST} underline underline-offset-4`}
-                  >
-                    {labels.listingSkip}
-                  </button>
-                  <NextBtn
-                    disabled={listingUrlInvalid}
-                    label={labels.next}
-                    onClick={() => go(nextStep('listing'))}
+                    className={`${APP_INPUT} py-2.5`}
                   />
-                </Row>
-              </Question>
+                  <p id="interview-listing-help" className="text-xs leading-snug text-neutral-400">
+                    {labels.listingHelp}
+                  </p>
+                  {listingUrlInvalid && (
+                    <p id="interview-listing-error" role="alert" className="text-sm text-rose-300">
+                      {labels.errorInvalidListing}
+                    </p>
+                  )}
+                  <Row>
+                    <BackBtn label={labels.back} onClick={() => go(prevStep('listing'))} />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setListingUrl('');
+                        go(nextStep('listing'));
+                      }}
+                      className={`${APP_BTN_GHOST} underline underline-offset-4`}
+                    >
+                      {labels.listingSkip}
+                    </button>
+                    <NextBtn
+                      type="submit"
+                      disabled={listingUrlInvalid}
+                      label={labels.next}
+                    />
+                  </Row>
+                </Question>
+              </form>
             )}
 
             {step === 'focus' && (
-              <Question prompt={labels.focusQ}>
-                <div className="flex flex-wrap gap-2">
-                  {(['buyer_side', 'listing_side', 'both'] as Focus[]).map((f) => (
-                    <button
-                      key={f}
-                      type="button"
-                      aria-pressed={focus === f}
-                      onClick={() => setFocus(f)}
-                      className={`min-h-10 rounded-lg border px-4 py-2 text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ${focus === f ? 'border-sand-300/50 bg-sand-300/[0.12] text-sand-100' : 'border-white/[0.08] bg-surface-elevated text-neutral-300 hover:border-white/[0.16] hover:bg-surface-hover'}`}
-                    >
-                      {f === 'buyer_side' ? labels.focusBuyer : f === 'listing_side' ? labels.focusListing : labels.focusBoth}
-                    </button>
-                  ))}
-                </div>
-                <label className="mt-3 grid gap-1.5">
-                  <span className="text-xs font-medium text-neutral-300">
-                    {labels.specialtyLabel}
-                  </span>
-                  <input
-                    value={specialty}
-                    placeholder={labels.specialtyPlaceholder}
-                    onChange={(e) => setSpecialty(e.target.value)}
-                    className={`${APP_INPUT} py-2.5`}
-                  />
-                  <span className="text-xs leading-snug text-neutral-400">
-                    {labels.specialtyHelp}
-                  </span>
-                </label>
-                <Row>
-                  <BackBtn label={labels.back} onClick={() => go(prevStep('focus'))} />
-                  <NextBtn disabled={!focus} label={labels.next} onClick={() => go(nextStep('focus'))} />
-                </Row>
-              </Question>
+              <form
+                method="post"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (focus) go(nextStep('focus'));
+                }}
+              >
+                <Question prompt={labels.focusQ}>
+                  <div className="flex flex-wrap gap-2">
+                    {(['buyer_side', 'listing_side', 'both'] as Focus[]).map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        aria-pressed={focus === f}
+                        onClick={() => setFocus(f)}
+                        className={`min-h-10 rounded-lg border px-4 py-2 text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ${focus === f ? 'border-sand-300/50 bg-sand-300/[0.12] text-sand-100' : 'border-white/[0.08] bg-surface-elevated text-neutral-300 hover:border-white/[0.16] hover:bg-surface-hover'}`}
+                      >
+                        {f === 'buyer_side' ? labels.focusBuyer : f === 'listing_side' ? labels.focusListing : labels.focusBoth}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="mt-3 grid gap-1.5">
+                    <span className="text-xs font-medium text-neutral-300">
+                      {labels.specialtyLabel}
+                    </span>
+                    <input
+                      value={specialty}
+                      placeholder={labels.specialtyPlaceholder}
+                      onChange={(e) => setSpecialty(e.target.value)}
+                      className={`${APP_INPUT} py-2.5`}
+                    />
+                    <span className="text-xs leading-snug text-neutral-400">
+                      {labels.specialtyHelp}
+                    </span>
+                  </label>
+                  <Row>
+                    <BackBtn label={labels.back} onClick={() => go(prevStep('focus'))} />
+                    <NextBtn type="submit" disabled={!focus} label={labels.next} />
+                  </Row>
+                </Question>
+              </form>
             )}
 
             {step === 'where' && (
-              <Question prompt={labels.whereQ}>
-                <input
-                  aria-label={labels.cityLabel ?? labels.whereQ}
-                  autoFocus
-                  value={city}
-                  placeholder={labels.wherePlaceholder}
-                  onChange={(e) => {
-                    setCity(e.target.value);
-                    clearErrorOwnedBy('where');
-                  }}
-                  className={`${APP_INPUT} py-2.5`}
-                />
-                <Row>
-                  <BackBtn label={labels.back} onClick={() => go(prevStep('where'))} />
-                  <NextBtn disabled={city.trim().length < 1} label={labels.next} onClick={() => go(nextStep('where'))} />
-                </Row>
-              </Question>
+              <form
+                method="post"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (city.trim().length >= 1) go(nextStep('where'));
+                }}
+              >
+                <Question prompt={labels.whereQ}>
+                  <input
+                    aria-label={labels.cityLabel ?? labels.whereQ}
+                    autoFocus
+                    value={city}
+                    placeholder={labels.wherePlaceholder}
+                    onChange={(e) => {
+                      setCity(e.target.value);
+                      clearErrorOwnedBy('where');
+                    }}
+                    className={`${APP_INPUT} py-2.5`}
+                  />
+                  <Row>
+                    <BackBtn label={labels.back} onClick={() => go(prevStep('where'))} />
+                    <NextBtn type="submit" disabled={city.trim().length < 1} label={labels.next} />
+                  </Row>
+                </Question>
+              </form>
             )}
 
             {step === 'lang' && (
-              <Question prompt={labels.langQ}>
-                <p className="rounded-xl border border-sand-300/20 bg-sand-300/[0.06] px-4 py-3 text-sm leading-relaxed text-sand-100">
-                  {marketDetectedText}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {LANG_OPTIONS.map((code) => {
-                    const on = languages.includes(code);
-                    return (
-                      <button
-                        key={code}
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() => setLanguages((prev) => (on ? prev.filter((c) => c !== code) : [...prev, code]))}
-                        className={`min-h-10 rounded-lg border px-4 py-2 text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ${on ? 'border-sand-300/50 bg-sand-300/[0.12] text-sand-100' : 'border-white/[0.08] bg-surface-elevated text-neutral-300 hover:border-white/[0.16] hover:bg-surface-hover'}`}
-                      >
-                        {LANG_NAME[code]}
-                      </button>
-                    );
-                  })}
-                </div>
-                <Row>
-                  <BackBtn label={labels.back} onClick={() => go(prevStep('lang'))} />
-                  <NextBtn disabled={languages.length === 0} label={labels.next} onClick={() => go(nextStep('lang'))} />
-                </Row>
-              </Question>
+              <form
+                method="post"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (languages.length > 0) go(nextStep('lang'));
+                }}
+              >
+                <Question prompt={labels.langQ}>
+                  <p className="rounded-xl border border-sand-300/20 bg-sand-300/[0.06] px-4 py-3 text-sm leading-relaxed text-sand-100">
+                    {marketDetectedText}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {LANG_OPTIONS.map((code) => {
+                      const on = languages.includes(code);
+                      return (
+                        <button
+                          key={code}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => setLanguages((prev) => (on ? prev.filter((c) => c !== code) : [...prev, code]))}
+                          className={`min-h-10 rounded-lg border px-4 py-2 text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ${on ? 'border-sand-300/50 bg-sand-300/[0.12] text-sand-100' : 'border-white/[0.08] bg-surface-elevated text-neutral-300 hover:border-white/[0.16] hover:bg-surface-hover'}`}
+                        >
+                          {LANG_NAME[code]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <Row>
+                    <BackBtn label={labels.back} onClick={() => go(prevStep('lang'))} />
+                    <NextBtn type="submit" disabled={languages.length === 0} label={labels.next} />
+                  </Row>
+                </Question>
+              </form>
             )}
 
-            {step === 'phone' && (
-              <Question prompt={labels.phoneQ}>
-                <input
-                  aria-label={labels.phoneLabel ?? labels.phoneQ}
-                  aria-describedby={phoneInvalid ? 'interview-phone-error' : 'interview-phone-help'}
-                  aria-invalid={phoneInvalid || undefined}
-                  autoFocus
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  name="tel"
-                  value={personalWhatsappE164}
-                  placeholder={labels.phonePlaceholder}
-                  onChange={(e) => {
-                    setPersonalWhatsappE164(e.target.value);
-                    clearErrorOwnedBy('phone');
+            {step === 'phone' && (() => {
+              const phoneEmpty = personalWhatsappE164.trim() === '';
+              const canSubmitPhone =
+                !submitting &&
+                (whatsappEnabled
+                  ? Boolean(normalizedPhone)
+                  : phoneEmpty || Boolean(normalizedPhone));
+              return (
+                <form
+                  method="post"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (canSubmitPhone) void submit(listingUrl);
                   }}
-                  className={`${APP_INPUT} py-2.5`}
-                />
-                <p id="interview-phone-help" className="text-xs leading-snug text-neutral-400">
-                  {labels.phoneHelp}
-                </p>
-                {phoneInvalid && (
-                  <p id="interview-phone-error" role="alert" className="text-sm text-rose-300">
-                    {labels.errorInvalidPhone}
-                  </p>
-                )}
-                <Row>
-                  <BackBtn label={labels.back} onClick={() => go(prevStep('phone'))} />
-                  <NextBtn
-                    disabled={!normalizedPhone || submitting}
-                    label={submitting ? labels.saving : labels.next}
-                    onClick={() => void submit(listingUrl)}
-                  />
-                </Row>
-              </Question>
-            )}
+                >
+                  <Question prompt={labels.phoneQ}>
+                    <input
+                      aria-label={labels.phoneLabel ?? labels.phoneQ}
+                      aria-describedby={phoneInvalid ? 'interview-phone-error' : 'interview-phone-help'}
+                      aria-invalid={phoneInvalid || undefined}
+                      autoFocus
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      name="tel"
+                      value={personalWhatsappE164}
+                      placeholder={labels.phonePlaceholder}
+                      onChange={(e) => {
+                        setPersonalWhatsappE164(e.target.value);
+                        clearErrorOwnedBy('phone');
+                      }}
+                      className={`${APP_INPUT} py-2.5`}
+                    />
+                    <p id="interview-phone-help" className="text-xs leading-snug text-neutral-400">
+                      {labels.phoneHelp}
+                    </p>
+                    {phoneInvalid && (
+                      <p id="interview-phone-error" role="alert" className="text-sm text-rose-300">
+                        {labels.errorInvalidPhone}
+                      </p>
+                    )}
+                    <Row>
+                      <BackBtn label={labels.back} onClick={() => go(prevStep('phone'))} />
+                      {!whatsappEnabled && (
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => {
+                            setPersonalWhatsappE164('');
+                            void submit(listingUrl, { skipPhone: true });
+                          }}
+                          className={`${APP_BTN_GHOST} underline underline-offset-4`}
+                        >
+                          {labels.phoneSkip ?? 'Skip for now'}
+                        </button>
+                      )}
+                      <NextBtn
+                        type="submit"
+                        disabled={!canSubmitPhone}
+                        label={submitting ? labels.saving : labels.next}
+                      />
+                    </Row>
+                  </Question>
+                </form>
+              );
+            })()}
 
             {step === 'wow' && (
               <div className="flex flex-col gap-4">
@@ -618,10 +697,20 @@ function Question({ prompt, children }: { prompt: string; children: React.ReactN
 function Row({ children }: { children: React.ReactNode }) {
   return <div className="mt-4 flex items-center justify-between gap-3">{children}</div>;
 }
-function NextBtn({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
+function NextBtn({
+  label,
+  onClick,
+  disabled,
+  type = 'button',
+}: {
+  label: string;
+  onClick?: () => void;
+  disabled?: boolean;
+  type?: 'button' | 'submit';
+}) {
   return (
     <button
-      type="button"
+      type={type}
       onClick={onClick}
       disabled={disabled}
       className={APP_BTN_PRIMARY}

@@ -596,4 +596,18 @@ describe('POST /api/listing-chat/contact', () => {
     );
     expect(res.status).toBe(404);
   });
+
+  it('confirms in the page language when the conversation has no locale yet', async () => {
+    await seed();
+    const res = await POST(
+      buildRequest({
+        sessionId: SESSION_ID,
+        listingSlug: 'my-listing',
+        name: 'Juan',
+        phone: '11 5555 4444',
+        locale: 'en',
+      }),
+    );
+    expect(((await res.json()) as { reply: string }).reply).toMatch(/^Done!/);
+  });
 });

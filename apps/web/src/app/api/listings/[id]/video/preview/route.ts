@@ -23,8 +23,8 @@ import { CLOSING_TEMPLATES, DEFAULT_CLOSING_TEMPLATE, isClosingTemplate } from '
 import { buildScript } from '@reeltor/media/voiceover';
 import { localeToLang, SUPPORTED_LANGUAGES, type Lang } from '@reeltor/media/voiceover-i18n';
 import { publicDownload } from '@reeltor/storage-notify/r2';
-import type { ListingMeta, AgentCard } from '@reeltor/media/types';
-import { buildOverlayPrice } from '@/lib/overlay-price';
+import type { AgentCard } from '@reeltor/media/types';
+import { listingVideoMeta } from '@/lib/listing-video-meta';
 
 export const runtime = 'nodejs';
 
@@ -105,13 +105,16 @@ export const POST = withAuth(async (
       id: listings.id,
       isSample: listings.isSample,
       addressPublicPart: listings.addressPublicPart,
-      addressFull: listings.addressFull,
+      neighborhood: listings.neighborhood,
+      propertyType: listings.propertyType,
+      slug: listings.slug,
       priceCents: listings.priceCents,
       currency: listings.currency,
       market: listings.market,
       beds: listings.beds,
       baths: listings.baths,
       m2: listings.m2,
+      fieldVisibility: listings.fieldVisibility,
     })
     .from(listings)
     .where(
@@ -137,16 +140,8 @@ export const POST = withAuth(async (
     return NextResponse.json({ error: 'no photos' }, { status: 422 });
   }
 
-  // Build listing meta. Group the overlay price by the listing's MARKET locale
-  // (es-AR → 280.000), not hardcoded en-US commas — matches the create route
-  // and every other money surface (L16).
-  const meta: ListingMeta = {
-    address: listing.addressPublicPart ?? listing.addressFull ?? '',
-    price: buildOverlayPrice(listing.priceCents, listing.currency, listing.market),
-    beds: listing.beds ?? undefined,
-    baths: listing.baths ?? undefined,
-    sqm: listing.m2 ?? undefined,
-  };
+  // The same facts the real render gets.
+  const meta = listingVideoMeta(listing);
 
   // Load agent profile
   const [profile] = await db
@@ -164,7 +159,7 @@ export const POST = withAuth(async (
   const brandName = (await resolveBrandName(user.id)) ?? undefined;
 
   // Render overlay preview (base64 PNG)
-  const overlayBuf = await renderOverlayPng(meta, { brandName });
+  const overlayBuf = await renderOverlayPng(meta, { brandName, lang });
 
   // Render closing card preview
   const card: AgentCard = {
@@ -178,7 +173,7 @@ export const POST = withAuth(async (
     CLOSING_TEMPLATES.map(async (template) => ({
       template,
       url: `data:image/png;base64,${(
-        await renderClosingCardPng(card, { template, aspect: '16:9' })
+        await renderClosingCardPng(card, { template, aspect: '16:9', lang })
       ).toString('base64')}`,
     })),
   );

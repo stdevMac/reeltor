@@ -13,6 +13,16 @@ describe('sanitizeCallbackUrl', () => {
   it('rejects protocol-relative URLs (open redirect)', () => {
     expect(sanitizeCallbackUrl('//evil.test/phish')).toBeNull();
   });
+  it('rejects dot segments that normalise to a protocol-relative path', () => {
+    for (const raw of [
+      '/..//evil.test/phish',
+      '/.//evil.test/phish',
+      '/en/../..//evil.test',
+      '/%2e%2e//evil.test',
+    ]) {
+      expect(sanitizeCallbackUrl(raw)).toBeNull();
+    }
+  });
   it('rejects absolute URLs', () => {
     expect(sanitizeCallbackUrl('https://evil.test/phish')).toBeNull();
   });

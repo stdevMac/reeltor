@@ -3,7 +3,7 @@ import Credentials from 'next-auth/providers/credentials';
 import Google from 'next-auth/providers/google';
 import Resend from 'next-auth/providers/resend';
 import { DrizzleAdapter } from '@auth/drizzle-adapter';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import {
   db,
   users,
@@ -11,6 +11,7 @@ import {
   sessions,
   verificationTokens,
   getSettings,
+  needsInitialSetup,
   verifyPassword,
   verifyPasswordDummy,
 } from '@reeltor/db';
@@ -131,19 +132,21 @@ export async function authorizeCredentials(
   if (!valid) {
     // Atomic SQL increment prevents concurrent login attempts from racing past
     // MAX_FAILED_LOGIN_ATTEMPTS. If a prior lockout expired, restart from 1.
-    const nextLockUntil = new Date(now.getTime() + LOGIN_LOCKOUT_MS);
+    // postgres-js cannot bind a raw Date inside sql``, so pass ISO strings.
+    const nowIso = now.toISOString();
+    const nextLockUntilIso = new Date(now.getTime() + LOGIN_LOCKOUT_MS).toISOString();
     await db
       .update(users)
       .set({
         failedLoginAttempts: sql`CASE
-          WHEN ${users.lockedUntil} IS NOT NULL AND ${users.lockedUntil} <= ${now} THEN 1
+          WHEN ${users.lockedUntil} IS NOT NULL AND ${users.lockedUntil} <= ${nowIso}::timestamptz THEN 1
           ELSE ${users.failedLoginAttempts} + 1
         END`,
         lockedUntil: sql`CASE
           WHEN (CASE
-            WHEN ${users.lockedUntil} IS NOT NULL AND ${users.lockedUntil} <= ${now} THEN 1
+            WHEN ${users.lockedUntil} IS NOT NULL AND ${users.lockedUntil} <= ${nowIso}::timestamptz THEN 1
             ELSE ${users.failedLoginAttempts} + 1
-          END) >= ${MAX_FAILED_LOGIN_ATTEMPTS} THEN ${nextLockUntil}
+          END) >= ${MAX_FAILED_LOGIN_ATTEMPTS} THEN ${nextLockUntilIso}::timestamptz
           ELSE NULL
         END`,
       })
@@ -216,7 +219,7 @@ export async function verifyGoogleOAuthSignIn(input: {
     .limit(1);
 
   if (!existing) {
-    return input.registrationMode === 'open';
+    return canSelfRegister(input.registrationMode);
   }
 
   // SECURITY: never link Google OAuth to an unverified account!
@@ -268,7 +271,47 @@ export async function verifyMagicLinkSignIn(input: {
   if (existing) {
     return true;
   }
-  return input.registrationMode === 'open';
+  return canSelfRegister(input.registrationMode);
+}
+
+/**
+ * New accounts need open registration AND a finished first-run setup. The first
+ * user row closes /setup for good, so a member signing up before the operator
+ * would leave the instance without any admin.
+ */
+async function canSelfRegister(
+  registrationMode: 'invite' | 'open' | 'closed',
+): Promise<boolean> {
+  return registrationMode === 'open' && !(await needsInitialSetup());
+}
+
+/**
+ * Drop a password that was set before anyone proved they own the mailbox.
+ *
+ * Password sign-up does not verify the address, so an attacker can register a
+ * victim's email first. When the real owner later follows a magic link, Auth.js
+ * marks the row verified and the attacker's password (and session) would keep
+ * working on it. Called only once a magic link has been followed; the owner can
+ * set a new password through "Forgot password".
+ */
+export async function discardUnverifiedPassword(
+  email: string | null | undefined,
+): Promise<void> {
+  const normalized = email?.trim().toLowerCase();
+  if (!normalized) return;
+  await db
+    .update(users)
+    .set({
+      passwordHash: null,
+      sessionVersion: sql`${users.sessionVersion} + 1`,
+    })
+    .where(
+      and(
+        eq(users.email, normalized),
+        isNull(users.emailVerified),
+        isNotNull(users.passwordHash),
+      ),
+    );
 }
 
 const AUTH_SETTING_KEYS = [
@@ -355,7 +398,7 @@ async function buildDynamicAuthConfig(): Promise<NextAuthConfig> {
       ...authConfig.callbacks,
       // Arrow syntax keeps the static invite-auto-accept test invariant intact:
       // signIn NEVER auto-joins teams — only verified Google OAuth linking is checked.
-      signIn: async ({ account, profile, user }) => {
+      signIn: async ({ account, profile, user, email }) => {
         if (account?.provider === 'google') {
           return verifyGoogleOAuthSignIn({
             email: (profile?.email ?? user?.email) ?? null,
@@ -376,10 +419,16 @@ async function buildDynamicAuthConfig(): Promise<NextAuthConfig> {
           });
         }
         if (account?.provider === 'resend') {
-          return verifyMagicLinkSignIn({
+          const allowed = await verifyMagicLinkSignIn({
             email: user?.email ?? null,
             registrationMode,
           });
+          // `verificationRequest` is set while the link is being requested, which
+          // anyone can do. Only a followed link proves mailbox ownership.
+          if (allowed && !email?.verificationRequest) {
+            await discardUnverifiedPassword(user?.email);
+          }
+          return allowed;
         }
         return true;
       },

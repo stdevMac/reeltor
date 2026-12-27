@@ -179,4 +179,15 @@ describe('OverridesEditor', () => {
       expect(screen.getByText('Could not save overrides.')).toBeDefined();
     });
   });
+
+  it('reports a save whose request fails outright', async () => {
+    saveMock.mockRejectedValueOnce(new Error('network down'));
+    renderEditor();
+    fireEvent.click(screen.getByText('Add date'));
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(screen.getByText('Could not save overrides.')).toBeDefined(),
+    );
+    expect(screen.queryByText('Overrides saved.')).toBeNull();
+  });
 });

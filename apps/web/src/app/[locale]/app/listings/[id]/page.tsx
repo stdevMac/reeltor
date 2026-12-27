@@ -43,7 +43,10 @@ import {
 } from "./_actions";
 import { isWhatsappPaired } from "./_pairing";
 import { MediaManager } from "./_components/media-manager";
+import { generativeTouchupAvailable } from "@/lib/generative-touchup";
+import { SUPPORTED_IMPORT_PORTALS_DISPLAY } from "@/lib/supported-portals";
 import type { Photo } from "./_components/media-types";
+import { SavedBanner } from "../../settings/_components/saved-banner";
 import { ListingTabs, type ListingTab } from "./_components/listing-tabs";
 import { ListingPostCta } from "./_components/listing-post-cta";
 import { ListingWorkflowHint } from "./_components/listing-workflow-hint";
@@ -94,13 +97,14 @@ export default async function EditListingPage({
   searchParams,
 }: {
   params: Promise<{ locale: string; id: string }>;
-  searchParams: Promise<{ error?: string; tab?: string }>;
+  searchParams: Promise<{ error?: string; tab?: string; saved?: string }>;
 }) {
   const { locale, id } = await params;
   const sp = await searchParams;
   setRequestLocale(locale);
   const tCommon = await getTranslations({ locale, namespace: "common" });
   const tListings = await getTranslations({ locale, namespace: "listings" });
+  const tSettings = await getTranslations({ locale, namespace: "settings" });
   const tMatching = await getTranslations({ locale, namespace: "matching" });
   const tPhotos = await getTranslations({ locale, namespace: "photos" });
   const tVideo = await getTranslations({ locale, namespace: "video" });
@@ -124,6 +128,7 @@ export default async function EditListingPage({
   // server still enforces it). No-op for solo users and manager/agent members.
   const { org } = await getVisibleScope();
   const isViewer = org?.role === "viewer";
+  const generativeEnabled = await generativeTouchupAvailable();
 
   const updateAction = updateListingAction.bind(null, locale, listing.id);
   const refreshMatches = refreshMatchScoresAction.bind(
@@ -177,7 +182,6 @@ export default async function EditListingPage({
         matches,
         profile,
         session,
-        videoBalance: 999,
         listingVideos,
         photoRows,
         listingAnalytics,
@@ -190,7 +194,6 @@ export default async function EditListingPage({
   const matches = realData?.matches ?? [];
   const profile = realData?.profile ?? null;
   const session = realData?.session;
-  const videoBalance = realData?.videoBalance ?? 0;
   const listingVideos = realData?.listingVideos ?? [];
   const photoRows = realData?.photoRows ?? [];
   const listingAnalytics = realData?.listingAnalytics ?? {
@@ -313,6 +316,7 @@ export default async function EditListingPage({
   const matchingLabels: MatchingPanelLabels = {
     qualified: tMatching("state.qualified"),
     soft: tMatching("state.soft"),
+    score: tMatching("scoreLabel"),
     inboxCta: tMatching("inboxCta"),
     empty: tMatching("empty"),
     emptyHint: tMatching("emptyHint"),
@@ -406,6 +410,7 @@ export default async function EditListingPage({
     classify: tPhotos("classify"),
     classifying: tPhotos("classifying"),
     classificationPending: tPhotos("classificationPending"),
+    classificationNeedsModel: tPhotos("classificationNeedsModel"),
     classificationFailed: tPhotos("classificationFailed"),
     classificationErrorRetryable: tPhotos("classificationErrorRetryable"),
     classificationErrorReview: tPhotos("classificationErrorReview"),
@@ -446,6 +451,12 @@ export default async function EditListingPage({
     downloadFlyerError: tTabs("downloadFlyerError"),
     importFromUrl: tPhotos("importFromUrl"),
     importFromUrlHint: tPhotos("importFromUrlHint"),
+    portalImport: {
+      importing: tPhotos("portalImport.importing"),
+      failed: tPhotos("portalImport.failed"),
+      noPhotos: tPhotos("portalImport.noPhotos"),
+      timeout: tPhotos("portalImport.timeout"),
+    },
     portalPaste: {
       title: tPhotos("importFromUrl"),
       description: tPhotos("importFromUrlHint"),
@@ -454,7 +465,7 @@ export default async function EditListingPage({
       submitting: tListings("import.submitting"),
       errors: {
         unsupportedSource: tListings("import.error.unsupportedSource", {
-          portals: "",
+          portals: SUPPORTED_IMPORT_PORTALS_DISPLAY,
         }),
         network: tListings("import.error.network"),
         failed: tListings("import.error.failed"),
@@ -474,8 +485,6 @@ export default async function EditListingPage({
     createVideo: tVideo("createVideo"),
     generate: tVideo("generate"),
     generating: tVideo("generating"),
-    creditCost: tVideo("creditCost"),
-    creditsRemaining: tVideo("creditsRemaining", { count: videoBalance }),
     estimatedTime: tVideo("estimatedTime"),
     upgradeCredits: tVideo("upgradeCredits"),
     vibeLabel: tVideo("vibeLabel"),
@@ -777,6 +786,7 @@ export default async function EditListingPage({
           labels={photoLabels}
           initialPhotos={initialPhotos}
           readOnly={listing.isSample || isViewer}
+          generativeEnabled={generativeEnabled}
           locale={locale}
           listingHref={`/${locale}/app/listings/${listing.id}`}
         />
@@ -805,7 +815,6 @@ export default async function EditListingPage({
               <VideoPanel
                 listingId={listing.id}
                 hasPhotos={photoCount > 0}
-                creditBalance={videoBalance}
                 videos={listingVideos}
                 labels={videoLabels}
                 generationDisabled
@@ -817,7 +826,6 @@ export default async function EditListingPage({
         <VideoPanel
           listingId={listing.id}
           hasPhotos={photoCount > 0}
-          creditBalance={videoBalance}
           videos={listingVideos}
           labels={videoLabels}
           generationDisabled={listing.isSample}
@@ -866,6 +874,13 @@ export default async function EditListingPage({
             <form action={togglePublish}>
               <button
                 type="submit"
+                // Publishing without a photo is refused server-side.
+                disabled={!listing.isPublished && photoCount === 0}
+                title={
+                  !listing.isPublished && photoCount === 0
+                    ? tListings("unpublishedBannerAddPhotoHint")
+                    : undefined
+                }
                 className={
                   listing.isPublished ? APP_BTN_SECONDARY : APP_BTN_PRIMARY
                 }
@@ -933,6 +948,9 @@ export default async function EditListingPage({
               customizeLabel: tEditor("customizeReqs"),
               backToDefault: tEditor("backToDefaultReqs"),
               save: tCommon("save"),
+              saving: tCommon("saving"),
+              addTag: tSettings("field.areasServedAdd"),
+              removeTag: tSettings("field.areasServedRemove"),
               months: tEditor("rentalMonths"),
               incomeMultiple: tEditor("rentalIncomeMultiple"),
               guarantees: tEditor("rentalGuarantees"),
@@ -1100,6 +1118,9 @@ export default async function EditListingPage({
           {listing.slug}
         </div>
       </div>
+      {sp.saved === "1" && (
+        <SavedBanner className="mb-6 max-w-[720px]">{tListings("saved")}</SavedBanner>
+      )}
       {/* UX-08: mutation on sample redirects here with ?error=sample_read_only */}
       {sp.error === "sample_read_only" && (
         <div
@@ -1119,6 +1140,58 @@ export default async function EditListingPage({
           {tListingsNew("error.listing_limit_exceeded")}
         </div>
       )}
+      {sp.error &&
+        sp.error !== "sample_read_only" &&
+        sp.error !== "listing_limit_exceeded" && (
+          <div
+            role="alert"
+            className="mb-6 max-w-[720px] rounded-2xl border surface-error px-4 py-3 text-sm leading-relaxed"
+          >
+            {sp.error === "viewer_read_only"
+              ? tListings("viewerReadOnly")
+              : sp.error === "invalid_input"
+                ? tListingsNew("error.invalid_input")
+                : tListingsNew("error.generic")}
+          </div>
+        )}
+      {!listing.isSample &&
+        !listing.isPublished &&
+        listing.status === "active" && (
+          <div
+            data-testid="unpublished-listing-banner"
+            className="mb-6 flex max-w-[720px] flex-wrap items-center justify-between gap-4 rounded-2xl border border-sand-300/25 bg-sand-300/[0.06] px-5 py-4"
+          >
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-sand-100">
+                {tListings("unpublishedBannerTitle")}
+              </p>
+              <p className="mt-1 max-w-[58ch] text-xs leading-relaxed text-neutral-300">
+                {photoCount === 0
+                  ? tListings("unpublishedBannerAddPhotoHint")
+                  : tListings("unpublishedBannerBody")}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {photoCount === 0 && (
+                <Link
+                  href={`/${locale}/app/listings/${listing.id}?tab=photos`}
+                  className={APP_BTN_SECONDARY}
+                >
+                  {tListings("unpublishedBannerAddPhotoCta")}
+                </Link>
+              )}
+              <form action={togglePublish}>
+                <button
+                  type="submit"
+                  disabled={photoCount === 0}
+                  className={APP_BTN_PRIMARY}
+                >
+                  {tListings("publishNow")}
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
       <Suspense
         fallback={
           <div aria-hidden="true">

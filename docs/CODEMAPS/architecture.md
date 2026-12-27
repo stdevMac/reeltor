@@ -1,4 +1,4 @@
-<!-- Updated: 2026-11-27 | Token estimate: ~1100 | OSS root monorepo + 3-queue worker -->
+<!-- Updated: 2026-12-27 | Token estimate: ~1100 | OSS root monorepo + 3-queue worker -->
 
 # System Architecture
 
@@ -39,7 +39,7 @@ one-shot `migrate` step reuses `reeltor-worker` to execute
 | `apps/worker` | Consolidated BullMQ worker (`media`, `imports`, `notifications`), cron scheduler, and embedded messaging runtime (`src/messaging/`) |
 | `packages/db` | Drizzle schema (`schema.ts`), genesis `0001_init.sql` + fail-closed SQL migrator (`migrate.ts`), `scrypt` password policy, AES-256-GCM `settings-store.ts`, `usage_counters`, `registration_invites` |
 | `packages/storage-notify` | Unified `local` / `s3` storage (`storage.ts`), HMAC upload/media signing, unified `EmailTransport` (`log`/`smtp`/`resend`) |
-| `packages/media` | FFmpeg Ken-Burns renderer (`ken-burns.ts`), `assemble.ts`, Satori video overlays & social posters, Sharp `auto_enhance`, optional Veo/fal/TTS, bundled SIL OFL fonts & CC0 music |
+| `packages/media` | FFmpeg Ken-Burns renderer (`ken-burns.ts`), `assemble.ts`, Satori video overlays & social posters, Sharp `auto_enhance`, optional Veo/fal/TTS, bundled SIL OFL fonts & CC0 music; `scripts/gen-sample-media.ts` draws the sample/demo media in `apps/web/public/samples/demo/` |
 | `packages/scrapers` | SSRF-safe Rung-0 HTTP fetch, Schema.org JSON-LD scraper, paste-text parser, regional portal parsers |
 | `packages/messaging` | Channel transports (`web`, `telegram`, `meta-cloud`, `evolution`) and `WebhookBusTransport` |
 | `packages/conversation` | Unified `OpenAiCompatibleClient` (Ollama/Gemini/Groq/OpenRouter/OpenAI), OpenAI-compat STT, prompt builder, honest no-model fallback |

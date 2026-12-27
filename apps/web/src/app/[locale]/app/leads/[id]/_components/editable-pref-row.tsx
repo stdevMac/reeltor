@@ -22,6 +22,8 @@ interface Props {
   numberMax?: number;
   placeholder?: string;
   action: (formData: FormData) => Promise<void>;
+  /** Show the value without edit controls (e.g. a teammate's lead). */
+  readOnly?: boolean;
   labels: {
     editAria: string; // ARIA for the pencil button (formatted with field name)
     saving: string;
@@ -44,6 +46,7 @@ export function EditablePrefRow({
   numberMax,
   placeholder,
   action,
+  readOnly = false,
   labels,
 }: Props) {
   const [editing, setEditing] = useState(false);
@@ -99,7 +102,9 @@ export function EditablePrefRow({
         {label}
       </dt>
       <dd className="text-sm tabular-nums text-neutral-100">
-        {!editing ? (
+        {readOnly ? (
+          display || <span className="text-neutral-500">—</span>
+        ) : !editing ? (
           <button
             type="button"
             onClick={() => {
@@ -166,7 +171,7 @@ export function EditablePrefRow({
             {labels.saveError}
           </span>
         )}
-        {!editing && !pending && !justSaved && !error && (
+        {!readOnly && !editing && !pending && !justSaved && !error && (
           <button
             type="button"
             onClick={() => {

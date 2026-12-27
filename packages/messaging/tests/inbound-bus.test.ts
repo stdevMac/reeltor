@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   inboundChannel,
   WaInboundPublisher,
@@ -66,5 +66,24 @@ describe('inbound bus', () => {
     };
     await pub.publishInbound('u1', msg);
     expect(got[0]?.media).toEqual({ kind: 'audio', url: 'https://app.kapso.ai/blob/abc.ogg', mimeType: 'audio/opus', sizeBytes: 4300 });
+  });
+
+  it('contains a handler failure instead of raising an unhandled rejection', async () => {
+    const listeners: Array<(ch: string, msg: string) => unknown> = [];
+    const redis: RedisLike = {
+      async publish() { return 1; },
+      async subscribe() { return 1; },
+      on(_e, h) { listeners.push(h); return redis; },
+      off() { return redis; },
+    };
+    const sub = new WaInboundSubscriber(redis);
+    await sub.onInbound('u1', async () => { throw new Error('db down'); });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const wire = {
+      fromE164: '+1', fromName: null, text: 'x', providerMessageId: null, nonTextKind: null, timestampMs: 1, media: null,
+    };
+    await expect(listeners[0]!(inboundChannel('u1'), JSON.stringify(wire))).resolves.toBeUndefined();
+    expect(errors).toHaveBeenCalledTimes(1);
+    errors.mockRestore();
   });
 });

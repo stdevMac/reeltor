@@ -71,7 +71,10 @@ monthly fees:
 > automated outreach. Use a non-critical number or prefer Web Chat, Telegram, or
 > the official Meta Cloud API above.
 
-1. Start the optional Apache-2.0 sidecar profile:
+1. Set `EVOLUTION_API_KEY` in `deploy/.env` (`openssl rand -hex 24`; `install.sh`
+   already generated one), then start the optional Apache-2.0 sidecar profile. It
+   keeps its session data in a separate `evolution_api` schema of your Postgres
+   database:
    ```sh
    docker compose -f deploy/docker-compose.yml --profile whatsapp-qr up -d
    ```

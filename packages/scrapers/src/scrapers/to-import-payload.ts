@@ -55,6 +55,9 @@ export function sourceToMarket(
   if (MX_SOURCES.has(source)) return 'MX';
   if (ES_SOURCES.has(source)) return 'ES';
   if (UK_SOURCES.has(source)) return 'UK';
+  // The universal JSON-LD scraper reads any site in any country: leave the
+  // market open so the form uses the agent's own instead of stamping US/ft².
+  if (source === 'generic') return null;
   return 'US';
 }
 

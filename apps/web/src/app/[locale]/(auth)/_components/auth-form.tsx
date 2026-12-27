@@ -1,6 +1,8 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { signIn } from '@/auth';
+import { authErrorType } from '@/lib/auth-error-type';
 import { sanitizeCallbackUrl } from '@/lib/callback-url';
 import { getInstanceConfig } from '@/lib/instance-config';
 import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
@@ -57,6 +59,7 @@ export async function AuthForm({
   mode,
   callbackUrl,
   inviteCode,
+  teamInvite,
   error,
 }: {
   locale: string;
@@ -65,6 +68,7 @@ export async function AuthForm({
   intent?: string;
   callbackUrl?: string;
   inviteCode?: string;
+  teamInvite?: { token: string; email: string };
   error?: string;
 }) {
   const [t, instance] = await Promise.all([
@@ -117,6 +121,7 @@ export async function AuthForm({
           callbackUrl={callbackTarget}
           registrationMode={instance.registrationMode}
           initialInviteCode={inviteCode ?? ''}
+          teamInvite={teamInvite}
         />
       ) : (
         <CredentialsSignInForm locale={locale} callbackUrl={callbackTarget} />
@@ -134,7 +139,13 @@ export async function AuthForm({
             <form
               action={async () => {
                 'use server';
-                await signIn('google', { redirectTo: callbackTarget });
+                try {
+                  await signIn('google', { redirectTo: callbackTarget });
+                } catch (err) {
+                  const type = authErrorType(err);
+                  if (!type) throw err;
+                  redirect(`/${locale}/sign-in?error=${encodeURIComponent(type)}`);
+                }
               }}
             >
               <SubmitButton
@@ -159,7 +170,15 @@ export async function AuthForm({
                   sanitizeCallbackUrl(
                     typeof rawRedirect === 'string' ? rawRedirect : undefined,
                   ) ?? callbackTarget;
-                await signIn('resend', { email, redirectTo: safeRedirect });
+                try {
+                  await signIn('resend', { email, redirectTo: safeRedirect });
+                } catch (err) {
+                  // e.g. AccessDenied for an unknown email on an invite-only
+                  // instance. Unhandled, it would replace the page with a crash.
+                  const type = authErrorType(err);
+                  if (!type) throw err;
+                  redirect(`/${locale}/sign-in?error=${encodeURIComponent(type)}`);
+                }
               }}
               className="flex flex-col gap-2"
             >

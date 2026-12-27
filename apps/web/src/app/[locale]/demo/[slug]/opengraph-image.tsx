@@ -15,7 +15,7 @@ import { getInstanceConfig } from '@/lib/instance-config';
 // seeded rows are being repaired. Unknown slugs fall back to the hub card.
 export const runtime = 'nodejs';
 export const revalidate = 3600;
-export const alt = 'Realtor demo listing';
+export const alt = 'Demo listing';
 export const size = OG_SIZE;
 export const contentType = 'image/png';
 
@@ -35,7 +35,7 @@ export default async function Image({
   const seed = findDemoListingSeed(CATALOGUE_AR, slug);
   if (!seed) {
     return new ImageResponse(
-      <MarketingOgCard eyebrow={og('demoEyebrow')} title={t('bannerTitle', { brand })} subtitle={t('bannerBody')} />,
+      <MarketingOgCard brand={brand} eyebrow={og('demoEyebrow')} title={t('bannerTitle', { brand })} subtitle={t('bannerBody')} />,
       { ...size },
     );
   }
@@ -53,6 +53,7 @@ export default async function Image({
   return new ImageResponse(
     (
       <MarketingOgCard
+        brand={brand}
         eyebrow={og('demoEyebrow')}
         title={copy.addressPublicPart}
         subtitle={copy.descriptionLong}

@@ -35,13 +35,15 @@ export async function claimDueViewings(
   tx: JobOutboxTransaction,
   cutoff: Date,
 ): Promise<DueViewing[]> {
+  // Raw sql`` skips column codecs: postgres.js rejects a bare Date parameter and
+  // hands timestamps back as strings, so convert explicitly in both directions.
   const rows = await tx.execute(sql`
     WITH due AS (
       SELECT id FROM viewings
       WHERE status = 'confirmed'
         AND outcome IS NULL
         AND outcome_prompted_at IS NULL
-        AND end_at < ${cutoff}
+        AND end_at < ${cutoff.toISOString()}::timestamptz
       ORDER BY end_at
       LIMIT ${BATCH}
       FOR UPDATE SKIP LOCKED
@@ -61,7 +63,7 @@ export async function claimDueViewings(
     id: string;
     userId: string;
     buyerName: string | null;
-    startAt: Date;
+    startAt: Date | string;
     listingId: string | null;
   }[];
   const out: DueViewing[] = [];
@@ -90,7 +92,7 @@ export async function claimDueViewings(
       id: c.id,
       userId: c.userId,
       buyerName: c.buyerName,
-      startAt: c.startAt,
+      startAt: new Date(c.startAt),
       listingLabel: listing?.label ?? null,
       personalE164: profile?.personalE164 ?? null,
       timezone: profile?.timezone ?? null,

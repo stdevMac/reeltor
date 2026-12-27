@@ -29,6 +29,12 @@ describe('sanitizeVideoError', () => {
     expect(sanitizeVideoError('request timeout after 120s')).toBe('timeout');
   });
 
+  it('does not mistake words that merely contain a keyword', () => {
+    expect(sanitizeVideoError('Invalid input data')).toBe('unknown');
+    expect(sanitizeVideoError('render timed out')).toBe('timeout');
+    expect(sanitizeVideoError('job 14290 crashed')).toBe('unknown');
+  });
+
   it('returns "unknown" for unrecognized errors', () => {
     expect(sanitizeVideoError('something weird happened')).toBe('unknown');
     expect(sanitizeVideoError('null pointer exception in step 3')).toBe('unknown');

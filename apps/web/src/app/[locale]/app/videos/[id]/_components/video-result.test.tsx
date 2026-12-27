@@ -163,4 +163,30 @@ describe('VideoResult', () => {
     expect(screen.getAllByText(tokyo).length).toBeGreaterThan(0);
     expect(screen.queryByText(utc)).toBeNull();
   });
+
+  it('offers every export again after a failed load is retried', async () => {
+    const ready = {
+      masterDownloadUrl: 'https://cdn.test/master.mp4',
+      url9x16: null,
+      url1x1: null,
+      urlWhatsapp: 'https://cdn.test/wa.mp4',
+      url16x9Unbranded: 'https://cdn.test/portal.mp4',
+      publicSlug: 'demo-video',
+      viewCount: 0,
+      listingId: 'listing-123',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false })
+        .mockResolvedValue({ ok: true, json: async () => ready }),
+    );
+    renderResult();
+    (
+      await screen.findByRole('button', { name: enMessages.videoResult.retryLoad })
+    ).click();
+    await screen.findByRole('tab', { name: '16:9' });
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
+  });
 });

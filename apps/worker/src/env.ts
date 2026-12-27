@@ -56,10 +56,15 @@ export function assertRedisUrlTrustedForProduction(redisUrl: string): void {
 
   if (parsed.password.length > 0) return;
 
+  // Explicit opt-in for managed platforms whose private-network Redis has no
+  // password (for example Render Key Value). Never set it for a reachable host.
+  if (process.env.REDIS_ALLOW_PASSWORDLESS?.trim().toLowerCase() === 'true') return;
+
   throw new Error(
     'REDIS_URL must use authentication or TLS in production for non-localhost hosts. ' +
       'Set redis://:YOUR_PASSWORD@host:6379 or rediss://host:6379. ' +
-      'Passwordless redis:// on a remote host is not allowed.',
+      'Passwordless redis:// on a remote host is not allowed unless the host is only ' +
+      'reachable on a private network and REDIS_ALLOW_PASSWORDLESS=true is set.',
   );
 }
 

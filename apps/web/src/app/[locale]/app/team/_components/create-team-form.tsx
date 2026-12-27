@@ -65,6 +65,7 @@ export function CreateTeamForm() {
 
   return (
     <form
+        method="post"
       // maxLength is a UTF-16 ceiling (160), not the 80 code-point bound.
       noValidate
       onSubmit={(e) => {

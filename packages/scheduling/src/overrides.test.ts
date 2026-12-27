@@ -87,3 +87,21 @@ describe('applyOverrides', () => {
     expect(applyOverrides(slots, o, 'UTC')).toHaveLength(3);
   });
 });
+
+describe('blocks at the end of the day', () => {
+  it('removes a slot that ends exactly at local midnight', () => {
+    const late = [slot('2026-07-30T21:00:00Z'), slot('2026-07-30T23:30:00Z')];
+    const o: AvailabilityOverride[] = [
+      {
+        localDate: '2026-07-30',
+        kind: 'block',
+        startMinute: 22 * 60,
+        endMinute: 24 * 60,
+        label: null,
+      },
+    ];
+    expect(applyOverrides(late, o, 'UTC').map((s) => s.startUtc.toISOString())).toEqual([
+      '2026-07-30T21:00:00.000Z',
+    ]);
+  });
+});

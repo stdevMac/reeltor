@@ -71,6 +71,7 @@ backups in production:
 ```sh
 # 1. Stop web and worker so no writes race with restore
 docker compose -f deploy/docker-compose.yml stop web worker
+#    (also stop `evolution` if you use the whatsapp-qr profile)
 
 # 2. Run the restore profile (atomic database swap + storage volume restore).
 #    Pass `latest --yes` or a specific snapshot like `daily/20260101T033000Z --yes`.

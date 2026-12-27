@@ -60,11 +60,13 @@ async function resolveUserIdForInstance(instance: string): Promise<string | null
     if (agent) return agent.userId;
   }
 
-  const [fallback] = await db
+  // Only a lone agent can safely own an unrecognised instance; with several,
+  // guessing would file one agent's buyers under another.
+  const agents = await db
     .select({ userId: agentProfile.userId })
     .from(agentProfile)
-    .limit(1);
-  return fallback?.userId ?? null;
+    .limit(2);
+  return agents.length === 1 ? agents[0]!.userId : null;
 }
 
 /**

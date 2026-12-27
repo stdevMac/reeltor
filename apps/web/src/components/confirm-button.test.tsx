@@ -8,9 +8,11 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import type { ReactElement } from 'react';
+import { Component, type ReactElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextIntlClientProvider } from 'next-intl';
+import { getRedirectError } from 'next/dist/client/components/redirect';
+import { RedirectType } from 'next/dist/client/components/redirect-error';
 import { ToastProvider } from '@/components/toast';
 import { ConfirmButton } from '@/components/confirm-button';
 
@@ -144,5 +146,38 @@ describe('ConfirmButton', () => {
       screen.getByRole('button', { name: 'Delete this photo' }),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  it('does not report a failure when the action redirects', async () => {
+    const swallow = (event: PromiseRejectionEvent | ErrorEvent) => event.preventDefault();
+    window.addEventListener('error', swallow);
+    const redirectError = getRedirectError('/en/app/leads', RedirectType.push);
+    class Boundary extends Component<{ children: ReactNode }, { err: unknown }> {
+      state = { err: null as unknown };
+      static getDerivedStateFromError(err: unknown) {
+        return { err };
+      }
+      render() {
+        return this.state.err === redirectError ? 'redirected' : this.props.children;
+      }
+    }
+    try {
+      renderConfirm(
+        <Boundary>
+          <ConfirmButton
+            labels={labels}
+            onConfirm={async () => {
+              throw redirectError;
+            }}
+          />
+        </Boundary>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Yes, delete' }));
+      await waitFor(() => expect(screen.getByText('redirected')).toBeTruthy());
+      expect(screen.queryByText('Something went wrong. Try again.')).toBeNull();
+    } finally {
+      window.removeEventListener('error', swallow);
+    }
   });
 });

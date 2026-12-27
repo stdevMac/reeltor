@@ -6,6 +6,7 @@ import { getAppOrgContextCached } from '@/lib/org-context';
 import { InterviewChat } from '@/components/onboarding/interview-chat';
 import { completeInterview } from './_actions';
 import { getInstanceConfig } from '@/lib/instance-config';
+import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
 
 export async function generateMetadata({
   params,
@@ -34,7 +35,7 @@ export default async function InterviewPage({
   const [t, tListings, instance] = await Promise.all([
     getTranslations({ locale, namespace: 'interview' }),
     getTranslations({ locale, namespace: 'listings' }),
-    getInstanceConfig().catch(() => null),
+    getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
   ]);
   const brand = instance?.productName || 'Realtor';
 
@@ -61,6 +62,7 @@ export default async function InterviewPage({
     phoneHelp: t('phoneHelp'),
     phoneQ: t('phoneQ', { brand }),
     phonePlaceholder: t('phonePlaceholder'),
+    phoneSkip: t('phoneSkip'),
     listingLabel: t('listingLabel'),
     listingHelp: t('listingHelp', { brand }),
     listingQ: t('listingQ'),
@@ -71,6 +73,7 @@ export default async function InterviewPage({
     wowSubtitle: t('wowSubtitle'),
     wowCta: t('wowCta'),
     wowCtaPaid: t('wowCtaPaid'),
+    wowCtaImported: t('wowCtaImported'),
     wowCtaTeam: t('wowCtaTeam'),
     wowCtaViewer: t('wowCtaViewer'),
     next: t('next'),
@@ -134,6 +137,7 @@ export default async function InterviewPage({
       }}
       sampleVideoUrl={sampleVideoUrl}
       paid={true}
+      whatsappEnabled={instance?.capabilities.messaging.whatsapp !== 'disabled'}
       viewer={org?.role === 'viewer'}
       teamIntent={teamIntent}
       billingHref={`/${locale}/app/listings/new`}

@@ -943,12 +943,10 @@ export class Engine {
         ? chatToCatalogLocale(ackChatLocale)
         : this.opts.agentLocale;
       const ackText = getMessages(ackLocale).ai.optOutAck;
-      await this.transport.sendText(input.buyerJid, ackText);
-      await this.opts.messages?.recordOutbound(input.buyerJid, ackText, "out", {
+      await this.completeOptOut(input.buyerJid, mode, ackText, {
         source: "ai_assist",
         optOut: true,
       });
-      await this.advanceMode(input.buyerJid, mode, "BUYER_OPTED_OUT");
       return;
     }
     // A2: 'escalated' in this early-return is ALSO what guarantees the buyer
@@ -1493,14 +1491,9 @@ export class Engine {
       // thread terminal so future inbounds are dropped. We deliberately do
       // NOT escalate to the agent's personal channel — the buyer wants to
       // be left alone, escalating would be noise.
-      await this.transport.sendText(input.buyerJid, decision.ackText);
-      await this.opts.messages?.recordOutbound(
-        input.buyerJid,
-        decision.ackText,
-        "out",
-        { source: "ai_assist" },
-      );
-      await this.advanceMode(input.buyerJid, mode, "BUYER_OPTED_OUT");
+      await this.completeOptOut(input.buyerJid, mode, decision.ackText, {
+        source: "ai_assist",
+      });
       return;
     }
 
@@ -2285,8 +2278,8 @@ export class Engine {
         "/handback — hand the chat back to the AI",
         "/pause — pause the AI on this thread",
         "/resume — resume the AI on this thread",
-        "/away — pause new leads (team plans)",
-        "/back — resume new leads (team plans)",
+        "/away — pause new leads",
+        "/back — resume new leads",
         "/note <text> — save a private note on the lead",
         "Or just reply with your answer to relay it to the buyer (include [#ABC] when several chats are open).",
       ].join("\n"),
@@ -2297,8 +2290,8 @@ export class Engine {
         "/handback — devolvé el chat a la IA",
         "/pause — pausá la IA en este hilo",
         "/resume — reactivá la IA en este hilo",
-        "/away — pausá leads nuevos (planes de equipo)",
-        "/back — reactivá leads nuevos (planes de equipo)",
+        "/away — pausá leads nuevos",
+        "/back — reactivá leads nuevos",
         "/nota <texto> — guardá una nota privada en el lead",
         "O respondé con tu respuesta para reenviarla al comprador (incluí [#ABC] si hay varios chats abiertos).",
       ].join("\n"),
@@ -2309,8 +2302,8 @@ export class Engine {
         "/handback — devolva o chat para a IA",
         "/pause — pause a IA neste fio",
         "/resume — retome a IA neste fio",
-        "/away — pause novos leads (planos de equipe)",
-        "/back — retome novos leads (planos de equipe)",
+        "/away — pause novos leads",
+        "/back — retome novos leads",
         "/nota <texto> — salve uma nota privada no lead",
         "Ou responda com sua resposta para reenviar ao comprador (inclua [#ABC] quando houver vários chats abertos).",
       ].join("\n"),
@@ -2322,6 +2315,25 @@ export class Engine {
   }
 
   /**
+   * Persist the opt-out BEFORE acknowledging it. A failed ack (network, 24h
+   * window) must never leave a buyer who said STOP on the send list.
+   */
+  private async completeOptOut(
+    buyerJid: string,
+    mode: ConversationMode,
+    ackText: string,
+    aiMeta: Record<string, unknown>,
+  ): Promise<void> {
+    await this.advanceMode(buyerJid, mode, "BUYER_OPTED_OUT");
+    try {
+      await this.transport.sendText(buyerJid, ackText);
+      await this.opts.messages?.recordOutbound(buyerJid, ackText, "out", aiMeta);
+    } catch (err) {
+      this.opts.onSideEffectError?.(err);
+    }
+  }
+
+  /**
    * H8 / 5.2: tell the agent on the command channel that their relay went out
    * in the original language because translation failed. Keep the fail-safe
    * send to the buyer; this is the signal that was previously missing.
@@ -2330,7 +2342,7 @@ export class Engine {
     const MSG: Record<Locale, string> = {
       en: "I relayed your reply to the buyer, but translation failed — they received it in the language you typed.",
       "es-AR":
-        "Reenvíe tu respuesta al comprador, pero falló la traducción — la recibieron en el idioma en que la escribiste.",
+        "Reenvié tu respuesta al comprador, pero falló la traducción — la recibieron en el idioma en que la escribiste.",
       "pt-BR":
         "Reenviei sua resposta ao comprador, mas a tradução falhou — eles receberam no idioma em que você escreveu.",
     };
@@ -2353,18 +2365,18 @@ export class Engine {
         off: "You are paused. New buyers will skip you until you say you are available again.",
       },
       "es-AR": {
-        on: "Volviste a la rotacion de contactos.",
-        off: "Estas en pausa. Los compradores nuevos te saltean hasta que digas que estas disponible.",
+        on: "Volviste a la rotación de contactos.",
+        off: "Estás en pausa. Los compradores nuevos te saltean hasta que digas que estás disponible.",
       },
       "pt-BR": {
-        on: "Voce voltou para a rotacao de contatos.",
-        off: "Voce esta em pausa. Novos compradores vao pular voce ate voce dizer que esta disponivel de novo.",
+        on: "Você voltou para a rotação de contatos.",
+        off: "Você está em pausa. Novos compradores vão pular você até você dizer que está disponível de novo.",
       },
     };
     const NOT_TEAM: Record<Locale, string> = {
       en: "You are not in a team, so lead availability does not apply.",
-      "es-AR": "No estas en un equipo, asi que la disponibilidad de contactos no aplica.",
-      "pt-BR": "Voce nao esta em uma equipe, entao a disponibilidade de contatos nao se aplica.",
+      "es-AR": "No estás en un equipo, así que la disponibilidad de contactos no aplica.",
+      "pt-BR": "Você não está em uma equipe, então a disponibilidade de contatos não se aplica.",
     };
 
     if (!this.opts.setLeadAvailability) {

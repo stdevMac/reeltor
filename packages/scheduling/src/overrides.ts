@@ -46,8 +46,10 @@ export function applyOverrides(
     const dayBlocks = byDate.get(local.toFormat('yyyy-MM-dd'));
     if (!dayBlocks) return true;
     const minute = local.hour * 60 + local.minute;
-    const endLocal = DateTime.fromJSDate(s.endUtc, { zone: timezone });
-    const endMinute = endLocal.hour * 60 + endLocal.minute;
+    // Start plus duration, not the end's wall clock: a slot ending at midnight
+    // reads 00:00 there and would slip past a block on its own evening.
+    const endMinute =
+      minute + (s.endUtc.getTime() - s.startUtc.getTime()) / 60_000;
     for (const b of dayBlocks) {
       if (b.startMinute === null || b.endMinute === null) return false; // whole day
       // Half-open overlap: the slot is removed if any part of it is blocked.

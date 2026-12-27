@@ -382,29 +382,25 @@ export async function processClassifyPhoto(
     return finalizeRecordedClassification(data, photoFence);
   } catch (err) {
     const error = normalizeClassificationError(err);
-    console.error('[classify-photo] classification attempt failed', err);
     const providerState = await getClassificationProviderState(data);
+    if (
+      providerState === 'in_flight' &&
+      error === 'classification_configuration_unavailable'
+    ) {
+      // No vision model is configured, which is the normal $0 setup. No request
+      // was sent and retrying cannot help, so settle the photo once. The agent
+      // can still pick rooms by hand or classify again after adding a model.
+      await resetKnownFailedProviderAttempt(data, claimToken);
+      await settleClassifyPhotoTerminalFailure(data, claimToken, err);
+      return { ok: false, error, skipped: true };
+    }
+    console.error('[classify-photo] classification attempt failed', err);
     if (
       providerState === 'result_recorded' ||
       providerState === 'succeeded'
     ) {
       // The provider result is durable. Keep it fenced so the next process
       // boundary can finalize it without another paid request.
-    } else if (
-      providerState === 'in_flight' &&
-      error === 'classification_configuration_unavailable'
-    ) {
-      // Missing local configuration is explicit proof that classifyPhoto
-      // returned before issuing an HTTP request. It is the only safe
-      // post-marker failure that may reset for a later retry.
-      await resetKnownFailedProviderAttempt(
-        data,
-        claimToken,
-        options.isFinalAttempt === true,
-      );
-      if (options.isFinalAttempt) {
-        await settleClassifyPhotoTerminalFailure(data, claimToken, err);
-      }
     } else if (providerState === 'in_flight') {
       // Once provider-start is durable, HTTP responses (including 408, 429,
       // and 5xx), transport errors, and local failures after a returned result
@@ -605,7 +601,6 @@ async function quarantineProviderAttempt(
 async function resetKnownFailedProviderAttempt(
   data: ClassifyPhotoJobData,
   claimToken: string,
-  preserveClaim: boolean,
 ): Promise<void> {
   await db
     .update(listingPhotos)
@@ -614,13 +609,6 @@ async function resetKnownFailedProviderAttempt(
       classificationProviderAttemptToken: null,
       classificationProviderStartedAt: null,
       classificationProviderResult: null,
-      ...(preserveClaim
-        ? {}
-        : {
-            classificationClaimToken: null,
-            classificationClaimProtocolVersion: null,
-            classificationClaimExpiresAt: null,
-          }),
     })
     .where(
       and(

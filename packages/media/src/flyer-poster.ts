@@ -5,6 +5,8 @@ import satori from 'satori';
 import sharp from 'sharp';
 import * as QRCode from 'qrcode';
 import { loadOverlayFonts } from './fonts';
+import { statsLine as formatStats, type AreaUnit } from './overlay-stats';
+import { fitLogo, renderableText } from './render-text';
 import {
   ASPECT_DIMENSIONS,
   type BrandPalette,
@@ -34,6 +36,8 @@ export interface FlyerInput {
   price?: string;
   addressPublic?: string;
   stats?: { beds?: number; baths?: number; m2?: number };
+  /** Market area unit from MARKET_PROFILES. Defaults to m². */
+  areaUnit?: AreaUnit;
   /** Short description line; callers should pre-truncate. */
   description?: string;
   agentName?: string;
@@ -49,20 +53,20 @@ export interface FlyerInput {
 
 type SatoriNode = { type: string; props: Record<string, unknown> };
 
-function statsLine(stats?: FlyerInput['stats']): string {
+function statsLine(input: FlyerInput): string {
+  const { stats } = input;
   if (!stats) return '';
-  const bits: string[] = [];
-  if (stats.beds) bits.push(`${stats.beds} bd`);
-  if (stats.baths) bits.push(`${stats.baths} ba`);
-  if (stats.m2) bits.push(`${stats.m2.toLocaleString()} m²`);
-  return bits.join('  ·  ');
+  return formatStats(
+    { beds: stats.beds, baths: stats.baths, sqm: stats.m2 || undefined },
+    { lang: input.lang, areaUnit: input.areaUnit ?? 'm2' },
+  );
 }
 
 function textNode(
   text: string,
   style: Record<string, string | number>,
 ): SatoriNode {
-  return { type: 'div', props: { style: { margin: 0, ...style }, children: text } };
+  return { type: 'div', props: { style: { margin: 0, ...style }, children: renderableText(text) } };
 }
 
 export async function renderFlyer(
@@ -78,41 +82,53 @@ export async function renderFlyer(
   const muted = 'rgba(255,255,255,0.72)';
 
   const heroBandHeight = Math.round(dims.height * 0.56);
+  // The hero gives way when the copy is long. At a fixed height the footer (and
+  // its QR code) was pushed off the bottom of the canvas.
+  const heroBand = {
+    display: 'flex',
+    width: dims.width,
+    height: heroBandHeight,
+    flexShrink: 1,
+    minHeight: 0,
+    overflow: 'hidden',
+  };
   let heroNode: SatoriNode;
   if (input.heroPhoto) {
     const resized = await sharp(input.heroPhoto)
+      .rotate()
       .resize({ width: dims.width, height: heroBandHeight, fit: 'cover', position: 'centre' })
       .jpeg({ quality: 82 })
       .toBuffer();
     heroNode = {
-      type: 'img',
+      type: 'div',
       props: {
-        src: `data:image/jpeg;base64,${resized.toString('base64')}`,
-        style: { width: dims.width, height: heroBandHeight, objectFit: 'cover' },
+        style: { ...heroBand, alignItems: 'center', justifyContent: 'center' },
+        children: {
+          type: 'img',
+          props: {
+            src: `data:image/jpeg;base64,${resized.toString('base64')}`,
+            style: { width: dims.width, height: heroBandHeight, flexShrink: 0 },
+          },
+        },
       },
     };
   } else {
     heroNode = {
       type: 'div',
-      props: { style: { width: dims.width, height: heroBandHeight, background: accent } },
+      props: { style: { ...heroBand, background: accent } },
     };
   }
 
-  let logoNode: SatoriNode | null = null;
-  if (input.brandLogo) {
-    try {
-      const logo = await sharp(input.brandLogo)
-        .resize({ height: 56, withoutEnlargement: true, fit: 'inside' })
-        .png()
-        .toBuffer();
-      logoNode = {
+  const logo = await fitLogo(input.brandLogo, { width: 300, height: 56 });
+  const logoNode: SatoriNode | null = logo
+    ? {
         type: 'img',
-        props: { src: `data:image/png;base64,${logo.toString('base64')}`, style: { height: 56 } },
-      };
-    } catch {
-      logoNode = null;
-    }
-  }
+        props: {
+          src: `data:image/png;base64,${logo.png.toString('base64')}`,
+          style: { width: logo.width, height: logo.height },
+        },
+      }
+    : null;
 
   const sheetChildren: SatoriNode[] = [
     textNode(input.eyebrow ?? EYEBROW[input.lang], {
@@ -131,7 +147,7 @@ export async function renderFlyer(
     sheetChildren.push(textNode(input.price, { color: textColor, fontSize: 64, fontWeight: 700, lineHeight: 1.0 }));
   if (input.addressPublic)
     sheetChildren.push(textNode(input.addressPublic, { color: textColor, fontSize: 32, opacity: 0.92 }));
-  const stats = statsLine(input.stats);
+  const stats = statsLine(input);
   if (stats) sheetChildren.push(textNode(stats, { color: muted, fontSize: 28 }));
   if (input.description)
     sheetChildren.push(
@@ -164,7 +180,7 @@ export async function renderFlyer(
         type: 'img',
         props: {
           src: qrDataUrl,
-          style: { width: 132, height: 132, borderRadius: 8 },
+          style: { width: 132, height: 132, flexShrink: 0, borderRadius: 8 },
         },
       };
     } catch {
@@ -200,7 +216,7 @@ export async function renderFlyer(
         {
           type: 'div',
           props: {
-            style: { display: 'flex', flexDirection: 'column', gap: 14, flexGrow: 1, background: surface, padding: '48px 56px' },
+            style: { display: 'flex', flexDirection: 'column', gap: 14, flexGrow: 1, flexShrink: 0, background: surface, padding: '48px 56px' },
             children: [...sheetChildren, footer],
           },
         },

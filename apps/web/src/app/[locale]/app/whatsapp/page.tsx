@@ -127,7 +127,8 @@ export default async function WhatsappPage({
   // the same value: in the connect panel when it's the thing blocking pairing
   // (no number yet, not connected), otherwise in the "Your personal number"
   // card on the right where it doubles as the edit-later affordance.
-  const numberFormInConnectPanel = state !== "connected" && !hasPersonalNumber;
+  const numberFormInConnectPanel =
+    waTransport !== "disabled" && state !== "connected" && !hasPersonalNumber;
   const saveNumberAction = savePersonalWhatsappNumberAction.bind(null, locale);
   const numberErrorMessage =
     numberError === "invalid_phone"
@@ -391,6 +392,7 @@ export default async function WhatsappPage({
                       errorLabel={t("connectError")}
                       configLabel={t("connectErrorConfig")}
                       rateLimitedLabel={t("rateLimited")}
+                      numberInUseLabel={t("connectErrorNumberInUse")}
                       contactHref={contactHref}
                       contactSupportLabel={t("contactSupportCta")}
                       variant="secondary"
@@ -461,7 +463,22 @@ export default async function WhatsappPage({
                     )}
                   </div>
 
-                  {preflightReady ? (
+                  {waTransport === "disabled" ? (
+                    // No transport: the connect API can only answer
+                    // whatsapp_disabled, so say what is missing instead.
+                    <p
+                      data-testid="whatsapp-not-configured"
+                      className="text-sm leading-relaxed text-neutral-300"
+                    >
+                      {t("channels.whatsappSetupHint")}{" "}
+                      <Link
+                        href={`/${locale}/app/settings?tab=integrations`}
+                        className="font-medium text-sand-200 underline underline-offset-2 hover:text-sand-100"
+                      >
+                        {t("channels.openIntegrationsLink")}
+                      </Link>
+                    </p>
+                  ) : preflightReady ? (
                     <ConnectButton
                       locale={locale}
                       label={t("connectCta")}
@@ -470,6 +487,7 @@ export default async function WhatsappPage({
                       errorLabel={t("connectError")}
                       configLabel={t("connectErrorConfig")}
                       rateLimitedLabel={t("rateLimited")}
+                      numberInUseLabel={t("connectErrorNumberInUse")}
                       contactHref={contactHref}
                       contactSupportLabel={t("contactSupportCta")}
                     />

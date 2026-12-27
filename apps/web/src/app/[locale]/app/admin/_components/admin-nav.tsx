@@ -8,8 +8,6 @@ const ITEMS = [
   { seg: '', labelKey: 'overview' as const },
   { seg: 'users', labelKey: 'users' as const },
   { seg: 'ops', labelKey: 'ops' as const },
-  { seg: 'funnel', labelKey: 'funnel' as const },
-  { seg: 'attribution', labelKey: 'attribution' as const },
   { seg: 'audit', labelKey: 'audit' as const },
 ];
 
@@ -22,8 +20,6 @@ export function AdminNav({
     overview: string;
     users: string;
     ops: string;
-    funnel: string;
-    attribution: string;
     audit: string;
     backToApp: string;
   };

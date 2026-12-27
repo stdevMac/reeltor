@@ -459,7 +459,7 @@ export async function upsertLead(input: UpsertLeadInput): Promise<Lead> {
       }
     }
     const mergedPrefs = existing
-      ? mergePreferences(existing.preferences, input.preferences)
+      ? mergeImportedPreferences(existing.preferences, input.preferences)
       : input.preferences;
     const mergedState: 'soft' | 'qualified' =
       existing?.state === 'qualified' ? 'qualified' : input.state;
@@ -471,7 +471,8 @@ export async function upsertLead(input: UpsertLeadInput): Promise<Lead> {
         .set({
           preferences: mergedPrefs,
           state: mergedState,
-          conversationId: input.conversationId,
+          // An import carries no thread; keep the one the lead already has.
+          conversationId: input.conversationId ?? existing.conversationId,
           lastUpdatedAt: now,
           lastMessageAt: now,
         })
@@ -511,12 +512,12 @@ export async function upsertLead(input: UpsertLeadInput): Promise<Lead> {
     const [updated] = await tx
       .update(leads)
       .set({
-        preferences: mergePreferences(
+        preferences: mergeImportedPreferences(
           winner.preferences,
           input.preferences,
         ),
         state: winner.state === 'qualified' ? 'qualified' : input.state,
-        conversationId: input.conversationId,
+        conversationId: input.conversationId ?? winner.conversationId,
         lastUpdatedAt: now,
         lastMessageAt: now,
       })
@@ -525,6 +526,23 @@ export async function upsertLead(input: UpsertLeadInput): Promise<Lead> {
     if (!updated) throw new Error('upsertLead race update returned no row');
     return updated;
   });
+}
+
+/**
+ * `mergePreferences` never touches `agentNotes`, because AI extraction must not.
+ * Notes the agent imports are their own, so append those to the existing ones.
+ */
+function mergeImportedPreferences(
+  existing: LeadPreferences,
+  incoming: LeadPreferences,
+): LeadPreferences {
+  const merged = mergePreferences(existing, incoming);
+  const added = incoming.agentNotes?.trim();
+  const current = existing.agentNotes?.trim() ?? '';
+  if (added && !current.includes(added)) {
+    merged.agentNotes = [current, added].filter(Boolean).join('\n').slice(0, 4000);
+  }
+  return merged;
 }
 
 async function leadScopePredicate(userId: string) {

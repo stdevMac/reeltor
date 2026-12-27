@@ -10,6 +10,26 @@ const buildCpus = process.env.NEXT_BUILD_CPUS
 /** @type {import('next').NextConfig} */
 const config = {
   output: 'standalone',
+  // Dynamic path lookups make the tracer copy the whole app directory into the
+  // standalone bundle. Sources and tests are never read at runtime, and tracing
+  // the previous build's cache/standalone output makes local rebuilds snowball.
+  outputFileTracingExcludes: {
+    '/*': [
+      './src/**/*',
+      './tests/**/*',
+      './vitest.config.ts',
+      './.env*',
+      './.next/cache/**/*',
+      './.next/standalone/**/*',
+      './tsconfig*',
+      './Dockerfile',
+    ],
+  },
+  // Satori shapes text with a wasm file that the tracer cannot see. Without it
+  // flyers, posters and video previews fail in the standalone image.
+  outputFileTracingIncludes: {
+    '/*': ['../../node_modules/.pnpm/harfbuzzjs@*/node_modules/harfbuzzjs/hb.wasm'],
+  },
   images: {
     formats: ['image/avif', 'image/webp'],
   },

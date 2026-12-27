@@ -48,7 +48,7 @@ vi.mock('@reeltor/listings', () => ({
     },
   }),
   getListingByPublicSlug: async () => null,
-  listPublicListingPhotos: async () => [],
+  listPublicListingPhotosById: async () => [],
   getMarketProfile: () => ({ areaUnit: 'sqft' }),
   resolveMarket: () => 'US',
   computePricePerArea: () => 185_600,
@@ -70,6 +70,7 @@ vi.mock('@/lib/format-area', () => ({
 vi.mock('@/lib/public-url', () => ({
   buildLocaleAlternates: () => ({}),
   publicHostName: () => 'example.com',
+  publicOrigin: () => 'https://example.com',
 }));
 
 vi.mock('@/lib/seo-og', () => ({

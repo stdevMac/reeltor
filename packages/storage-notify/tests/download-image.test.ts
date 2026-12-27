@@ -67,6 +67,33 @@ describe('detectImageMagic / isPrivateIp', () => {
     expect(isPrivateIp('8.8.8.8')).toBe(false);
     expect(isPrivateIp('::1')).toBe(true);
   });
+
+  it.each([
+    '::ffff:127.0.0.1',
+    '::ffff:7f00:1',
+    '::7f00:1',
+    '64:ff9b::a9fe:a9fe',
+    '2002:7f00:1::',
+    'fe90::1',
+    'fd00::1',
+    'ff02::1',
+    '224.0.0.1',
+  ])('refuses the private address form %s', (ip) => {
+    expect(isPrivateIp(ip)).toBe(true);
+  });
+
+  it.each(['2606:4700:4700::1111', '::ffff:8.8.8.8', '2001:4860:4860:0:0:0:0:8888'])(
+    'allows the public address %s',
+    (ip) => {
+      expect(isPrivateIp(ip)).toBe(false);
+    },
+  );
+
+  it('blocks an IPv4-mapped loopback URL literal', async () => {
+    await expect(assertPublicHttpUrl('http://[::ffff:127.0.0.1]/x')).rejects.toMatchObject({
+      code: 'ssrf',
+    });
+  });
 });
 
 describe('downloadImage — streaming bounds', () => {
@@ -78,6 +105,11 @@ describe('downloadImage — streaming bounds', () => {
       const url = new URL(req.url ?? '/', 'http://x');
       const path = url.pathname;
 
+      if (path === '/jpg-alias.jpg') {
+        res.writeHead(200, { 'content-type': 'image/jpg' });
+        res.end(JPEG);
+        return;
+      }
       if (path === '/ok.jpg') {
         res.writeHead(200, {
           'content-type': 'image/jpeg',
@@ -182,6 +214,12 @@ describe('downloadImage — streaming bounds', () => {
 
   afterAll(async () => {
     await close();
+  });
+
+  it('accepts the common image/jpg content type for a real JPEG', async () => {
+    await expect(
+      downloadImage(`${base}/jpg-alias.jpg`, { assertSafeUrl: allowLocal }),
+    ).resolves.toMatchObject({ contentType: 'image/jpeg' });
   });
 
   it('downloads valid JPEG/PNG/WebP', async () => {

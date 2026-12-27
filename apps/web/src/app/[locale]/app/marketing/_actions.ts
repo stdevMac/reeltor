@@ -39,6 +39,10 @@ import {
   type MarketingPostPackage,
   type WorkspaceScope,
 } from "@reeltor/db";
+import { publicListingTitle } from "@reeltor/listings/public-title";
+import { publicFacts } from "@/lib/public-facts";
+import { getMarketProfile } from "@reeltor/listings/markets";
+import type { AreaUnit } from "@reeltor/media/overlay-stats";
 import { OpenAiCompatibleClient, type LlmJsonMode } from "@reeltor/conversation";
 import {
   renderMarketingPoster,
@@ -62,6 +66,7 @@ import {
   resolvePostLanguage,
   type PostLang,
 } from "@/lib/marketing/language";
+import { formatOpenHouseWhen } from "@/lib/marketing/open-house";
 import { formatPostPrice } from "@/lib/marketing/price";
 import { generateCaption, type CaptionInput } from "@/lib/marketing/caption";
 import { generateCampaignCreativeBrief } from "@/lib/marketing/creative-brief";
@@ -678,22 +683,13 @@ function statsFromListing(listing: {
   beds: number | null;
   baths: number | null;
   m2: number | null;
-}) {
+}, areaUnit: AreaUnit) {
   return {
+    areaUnit,
     beds: listing.beds ?? undefined,
     baths: listing.baths ?? undefined,
     m2: listing.m2 ?? undefined,
   };
-}
-
-function publicLabelForListing(listing: {
-  addressPublicPart: string | null;
-  neighborhood: string | null;
-  addressFull: string;
-}) {
-  return (
-    listing.addressPublicPart ?? listing.neighborhood ?? listing.addressFull
-  );
 }
 
 function objectRecord(value: unknown): Record<string, unknown> {
@@ -728,12 +724,24 @@ function statsFromSnapshot(
     beds: numberValue(stats, "beds"),
     baths: numberValue(stats, "baths"),
     m2: numberValue(stats, "m2"),
+    // Posts saved before the unit was recorded were written in m².
+    areaUnit: stats.areaUnit === "sqft" ? ("sqft" as const) : ("m2" as const),
   };
   return out.beds || out.baths || out.m2 ? out : undefined;
 }
 
 function langFromPost(language: string | null): PostLang {
   return normalizePostLanguage(language);
+}
+
+/** Template inputs as copy: the stored open-house value is a raw ISO string. */
+function displayTemplateInputs<T extends { openHouseWhen?: string }>(
+  inputs: T,
+  lang: PostLang,
+): T {
+  return inputs.openHouseWhen
+    ? { ...inputs, openHouseWhen: formatOpenHouseWhen(inputs.openHouseWhen, lang) }
+    : inputs;
 }
 
 function captionInputFromPostPackage(
@@ -753,7 +761,10 @@ function captionInputFromPostPackage(
     price: stringValue(snapshot, "price"),
     oldPrice: templateInputs.oldPrice,
     stats: statsFromSnapshot(snapshot),
-    templateInputs,
+    templateInputs: displayTemplateInputs(
+      templateInputs,
+      langFromPost(pkg.language),
+    ),
     apiKeyConfigured,
   };
 }
@@ -1259,10 +1270,16 @@ export async function generateMarketingPostAction(
           user.locale ?? null,
         );
         const posterLang = posterLangForDialect(lang);
-        const price = listing
-          ? formatPostPrice(listing.priceCents, listing.currency, lang)
+        // Posts are public: only use the fields the agent made public.
+        const facts = listing ? publicFacts(listing) : null;
+        const factsLabel = facts ? publicListingTitle(facts, lang) : undefined;
+        const price = facts
+          ? formatPostPrice(facts.priceCents, facts.currency, lang)
           : undefined;
-        const stats = listing ? statsFromListing(listing) : undefined;
+        const areaUnit = getMarketProfile(
+          listing?.market ?? profile?.market ?? null,
+        ).areaUnit;
+        const stats = facts ? statsFromListing(facts, areaUnit) : undefined;
 
         let brandLogo: Buffer | undefined;
         if (user.brandLogoR2Key) {
@@ -1287,19 +1304,19 @@ export async function generateMarketingPostAction(
         const campaignInput = {
           lang,
           template,
-          propertyType: listing?.propertyType ?? undefined,
-          addressPublic: listing?.addressPublicPart ?? undefined,
-          neighborhood: listing?.neighborhood ?? undefined,
+          propertyType: facts?.propertyType ?? undefined,
+          addressPublic: facts?.addressPublicPart ?? undefined,
+          neighborhood: facts?.neighborhood ?? undefined,
           price,
           oldPrice: templateInputs.oldPrice,
           stats,
           amenities:
-            (listing?.amenities as string[] | null | undefined) ?? undefined,
+            (facts?.amenities as string[] | null | undefined) ?? undefined,
           toneSummary,
           agentFocus: profile?.focus ?? undefined,
-          agentCity: profile?.market ?? undefined,
+          agentCity: profile?.city ?? undefined,
           brandName: resolvedBrandName ?? profile?.displayName ?? undefined,
-          templateInputs,
+          templateInputs: displayTemplateInputs(templateInputs, lang),
           apiKeyConfigured,
         };
         let campaignCreative: Awaited<
@@ -1360,13 +1377,14 @@ export async function generateMarketingPostAction(
           heroPhoto: heroBytes,
           price,
           oldPrice: templateInputs.oldPrice,
-          addressPublic: listing ? publicLabelForListing(listing) : undefined,
+          addressPublic: factsLabel,
           stats,
+          areaUnit,
           brandName: resolvedBrandName ?? profile?.displayName ?? undefined,
           brandLogo,
           palette: (profile?.palette as BrandPalette | null) ?? undefined,
           lang: posterLang,
-          openHouseWhen: templateInputs.openHouseWhen,
+          openHouseWhen: formatOpenHouseWhen(templateInputs.openHouseWhen, lang),
           openHouseNote: templateInputs.openHouseNote,
           brandHeadline: templateInputs.brandHeadline,
           brandCta: templateInputs.brandCta,
@@ -1554,12 +1572,12 @@ export async function generateMarketingPostAction(
         const listingSnapshot = listing
           ? {
               id: listing.id,
-              label: publicLabelForListing(listing),
-              addressPublic: listing.addressPublicPart,
-              neighborhood: listing.neighborhood,
+              label: factsLabel,
+              addressPublic: facts?.addressPublicPart ?? null,
+              neighborhood: facts?.neighborhood ?? null,
               price,
               stats,
-              propertyType: listing.propertyType,
+              propertyType: facts?.propertyType ?? null,
             }
           : {
               label: resolvedBrandName ?? profile?.displayName ?? "Brand post",

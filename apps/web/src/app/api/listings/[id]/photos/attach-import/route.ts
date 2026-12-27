@@ -22,7 +22,7 @@ import { attachCreatedListingPhotos } from '@/lib/listing-photo-creation';
 
 export const runtime = 'nodejs';
 
-const Body = z.object({ importId: z.string().uuid() });
+const Body = z.object({ importId: z.string().guid() });
 
 export async function POST(
   req: Request,

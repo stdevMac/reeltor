@@ -476,4 +476,28 @@ describe('loadMarketingPageData posts', () => {
 
     expect(data.posts[0]?.campaign).toEqual(campaign);
   });
+
+  it('offers the AI photo finish only when an image model can run', async () => {
+    const user = await seedUser();
+    const previous = {
+      LLM_API_KEY: process.env.LLM_API_KEY,
+      LLM_IMAGE_MODEL: process.env.LLM_IMAGE_MODEL,
+      OPENROUTER_IMAGE_MODEL: process.env.OPENROUTER_IMAGE_MODEL,
+    };
+    try {
+      process.env.LLM_API_KEY = 'test-key';
+      delete process.env.LLM_IMAGE_MODEL;
+      delete process.env.OPENROUTER_IMAGE_MODEL;
+      expect((await loadMarketingPageData(user.id, 'en')).touchupCredits).toBe(0);
+      process.env.LLM_IMAGE_MODEL = 'some/image-model';
+      expect(
+        (await loadMarketingPageData(user.id, 'en')).touchupCredits,
+      ).toBeGreaterThan(0);
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
 });

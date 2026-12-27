@@ -34,6 +34,7 @@ function renderConnectButton() {
       errorLabel="Could not connect."
       configLabel="Connection is not configured."
       rateLimitedLabel="Try again later."
+      numberInUseLabel="Number already connected."
       contactHref="mailto:support@example.com"
       contactSupportLabel="Contact support"
     />,
@@ -82,5 +83,17 @@ describe('ConnectButton', () => {
     });
     expect(refreshSpy).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('explains when another agent already holds the number', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ error: 'number_in_use' }, { status: 409 })),
+    );
+    renderConnectButton();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect WhatsApp' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('Number already connected.'),
+    );
   });
 });

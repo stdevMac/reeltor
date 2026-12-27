@@ -6,6 +6,7 @@ import {
   db,
   encryptSecret,
   getSettings,
+  resolveSettingsEncryptionKey,
   users,
 } from '@reeltor/db';
 import { googleCalendarProvider } from '@reeltor/scheduling/calendar';
@@ -106,8 +107,9 @@ export async function GET(req: Request) {
   if (stateUserId !== user.id) return fail();
 
   try {
-    const key = process.env.WA_AUTH_ENCRYPTION_KEY;
-    if (!key) return fail();
+    // Must match encryptionKey() in apps/worker/src/calendar-sync.ts.
+    const key =
+      process.env.WA_AUTH_ENCRYPTION_KEY || resolveSettingsEncryptionKey();
     const tokens = await googleCalendarProvider.exchangeCode({
       code,
       redirectUri: `${appUrl.replace(/\/+$/, '')}/api/calendar/google/callback`,

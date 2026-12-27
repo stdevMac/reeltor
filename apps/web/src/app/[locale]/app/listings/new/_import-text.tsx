@@ -71,7 +71,7 @@ export function ImportFromText({ locale }: { locale: string }) {
       <p className="mt-2 max-w-[62ch] text-sm leading-relaxed text-neutral-400">
         {t('pasteText.subtitle')}
       </p>
-      <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+      <form method="post" onSubmit={handleSubmit} className="mt-4 space-y-3">
         <textarea
           rows={5}
           value={text}

@@ -43,3 +43,27 @@ it('submits each uploaded key with its matching one-time intent', async () => {
   expect((container.querySelector('input[name="photoIntentTokens"]') as HTMLInputElement).value)
     .toBe('11111111-1111-4111-8111-111111111111');
 });
+
+it('reports busy until the storage upload settles', async () => {
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:photo');
+  let finishPut!: () => void;
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input) === '/api/upload-url') {
+      return Response.json({ key: 'k', url: 'https://r2.example.test/put', intentToken: 't' });
+    }
+    await new Promise<void>((resolve) => { finishPut = resolve; });
+    return new Response(null, { status: 200 });
+  }));
+  const onBusyChange = vi.fn();
+  const { container } = render(<PhotoUpload onBusyChange={onBusyChange} labels={{
+    dropHint: 'Drop', uploading: 'Uploading', remove: 'Remove',
+    tooLarge: 'Large', tooMany: 'Many', uploadFailed: 'Failed',
+  }} />);
+  fireEvent.change(container.querySelector('input[type="file"]')!, {
+    target: { files: [new File(['photo'], 'new.jpg', { type: 'image/jpeg' })] },
+  });
+  await waitFor(() => expect(finishPut).toBeTypeOf('function'));
+  expect(onBusyChange).toHaveBeenLastCalledWith(true);
+  finishPut();
+  await waitFor(() => expect(onBusyChange).toHaveBeenLastCalledWith(false));
+});

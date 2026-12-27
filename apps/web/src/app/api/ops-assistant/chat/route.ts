@@ -56,8 +56,8 @@ import {
 } from '@/lib/assistant/ops-request-lifecycle';
 
 const bodySchema = z.object({
-  requestId: z.string().uuid().optional(),
-  threadId: z.string().uuid().optional(),
+  requestId: z.string().guid().optional(),
+  threadId: z.string().guid().optional(),
   message: z.string().min(1).max(CONCIERGE_LIMITS.maxMessageLength),
   locale: z.string().min(2).max(10),
   activePage: z.string().max(500).optional(),

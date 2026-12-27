@@ -20,6 +20,7 @@ import { NextResponse } from 'next/server';
 import { PortalFeedRegistry } from '@reeltor/listings/feeds';
 import type { FeedRecord, FeedRejection } from '@reeltor/listings/feeds';
 import { recordPortalFeedPull } from '@reeltor/db';
+import { env } from '@/env';
 import { loadFeedBundle } from '@/lib/feed-listing';
 
 export const runtime = 'nodejs';
@@ -71,7 +72,7 @@ export async function GET(
   // updates its stored address instead of silently going empty.
   if (bundle.movedFrom) {
     return NextResponse.redirect(
-      new URL(`/feed/${bundle.canonicalSlug}/${mapper.id}.${mapper.format}`, req.url),
+      new URL(`/feed/${bundle.canonicalSlug}/${mapper.id}.${mapper.format}`, env.APP_URL),
       308,
     );
   }

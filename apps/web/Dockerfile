@@ -13,6 +13,7 @@ ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 # .npmrc carries public-hoist-pattern rules (sharp/satori/tailwindcss/etc.)
 # required by Next standalone builds. Must be present before pnpm install.
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml* tsconfig.base.json .npmrc ./
+COPY patches ./patches
 COPY apps/web/package.json ./apps/web/package.json
 COPY apps/worker/package.json ./apps/worker/package.json
 COPY packages/agent/package.json ./packages/agent/package.json
@@ -55,6 +56,8 @@ RUN DATABASE_URL=postgres://placeholder:placeholder@localhost:5432/placeholder \
     pnpm -F web exec tsc -p tsconfig.build.json --noEmit
 RUN DATABASE_URL=postgres://placeholder:placeholder@localhost:5432/placeholder \
     NEXT_SKIP_TYPECHECK=1 pnpm -F web build
+# Loaded at runtime by the text renderer; a missing file only shows up later.
+RUN find apps/web/.next/standalone -name hb.wasm | grep -q .
 
 FROM node:22-alpine AS runner
 WORKDIR /app

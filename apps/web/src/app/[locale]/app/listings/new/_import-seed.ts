@@ -8,7 +8,11 @@ import { getMarketProfile, type MarketCode } from '@reeltor/listings';
 // layer talks in IngestResult shapes; the form talks in Listing shapes.
 export function importPayloadToFormSeed(
   payload: unknown,
-  options?: { atListingCap?: boolean },
+  options?: {
+    atListingCap?: boolean;
+    /** Used for the currency when the import itself carries no market. */
+    workspaceMarket?: MarketCode | null;
+  },
 ): (Partial<Listing> & { title?: string | null }) | null {
   if (!payload || typeof payload !== 'object') return null;
   const p = payload as Record<string, unknown>;
@@ -61,7 +65,8 @@ export function importPayloadToFormSeed(
     // seed ARS so the agent isn't shown a USD price they have to correct.
     currency:
       (meta.currency as string | undefined)?.toUpperCase() ??
-      getMarketProfile(marketCode).defaultCurrency,
+      getMarketProfile(marketCode ?? options?.workspaceMarket ?? null)
+        .defaultCurrency,
     beds,
     baths,
     m2,

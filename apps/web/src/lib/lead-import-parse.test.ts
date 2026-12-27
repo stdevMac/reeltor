@@ -70,4 +70,24 @@ describe('parseLeadImport', () => {
     // batch_limit skips run from 502..601.
     expect(parsed.skipped.at(-1)).toEqual({ row: 601, reason: 'batch_limit' });
   });
+
+  it('parses the semicolon CSV Excel writes in es-AR and pt-BR', () => {
+    const csv = 'nombre;telefono;notas\nAna;+54 9 11 2222 3333;Palermo, 2 amb\n';
+    expect(parseLeadImport(csv, 'text/csv').contacts).toEqual([
+      { phoneE164: '+5491122223333', name: 'Ana', notes: 'Palermo, 2 amb' },
+    ]);
+  });
+
+  it('reads grouped vCard properties from Apple Contacts', () => {
+    const vcf = [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      'FN:Ana Gomez',
+      'item1.TEL;type=pref:+54 9 11 2222 3333',
+      'item1.X-ABLabel:WhatsApp',
+      'END:VCARD',
+    ].join('\n');
+    const [contact] = parseLeadImport(vcf, 'text/vcard').contacts;
+    expect(contact?.phoneE164).toBe('+5491122223333');
+  });
 });

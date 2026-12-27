@@ -19,13 +19,15 @@ export function ListingJsonLd({
   agent,
   photoUrls,
   url,
+  locale,
 }: {
   listing: ListingForJsonLd; // slug, neighborhood, propertyType required for safe title
   agent: AgentProfileForJsonLd;
   photoUrls: string[];
   url: string;
+  locale?: string;
 }): React.JSX.Element {
-  const json = serializeJsonLd(listingJsonLd(listing, agent, photoUrls, url));
+  const json = serializeJsonLd(listingJsonLd(listing, agent, photoUrls, url, locale));
   const props: Record<string, unknown> = {
     type: 'application/ld+json',
     [INJECT_PROP]: { __html: json },

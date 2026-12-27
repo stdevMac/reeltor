@@ -212,13 +212,124 @@ function isContentful(answer: string | null | undefined): boolean {
   return true;
 }
 
+const FACT_LABELS: Record<ChatLocale, Record<string, string>> = {
+  en: {
+    area: 'Area',
+    address: 'Address',
+    operation: 'For',
+    'property type': 'Property type',
+    price: 'Price',
+    neighborhood: 'Neighborhood',
+    beds: 'Bedrooms',
+    baths: 'Bathrooms',
+    parking: 'Parking spots',
+    floor: 'Floor',
+    'age / antigüedad': 'Age (years)',
+    orientation: 'Orientation',
+    disposition: 'Layout',
+    amenities: 'Amenities',
+    description: 'Description',
+    size: 'Size',
+    covered: 'Covered area',
+  },
+  es: {
+    area: 'Zona',
+    address: 'Dirección',
+    operation: 'Operación',
+    'property type': 'Tipo de propiedad',
+    price: 'Precio',
+    neighborhood: 'Barrio',
+    beds: 'Dormitorios',
+    baths: 'Baños',
+    parking: 'Cocheras',
+    floor: 'Piso',
+    'age / antigüedad': 'Antigüedad (años)',
+    orientation: 'Orientación',
+    disposition: 'Disposición',
+    amenities: 'Comodidades',
+    description: 'Descripción',
+    size: 'Superficie',
+    covered: 'Superficie cubierta',
+  },
+  pt: {
+    area: 'Região',
+    address: 'Endereço',
+    operation: 'Operação',
+    'property type': 'Tipo de imóvel',
+    price: 'Preço',
+    neighborhood: 'Bairro',
+    beds: 'Quartos',
+    baths: 'Banheiros',
+    parking: 'Vagas',
+    floor: 'Andar',
+    'age / antigüedad': 'Idade do imóvel (anos)',
+    orientation: 'Orientação',
+    disposition: 'Disposição',
+    amenities: 'Comodidades',
+    description: 'Descrição',
+    size: 'Área',
+    covered: 'Área coberta',
+  },
+};
+
+const OPERATION_VALUES: Record<ChatLocale, Record<string, string>> = {
+  en: { sale: 'sale', rent: 'rent', temporary: 'short-term rent' },
+  es: { sale: 'venta', rent: 'alquiler', temporary: 'alquiler temporario' },
+  pt: { sale: 'venda', rent: 'aluguel', temporary: 'aluguel por temporada' },
+};
+
+/**
+ * `buildListingContext` writes English labels for the model. Without a model
+ * the buyer reads those lines directly, so render them in their language.
+ */
+function localizeFactLabels(
+  summary: string,
+  title: string,
+  listing: Listing,
+  locale: ChatLocale,
+): string {
+  const labels = FACT_LABELS[locale];
+  const catalog = getMessages(chatToIntlLocale(locale) as Locale).listings;
+  const types: Record<string, string> = catalog.propertyTypeOptions;
+  const amenities: Record<string, string> = catalog.amenity;
+  const fees: Record<string, string> = catalog.fees;
+  return summary
+    .split('\n')
+    .flatMap((line) => {
+      const match = /^- ([^:]+): (.*)$/.exec(line);
+      if (!match) return [line];
+      let key = match[1]!;
+      let value = match[2]!;
+      // The header already says it.
+      if (key === 'area' && value === title) return [];
+      const size = /^(m²|ft²)( covered)?$/.exec(key);
+      if (size) {
+        key = size[2] ? 'covered' : 'size';
+        value = `${Number(value).toLocaleString(chatToIntlLocale(locale))} ${size[1]}`;
+      } else if (key === 'operation' && listing.operationType) {
+        value = OPERATION_VALUES[locale][listing.operationType] ?? value;
+      } else if (key === 'property type') {
+        value = types[value] ?? value;
+      } else if (key === 'amenities') {
+        value = value
+          .split(', ')
+          .map((a) => amenities[a] ?? a)
+          .join(', ');
+      }
+      return [`- ${labels[key] ?? fees[key] ?? key}: ${value}`];
+    })
+    .join('\n');
+}
+
 /**
  * Honest no-model fallback reply when no LLM is configured.
  *
  * Uses `buildListingContext` so `fieldVisibility` is strictly respected (private
  * addresses and confidential seller notes are NEVER exposed). Replies in the
  * buyer's detected locale with factual property details and contact/viewing
- * guidance, explicitly noting that no AI model is configured.
+ * guidance, and says the reply is automatic. The buyer cannot do anything about
+ * the instance's configuration, so it is not mentioned; the agent sees that
+ * notice in the dashboard.
  */
 export function buildNoModelFallbackReply(input: {
   agentName: string;
@@ -233,26 +344,26 @@ export function buildNoModelFallbackReply(input: {
   });
   const facts =
     ctx.publicSummary && ctx.publicSummary !== '(no public details)'
-      ? ctx.publicSummary
+      ? localizeFactLabels(ctx.publicSummary, ctx.title, input.listing, input.locale)
       : null;
 
   if (input.locale === 'es') {
-    const header = `Resumen de la propiedad: ${ctx.title}`;
+    const header = `Estos son los datos de ${ctx.title}:`;
     const note =
-      `El asistente de IA aún no está configurado en esta instancia. ` +
-      `Podés solicitar una visita o dejar tu consulta para que ${input.agentName} te responda directamente.`;
+      `Esta es una respuesta automática. ` +
+      `Podés solicitar una visita o dejar tu consulta y tus datos de contacto para que ${input.agentName} te responda directamente.`;
     return facts ? `${header}\n${facts}\n\n${note}` : `${header}\n\n${note}`;
   }
   if (input.locale === 'pt') {
-    const header = `Resumo do imóvel: ${ctx.title}`;
+    const header = `Estes são os dados de ${ctx.title}:`;
     const note =
-      `O assistente de IA ainda não está configurado nesta instância. ` +
-      `Você pode agendar uma visita ou deixar sua pergunta para que ${input.agentName} responda diretamente.`;
+      `Esta é uma resposta automática. ` +
+      `Você pode agendar uma visita ou deixar sua pergunta e seus dados de contato para que ${input.agentName} responda diretamente.`;
     return facts ? `${header}\n${facts}\n\n${note}` : `${header}\n\n${note}`;
   }
-  const header = `Property summary: ${ctx.title}`;
+  const header = `Here are the details for ${ctx.title}:`;
   const note =
-    `No AI model is configured on this instance yet. ` +
+    `This is an automatic reply. ` +
     `You can request a viewing or leave your contact details and ${input.agentName} will follow up directly.`;
   return facts ? `${header}\n${facts}\n\n${note}` : `${header}\n\n${note}`;
 }

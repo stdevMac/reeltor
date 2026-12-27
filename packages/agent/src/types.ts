@@ -80,16 +80,16 @@ export const AgentTurnSchema = z.object({
     .array(
       z.object({
         name: z.string().min(1).max(80),
-        arguments: z.record(z.unknown()).default({}),
+        arguments: z.record(z.string(), z.unknown()).default({}),
       }),
     )
     .max(3)
     .default([]),
   answer: z.string().nullable().optional(),
   steps: z.array(z.string()).optional(),
-  actions: z.array(z.record(z.unknown())).optional(),
+  actions: z.array(z.record(z.string(), z.unknown())).optional(),
   follow_ups: z.array(z.string()).optional(),
-  workflow: z.record(z.unknown()).nullable().optional(),
+  workflow: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 export type AgentTurn = z.infer<typeof AgentTurnSchema>;
@@ -199,26 +199,4 @@ export const DEFAULT_FAILURE_RESPONSE: AgentResponse = {
 
 export function defaultFailureResponse(locale: string): AgentResponse {
   return localizeAgentResponse(DEFAULT_FAILURE_RESPONSE, locale);
-}
-
-export const BUDGET_FAILURE_RESPONSE: AgentResponse = budgetFailureResponse('en');
-
-/** Locale-aware budget-cap response for Sales Concierge (demo CTA href). */
-export function budgetFailureResponse(locale: string): AgentResponse {
-  const safeLocale = locale.trim() || 'en';
-  return localizeAgentResponse({
-    answer:
-      "We've reached today's chat limit. Book a demo or contact us and a human will follow up shortly.",
-    steps: [],
-    actions: [
-      {
-        label: 'Book a demo',
-        href: `/${safeLocale}#demo`,
-        kind: 'contact',
-        disabled: false,
-        disabled_reason: null,
-      },
-    ],
-    follow_ups: ['What does Realtor cost?', 'How does the WhatsApp assistant work?'],
-  }, safeLocale);
 }

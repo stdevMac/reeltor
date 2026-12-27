@@ -31,7 +31,9 @@ describe('OPS_PLAYBOOKS catalog', () => {
     expect(byId.videos?.destination).toBe('/app/videos');
     expect(byId.reports?.destination).toBe('/app/reports');
     expect(byId.agenda?.destination).toBe('/app/agenda');
-    expect(byId.referrals?.destination).toBe('/app/referrals');
+    // Neither /app/referrals nor /app/billing exists in the self-hosted app.
+    expect(byId.referrals?.destination).toBe('/app/team');
+    expect(byId.billing?.destination).toBe('/app/settings');
     // The stale analytics playbook used to send agents to Listings → Activity.
     expect(byId.analytics?.destination).toBe('/app/reports');
     expect(byId.analytics?.steps.join(' ')).toMatch(/Reports/);
@@ -185,9 +187,8 @@ describe('searchProductKnowledge', () => {
     expect(hits.every((h) => h.score === 0)).toBe(true);
   });
 
-  it('gates team on pro and keeps referrals on every plan', () => {
-    expect(PRODUCT_FEATURES['team-workspace']?.plan).toBe('pro');
+  it('gates no feature behind a paid plan', () => {
+    expect(Object.values(PRODUCT_FEATURES).every((f) => f.plan === 'all')).toBe(true);
     expect(PRODUCT_FEATURES['team-workspace']?.status).toBe('shipped');
-    expect(PRODUCT_FEATURES.referrals?.plan).toBe('all');
   });
 });

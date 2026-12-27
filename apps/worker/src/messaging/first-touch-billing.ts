@@ -14,7 +14,7 @@ export interface FirstTouchReservation {
 
 /**
  * Lightweight open-source first-touch reservation (no credit ledger).
- * Verifies the conversation still exists and returns a stable reservation
+ * Verifies the conversation still exists and was not greeted yet, and returns a stable reservation
  * object so the outbound bridge can idempotently record the transcript row
  * keyed by `waMessageId = operationKey`.
  */
@@ -36,6 +36,20 @@ export async function reserveFirstTouchCredit(args: {
     )
     .limit(1);
   if (!conv) return null;
+
+  // succeedFirstTouchCredit wrote this row when the greeting went out. A stalled
+  // or re-enqueued job must not greet the buyer twice.
+  const [alreadySent] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.conversationId, args.conversationId),
+        eq(messages.waMessageId, args.operationKey),
+      ),
+    )
+    .limit(1);
+  if (alreadySent) return null;
 
   return {
     operationKey: args.operationKey,

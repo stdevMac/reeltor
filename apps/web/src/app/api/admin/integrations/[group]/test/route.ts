@@ -1,6 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
-import { access, constants as fsConstants } from 'node:fs/promises';
+import { access, constants as fsConstants, mkdir } from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
@@ -8,6 +8,7 @@ import tls from 'node:tls';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getSettings, isMaskedPlaceholder, isSettingsLocked } from '@reeltor/db';
+import { getStorageDir } from '@reeltor/storage-notify/storage';
 import { adminGuard } from '@/lib/admin';
 
 export const runtime = 'nodejs';
@@ -568,8 +569,9 @@ async function runGroupProbe(
     case 'storage': {
       const driver = (val('STORAGE_DRIVER') ?? 'local').toLowerCase();
       if (driver === 'local') {
-        const dir = val('STORAGE_DIR') ?? '/data/storage';
+        const dir = getStorageDir({ STORAGE_DIR: val('STORAGE_DIR') });
         try {
+          await mkdir(dir, { recursive: true });
           await access(dir, fsConstants.R_OK | fsConstants.W_OK);
           return { ok: true, message: `Local storage directory "${dir}" is readable and writable.` };
         } catch (err) {

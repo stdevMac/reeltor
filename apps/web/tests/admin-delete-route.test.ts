@@ -46,22 +46,29 @@ describe('DELETE /api/admin/users/[id]', () => {
     expect(deleteAccount).not.toHaveBeenCalled();
   });
 
+  it('404s for an ADMIN_EMAILS address that was never verified', async () => {
+    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com', emailVerified: null } as never);
+    const res = await DELETE(req({ confirm: 'DELETE target@test.local' }), ctx);
+    expect(res.status).toBe(404);
+    expect(deleteAccount).not.toHaveBeenCalled();
+  });
+
   it('400s on a wrong confirmation string', async () => {
-    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com' } as never);
+    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com', emailVerified: new Date('2026-01-01') } as never);
     const res = await DELETE(req({ confirm: 'DELETE wrong@x.com' }), ctx);
     expect(res.status).toBe(400);
     expect(deleteAccount).not.toHaveBeenCalled();
   });
 
   it('deletes on a correct confirmation and audits', async () => {
-    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com' } as never);
+    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com', emailVerified: new Date('2026-01-01') } as never);
     const res = await DELETE(req({ confirm: 'DELETE target@test.local' }), ctx);
     expect(res.status).toBe(200);
     expect(deleteAccount).toHaveBeenCalledWith('u9');
   });
 
   it('409s when deleteAccount reports an active subscription', async () => {
-    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com' } as never);
+    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com', emailVerified: new Date('2026-01-01') } as never);
     vi.mocked(deleteAccount).mockResolvedValue({ ok: false, reason: 'active_subscription' } as never);
     const res = await DELETE(req({ confirm: 'DELETE target@test.local' }), ctx);
     expect(res.status).toBe(409);

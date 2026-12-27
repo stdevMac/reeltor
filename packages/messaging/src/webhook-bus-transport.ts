@@ -74,7 +74,8 @@ export abstract class WebhookBusTransport implements MessagingTransport {
   async connect(): Promise<void> {
     this.connected = true;
     await this.subscriber.onInbound(this.userId, async (wire) => {
-      if (!this.connected) return;
+      // Webhook-mode Telegram shares this channel and has its own handler.
+      if (!this.connected || wire.channel === 'telegram') return;
       await this.dispatchInbound(wire);
     });
     await this.fireConnection({ state: 'open' });
@@ -116,7 +117,9 @@ export abstract class WebhookBusTransport implements MessagingTransport {
       this.pendingInbound = [];
       void (async () => {
         for (const wire of queued) await this.dispatchInbound(wire);
-      })();
+      })().catch((err) => {
+        console.error(`[${this.kind}] queued inbound dispatch failed`, err);
+      });
     }
   }
 

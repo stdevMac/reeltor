@@ -2,7 +2,7 @@ import { ImageResponse } from 'next/og';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import {
   getListingByPublicSlug,
-  listPublicListingPhotos,
+  listPublicListingPhotosById,
   publicListingTitle,
 } from '@reeltor/listings';
 import { loadStorageImageDataUri } from '@/lib/og/load-image-data-uri';
@@ -18,7 +18,7 @@ export const runtime = 'nodejs';
 // Cache the rasterized PNG so repeated social re-scrapes reuse it instead of
 // re-rendering Satori + re-presigning R2 on every crawl.
 export const revalidate = 3600;
-export const alt = 'Realtor listing';
+export const alt = 'Property listing';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -37,16 +37,16 @@ export default async function Image({
   const accent = instance.brandColor?.trim() || '#e7e5e4';
 
   const photos = listing
-    ? await listPublicListingPhotos(listing.agentSlug, listing.slug)
+    ? await listPublicListingPhotosById(listing.id)
     : [];
 
   // Title: prefer "3 amb en Palermo Soho" format.
   // publicListingTitle never falls back to the private addressFull field.
   const tOg = await getTranslations({ locale, namespace: 'publicListing' });
-  const title = listing?.disposition
-    ? `${listing.disposition} ${tOg('inLocation')} ${listing.neighborhood ?? ''}`
+  const title = listing?.disposition && listing.neighborhood
+    ? `${listing.disposition} ${tOg('inLocation')} ${listing.neighborhood}`
     : listing
-      ? publicListingTitle(listing)
+      ? publicListingTitle(listing, locale)
       : slug;
 
   const price =

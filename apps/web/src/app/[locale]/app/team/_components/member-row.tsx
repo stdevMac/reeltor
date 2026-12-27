@@ -192,6 +192,11 @@ export function MemberRow({
     touchup: toCap(touchup) ?? null,
   });
 
+  const usageText = (kind: 'video' | 'message' | 'touchup') =>
+    member.caps[kind] === null
+      ? String(member.usage[kind])
+      : `${member.usage[kind]} / ${member.caps[kind]}`;
+
   // RESP-01: ≥44px touch targets on phone; denser padding at sm+ so desktop
   // roster rows stay compact. Height is enforced via min-h, not only py.
   const capInputCls =
@@ -221,12 +226,11 @@ export function MemberRow({
         </p>
         {/* Month-to-date usage of each capped kind (matches the enforced cap). */}
         <p className="mt-1.5 font-mono text-xs tabular-nums text-neutral-500">
-          {t('caps.video')}: {member.usage.video}
-          {member.caps.video !== null ? ` / ${member.caps.video}` : ''} ·{' '}
-          {t('caps.message')}: {member.usage.message}
-          {member.caps.message !== null ? ` / ${member.caps.message}` : ''} ·{' '}
-          {t('caps.touchup')}: {member.usage.touchup}
-          {member.caps.touchup !== null ? ` / ${member.caps.touchup}` : ''}
+          {t('members.usage', {
+            video: usageText('video'),
+            message: usageText('message'),
+            touchup: usageText('touchup'),
+          })}
         </p>
         {member.role !== 'viewer' && (
           <div className="mt-2">

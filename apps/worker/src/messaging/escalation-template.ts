@@ -1,11 +1,11 @@
 export function resolveEscalationTemplate(
   env: NodeJS.ProcessEnv = process.env,
 ): { name: string; language: string } | null {
-  const name = env.KAPSO_ESCALATION_TEMPLATE_NAME?.trim();
+  const name = (env.WA_ESCALATION_TEMPLATE_NAME || env.KAPSO_ESCALATION_TEMPLATE_NAME)?.trim();
   if (!name) return null;
   return {
     name,
-    language: env.KAPSO_ESCALATION_TEMPLATE_LANG?.trim() || 'en',
+    language: (env.WA_ESCALATION_TEMPLATE_LANG || env.KAPSO_ESCALATION_TEMPLATE_LANG)?.trim() || 'en',
   };
 }
 

@@ -259,7 +259,7 @@ export function PostReady({
     : noPhotos
       ? t('imageTreatment.noPhotos')
       : touchupCredits > 0
-        ? t('imageTreatment.description', { count: touchupCredits })
+        ? t('imageTreatment.description')
         : t('imageTreatment.noCredits', { brand });
   const isBrandTemplate = command === 'brand_card';
   const cannotGenerate =
@@ -1083,6 +1083,9 @@ export function PostReady({
               whyThisWorks: t('whyThisWorks'),
               saved: t('feedback.saved'),
               copied: t('feedback.copied'),
+              carouselTitle: t('carouselTitle'),
+              carouselHint: t('carouselHint'),
+              carouselSlide: t('carouselSlide', { index: '{index}' }),
             }}
           />
           <PostActions

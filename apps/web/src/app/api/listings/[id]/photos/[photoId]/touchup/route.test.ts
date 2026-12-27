@@ -43,9 +43,16 @@ const mockTouchupImage = vi.fn(
     filename: string;
     preset: string;
     customPrompt?: string;
-  }) => ({
+  }): Promise<{
+    bytes: Buffer;
+    mimeType: string;
+    generative?: boolean;
+    model?: string;
+  }> => ({
     bytes: Buffer.from('touched-image'),
     mimeType: 'image/jpeg',
+    generative: true,
+    model: 'live-image-model',
   }),
 );
 
@@ -301,6 +308,49 @@ describe('POST /api/listings/:id/photos/:photoId/touchup — single-flight', () 
       .from(listingPhotos)
       .where(eq(listingPhotos.id, photo.id));
     expect(row?.touchedUpR2Key).toBe(json.touchedKey);
+  });
+
+  it('runs the free auto-enhance as itself and records no AI disclosure', async () => {
+    const { userId } = await seedAgent();
+    mockUserId = userId;
+    const listingId = await seedListing(userId);
+    const photo = await seedPhoto(listingId);
+    mockTouchupImage.mockResolvedValueOnce({
+      bytes: Buffer.from('enhanced'),
+      mimeType: 'image/jpeg',
+      generative: false,
+      model: 'sharp-auto-enhance',
+    });
+
+    const res = await POST(
+      postReq({ preset: 'auto_enhance' }),
+      buildCtx(listingId, photo.id),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mockTouchupImage).toHaveBeenCalledWith(
+      expect.objectContaining({ preset: 'auto_enhance' }),
+    );
+    const rows = await db
+      .select()
+      .from(mediaAiDisclosures)
+      .where(eq(mediaAiDisclosures.subjectId, photo.id));
+    expect(rows).toHaveLength(0);
+  });
+
+  it('rejects an unknown preset instead of running a generative declutter', async () => {
+    const { userId } = await seedAgent();
+    mockUserId = userId;
+    const listingId = await seedListing(userId);
+    const photo = await seedPhoto(listingId);
+
+    const res = await POST(
+      postReq({ preset: 'make_it_bigger' }),
+      buildCtx(listingId, photo.id),
+    );
+
+    expect(res.status).toBe(400);
+    expect(mockTouchupImage).not.toHaveBeenCalled();
   });
 
   it('takes the workspace transition lock before touching persistence rows or R2', async () => {

@@ -27,9 +27,9 @@ import { ensureUser, UnauthenticatedError } from '@/lib/ensure-user';
 
 export const runtime = 'nodejs';
 
-// UUID v4 regex — rejects obviously malformed ids before hitting the DB.
+// UUID regex (any version; seeded rows are not v4) — rejects obviously malformed ids before hitting the DB.
 const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // MIME types WhatsApp actually delivers for inbound media (cross-checked against
 // packages/wa-kapso/src/parse-inbound.ts: kinds image/audio/video/document/

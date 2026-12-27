@@ -1,6 +1,8 @@
 import satori from 'satori';
-import sharp from 'sharp';
+import sharp, { type OverlayOptions } from 'sharp';
 import { loadOverlayFonts, type OverlayFonts } from './fonts';
+import { statsLine as formatStats, type AreaUnit } from './overlay-stats';
+import { fitLogo, renderableText } from './render-text';
 
 export type MarketingPosterTemplate =
   | 'just_listed'
@@ -60,6 +62,8 @@ export interface MarketingPosterInput {
   oldPrice?: string;
   addressPublic?: string;
   stats?: { beds?: number; baths?: number; m2?: number };
+  /** Market area unit from MARKET_PROFILES. Defaults to m². */
+  areaUnit?: AreaUnit;
   brandName?: string;
   brandLogo?: Buffer;
   palette?: BrandPalette;
@@ -106,17 +110,17 @@ const LABELS = {
 
 const DEFAULT_ACCENT = '#FFD580';
 
-function statsLine(stats?: MarketingPosterInput['stats']): string {
+function statsLine(input: MarketingPosterInput): string {
+  const { stats } = input;
   if (!stats) return '';
-  const bits: string[] = [];
-  if (stats.beds) bits.push(`${stats.beds} bd`);
-  if (stats.baths) bits.push(`${stats.baths} ba`);
-  if (stats.m2) bits.push(`${stats.m2.toLocaleString()} m²`);
-  return bits.join('  ·  ');
+  return formatStats(
+    { beds: stats.beds, baths: stats.baths, sqm: stats.m2 || undefined },
+    { lang: input.lang, areaUnit: input.areaUnit ?? 'm2' },
+  );
 }
 
 function block(kind: RenderBlock['kind'], text?: string): RenderBlock[] {
-  const trimmed = text?.trim();
+  const trimmed = text && renderableText(text);
   return trimmed ? [{ kind, text: trimmed }] : [];
 }
 
@@ -125,7 +129,7 @@ function templateBlocks(
   input: MarketingPosterInput,
 ): RenderBlock[] {
   const eyebrow = LABELS[template][input.lang];
-  const stats = statsLine(input.stats);
+  const stats = statsLine(input);
 
   switch (template) {
     case 'just_listed':
@@ -589,18 +593,29 @@ function renderNode(args: {
   accent: string;
   input: MarketingPosterInput;
   hasPhoto: boolean;
+  hasLogo: boolean;
   style: MarketingVisualStyle;
   fontFamilies: PosterFontFamilies;
 }): SatoriNode {
-  const { width, height, blocks, accent, input, hasPhoto, style, fontFamilies } =
-    args;
+  const {
+    width,
+    height,
+    blocks,
+    accent,
+    input,
+    hasPhoto,
+    hasLogo,
+    style,
+    fontFamilies,
+  } = args;
   const isTall = height > width;
   const padding = isTall ? '74px 58px' : '64px';
   const textColor = input.palette?.ink ?? input.palette?.text ?? '#ffffff';
   const contentTextColor = style === 'warm_lifestyle' ? '#151515' : textColor;
 
+  const brandName = input.brandName && renderableText(input.brandName);
   const brandFallback =
-    input.brandName && !input.brandLogo
+    brandName && !hasLogo
       ? {
           type: 'div' as const,
           props: {
@@ -614,7 +629,7 @@ function renderNode(args: {
               opacity: 0.82,
               textTransform: 'uppercase',
             },
-            children: input.brandName,
+            children: brandName,
           },
         }
       : null;
@@ -704,6 +719,11 @@ export async function renderMarketingPoster(
     style,
     input.creative?.fontPreset,
   );
+  // An unreadable logo falls back to the wordmark instead of failing the poster.
+  const logo = await fitLogo(input.brandLogo, {
+    width: Math.round(dims.width * 0.45),
+    height: 96,
+  });
   const blocks = posterBlocks(opts.template, input);
   const node = renderNode({
     ...dims,
@@ -711,6 +731,7 @@ export async function renderMarketingPoster(
     accent,
     input,
     hasPhoto: Boolean(input.heroPhoto),
+    hasLogo: Boolean(logo),
     style,
     fontFamilies,
   }) as unknown as Parameters<typeof satori>[0];
@@ -720,18 +741,13 @@ export async function renderMarketingPoster(
     fonts: satoriFontFaces(fonts),
   });
 
-  const composites: sharp.OverlayOptions[] = [{ input: Buffer.from(svg), top: 0, left: 0 }];
+  const composites: OverlayOptions[] = [{ input: Buffer.from(svg), top: 0, left: 0 }];
 
-  if (input.brandLogo) {
-    const logo = await sharp(input.brandLogo)
-      .resize({ height: 96, withoutEnlargement: true, fit: 'inside' })
-      .png()
-      .toBuffer();
-    const meta = await sharp(logo).metadata();
+  if (logo) {
     composites.push({
-      input: logo,
+      input: logo.png,
       top: 64,
-      left: Math.max(dims.width - 64 - (meta.width ?? 200), 0),
+      left: Math.max(dims.width - 64 - logo.width, 0),
     });
   }
 

@@ -10,12 +10,12 @@
  *   up      apply all pending migrations in filename order
  *   status  print APPLIED/PENDING for each migration file
  */
-import { readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
 
-const DEFAULT_URL = 'postgres://reeltor:reeltor@localhost:5432/reeltor';
+const DEFAULT_URL = 'postgres://reeltor:reeltor@localhost:5433/reeltor';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const MIGRATIONS_DIR = path.resolve(__dirname, '..', 'migrations');
@@ -297,13 +297,20 @@ async function runUp(sql: Sql): Promise<void> {
 
 async function main(): Promise<void> {
   const cmd = process.argv[2] ?? 'up';
-  const url = process.env.DATABASE_URL ?? DEFAULT_URL;
+  // Local checkouts keep DATABASE_URL in the repository's root .env file.
+  const rootEnvFile = path.resolve(__dirname, '..', '..', '..', '.env');
+  if (!process.env.DATABASE_URL && existsSync(rootEnvFile)) {
+    process.loadEnvFile(rootEnvFile);
+  }
+  const url = process.env.DATABASE_URL || DEFAULT_URL;
   const options = migrationConnectionOptions();
   console.log(
     `migrate ${cmd}: lock_timeout=${options.connection.lock_timeout}ms ` +
       `statement_timeout=${options.connection.statement_timeout}ms`,
   );
-  const sql = postgres(url, options);
+  // Postgres NOTICEs (truncated identifiers, "does not exist, skipping") are
+  // expected during the genesis migration and only bury real errors.
+  const sql = postgres(url, { ...options, onnotice: () => {} });
   try {
     if (cmd === 'status') {
       await runStatus(sql);

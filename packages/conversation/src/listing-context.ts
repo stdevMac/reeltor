@@ -1,5 +1,5 @@
 import type { Listing } from '@reeltor/db';
-import { isFieldPublic, publicListingTitle, getMarketProfile, M2_TO_SQFT } from '@reeltor/listings';
+import { isFieldPublic, projectPublic, publicListingTitle, getMarketProfile, M2_TO_SQFT } from '@reeltor/listings';
 import { formatFee, formatListingPrice } from './format-currency';
 import type { ListingContext } from './build-prompt';
 import { resolveRentalRequirements, renderRequisitosBlock } from './rental-requirements';
@@ -127,7 +127,8 @@ export function buildListingContext(
     // model can repeat it to the buyer. It must NEVER be addressFull (private):
     // use the same leak-proof helper as every public surface — addressPublicPart
     // → "<type> in <neighborhood>" → neighborhood → prettified slug.
-    title: publicListingTitle(listing),
+    // The projection comes first: it drops fields the agent marked private.
+    title: publicListingTitle(projectPublic(listing)),
     status: listing.status,
     publicSummary: lines.join('\n') || '(no public details)',
     privateNotes,

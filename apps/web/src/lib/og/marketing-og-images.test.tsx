@@ -27,6 +27,10 @@ vi.mock('next-intl/server', () => ({
   },
 }));
 
+vi.mock('@/lib/instance-config', () => ({
+  getInstanceConfig: async () => ({ productName: 'Casa Norte' }),
+}));
+
 import DemoImage from '@/app/[locale]/demo/opengraph-image';
 import DemoListingImage from '@/app/[locale]/demo/[slug]/opengraph-image';
 import HelpImage from '@/app/[locale]/(marketing)/help/opengraph-image';
@@ -78,8 +82,15 @@ describe('marketing OG cards', () => {
 });
 
 describe('MarketingOgCard', () => {
+  it.each([DemoImage, HelpImage])('draws the instance name, not the upstream one', async (Image) => {
+    await Image({ params: Promise.resolve({ locale: 'en' }) });
+    const drawn = JSON.stringify(MarketingOgCard(lastCard().props));
+    expect(drawn).toContain('Casa Norte');
+    expect(drawn).not.toContain('REALTOR');
+  });
+
   it('drops non-https photo URLs so Satori never sees a relative path', () => {
-    const el = MarketingOgCard({ eyebrow: 'x', title: 'y', photos: ['/api/dev-asset/a.jpg'] });
+    const el = MarketingOgCard({ brand: 'b', eyebrow: 'x', title: 'y', photos: ['/api/dev-asset/a.jpg'] });
     expect(JSON.stringify(el)).not.toContain('dev-asset');
   });
 });

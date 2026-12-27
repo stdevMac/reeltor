@@ -126,6 +126,19 @@ export function ComposeBar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Leaving the thread mid-recording must release the microphone and drop the
+  // take instead of uploading it from an unmounted composer.
+  useEffect(() => {
+    return () => {
+      const recorder = recorderRef.current;
+      if (!recorder) return;
+      recorderRef.current = null;
+      recorder.onstop = null;
+      if (recorder.state !== 'inactive') recorder.stop();
+      recorder.stream.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
+
   const clearPending = useCallback(() => {
     setPending((prev) => {
       if (prev) URL.revokeObjectURL(prev.previewUrl);
@@ -215,7 +228,9 @@ export function ComposeBar({
     recorder.onstop = () => {
       // Stop all tracks so the mic indicator clears in the browser.
       stream.getTracks().forEach((t) => t.stop());
-      const mimeType = recorder.mimeType || 'audio/webm';
+      // Chrome reports "audio/webm;codecs=opus"; the upload allowlist takes the
+      // bare type only.
+      const mimeType = (recorder.mimeType || 'audio/webm').split(';')[0]!.trim();
       const blob = new Blob(chunksRef.current, { type: mimeType });
       const ext = mimeType.includes('ogg')
         ? 'ogg'

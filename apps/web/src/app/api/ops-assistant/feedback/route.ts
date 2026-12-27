@@ -7,7 +7,7 @@ import { withAuth } from '@/lib/api';
 export const POST = withAuth(async (user, req: NextRequest) => {
   const parsed = z
     .object({
-      messageId: z.string().uuid(),
+      messageId: z.string().guid(),
       rating: z.union([z.literal(1), z.literal(-1)]),
     })
     .safeParse(await req.json().catch(() => null));

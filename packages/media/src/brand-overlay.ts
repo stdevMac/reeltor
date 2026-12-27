@@ -4,6 +4,7 @@ import { loadOverlayFonts } from './fonts';
 import { clipBrandNameForRender } from './brand-name';
 import { OVERLAY_SAFE_ZONES } from './overlay-safe-zones';
 import type { ClosingAspect } from './closing-templates';
+import { fitLogo, renderableText } from './render-text';
 
 /**
  * The brand mark as its OWN transparent layer.
@@ -28,13 +29,24 @@ export interface BrandOverlayInput {
 export async function renderBrandOverlayPng(
   input: BrandOverlayInput,
 ): Promise<Buffer | null> {
-  const brandName = clipBrandNameForRender(input.brandName);
+  const brandName = clipBrandNameForRender(
+    input.brandName && renderableText(input.brandName),
+  );
   if (!brandName && !input.brandLogoPng) return null;
 
   const zone = OVERLAY_SAFE_ZONES[input.aspect];
   const scale = input.aspect === '16:9' ? 1 : 0.78;
   const px = (n: number) => Math.round(n * scale);
   const fonts = await loadOverlayFonts();
+  // A corrupt uploaded logo must never fail a paid render: null = wordmark only.
+  const logo = await fitLogo(input.brandLogoPng, {
+    width: Math.round((zone.width - 2 * zone.paddingX) * 0.4),
+    height: px(96),
+  });
+  // On portrait and square the listing card spans the full width of the lower
+  // third, so a bottom-right logo would sit on top of the price. Stack it under
+  // the wordmark instead.
+  const stacked = input.aspect !== '16:9';
 
   const node: any = {
     type: 'div',
@@ -43,15 +55,17 @@ export async function renderBrandOverlayPng(
         width: zone.width,
         height: zone.height,
         display: 'flex',
-        alignItems: 'flex-start',
-        justifyContent: 'flex-end',
+        flexDirection: 'column',
+        alignItems: 'flex-end',
+        justifyContent: 'flex-start',
+        gap: px(20),
         paddingTop: zone.paddingTop,
         paddingRight: zone.paddingX,
         fontFamily: 'Inter',
       },
-      children: brandName
-        ? [
-            {
+      children: [
+        brandName
+          ? {
               type: 'div',
               props: {
                 style: {
@@ -66,9 +80,19 @@ export async function renderBrandOverlayPng(
                 },
                 children: brandName,
               },
-            },
-          ]
-        : [],
+            }
+          : null,
+        stacked && logo
+          ? {
+              type: 'img',
+              props: {
+                src: `data:image/png;base64,${logo.png.toString('base64')}`,
+                width: logo.width,
+                height: logo.height,
+              },
+            }
+          : null,
+      ].filter(Boolean),
     },
   };
 
@@ -83,28 +107,14 @@ export async function renderBrandOverlayPng(
 
   let png = sharp(Buffer.from(svg)).ensureAlpha().png();
 
-  if (input.brandLogoPng) {
-    // A corrupt uploaded logo must never fail a paid render.
-    try {
-      const logoHeight = px(96);
-      const logo = await sharp(input.brandLogoPng)
-        .resize({ height: logoHeight, withoutEnlargement: true, fit: 'inside' })
-        .png()
-        .toBuffer();
-      const m = await sharp(logo).metadata();
-      png = png.composite([
-        {
-          input: logo,
-          top: Math.max(
-            zone.height - zone.paddingBottom - (m.height ?? logoHeight),
-            0,
-          ),
-          left: Math.max(zone.width - zone.paddingX - (m.width ?? 200), 0),
-        },
-      ]);
-    } catch {
-      // wordmark only
-    }
+  if (logo && !stacked) {
+    png = png.composite([
+      {
+        input: logo.png,
+        top: Math.max(zone.height - zone.paddingBottom - logo.height, 0),
+        left: Math.max(zone.width - zone.paddingX - logo.width, 0),
+      },
+    ]);
   }
   return png.toBuffer();
 }

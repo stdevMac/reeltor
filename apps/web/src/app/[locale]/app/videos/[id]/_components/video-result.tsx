@@ -94,6 +94,7 @@ export function VideoResult({
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const routeParams = useParams<{ locale: string }>();
   const locale = routeParams?.locale ?? 'en';
   const t = useTranslations('videoResult');
@@ -133,7 +134,7 @@ export function VideoResult({
     return () => {
       cancelled = true;
     };
-  }, [videoId]);
+  }, [videoId, loadAttempt]);
 
   /* ---------- Derived values --------------------------------------- */
 
@@ -226,22 +227,7 @@ export function VideoResult({
         <p className="text-sm text-neutral-300">{t('loadError')}</p>
         <button
           type="button"
-          onClick={() => {
-            setLoading(true);
-            setLoadError(false);
-            void fetch(`/api/videos/${videoId}`)
-              .then(async (res) => {
-                if (!res.ok) throw new Error('fetch failed');
-                const data = (await res.json()) as VideoApiData;
-                setMasterUrl(data.masterDownloadUrl);
-                setUrl9x16(data.url9x16);
-                setUrl1x1(data.url1x1);
-                setSlug(data.publicSlug);
-                setViewCount(data.viewCount ?? 0);
-              })
-              .catch(() => setLoadError(true))
-              .finally(() => setLoading(false));
-          }}
+          onClick={() => setLoadAttempt((n) => n + 1)}
           className={`${APP_BTN_SECONDARY} mt-4`}
         >
           {t('retryLoad')}

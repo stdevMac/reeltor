@@ -7,7 +7,7 @@ import {
 } from '@reeltor/listings';
 import { formatPrice } from '@/lib/format-price';
 import { formatAreaUnit, M2_TO_SQFT } from '@/lib/format-area';
-import { publicHostName } from '@/lib/public-url';
+import { publicOrigin } from '@/lib/public-url';
 import { StatusBadge } from '@/app/[locale]/_components/status-badge';
 import { HERO_SIZES, ListingGallery } from '@/app/[locale]/u/[slug]/listings/[listingSlug]/_gallery';
 import { ListingJsonLd } from '@/app/[locale]/u/[slug]/listings/[listingSlug]/_jsonld';
@@ -22,6 +22,16 @@ import { PublicFooter, publicFooterLegal } from '@/components/public/public-foot
 import type { ListingDetailPageData } from '@/lib/public-page-loaders';
 import { AgentAvatar } from '@/components/public/agent-avatar';
 import { ShareListingButton } from '@/components/public/share-listing-button';
+import { ShareListingWithBeacon } from '@/app/[locale]/p/[slug]/_event-beacons';
+import {
+  OpenChatCtaButton,
+  TrackedWhatsAppLink,
+} from '@/components/public/tracked-cta';
+import {
+  AgentTrustSignals,
+  hasAgentTrustSignals,
+  type AgentTrustFields,
+} from '@/components/public/agent-trust-signals';
 import { WhatsAppGlyph } from '@/components/public/whatsapp-glyph';
 import type { DemoAgentCopy } from '@/lib/demo-agent-copy';
 import { supportsMortgageEstimate } from '@/lib/mortgage-estimate';
@@ -78,6 +88,9 @@ export function ListingDetailView({
     waUrl,
     areaUnit,
     areaSymbol,
+    isAiVideo = false,
+    telegramUrl = null,
+    otherActiveListings = [],
   } = data;
 
   // Preload the LCP image — the gallery hero (first photo). The gallery's
@@ -95,7 +108,7 @@ export function ListingDetailView({
   }
 
   const statusLabel = tListings(`status.${listing.status}` as 'status.active');
-  const listingAddress = publicListingTitle(listing);
+  const listingAddress = publicListingTitle(listing, locale);
   const keyFacts: string[] = [];
   if (listing.beds !== null) keyFacts.push(tPublicListing('factBeds', { count: listing.beds }));
   if (listing.baths !== null) keyFacts.push(tPublicListing('factBaths', { count: listing.baths }));
@@ -122,8 +135,32 @@ export function ListingDetailView({
   }
   const amenities = listing.amenities?.filter((a) => a.trim().length > 0) ?? [];
   const agentBio = demoAgentCopy?.bio ?? agent.bio;
-  const mobileBar = Boolean(waUrl || bookingCta);
   const agentSpecialty = demoAgentCopy?.specialty ?? agent.specialty;
+  const agentProfilePath = demo ? demo.listingHrefBase : `/${locale}/u/${slug}`;
+  const isSoldOrRented =
+    !demo && (listing.status === 'sold' || listing.status === 'rented');
+  const isActiveForChat = Boolean(demo || listing.status === 'active');
+  const showOpenChatPrimary = !waUrl && isActiveForChat;
+  const showSeeAgentActiveCta =
+    isSoldOrRented || (!isActiveForChat && !waUrl);
+  const mobileBar = Boolean(
+    waUrl || bookingCta || showOpenChatPrimary || showSeeAgentActiveCta,
+  );
+  const agentTrustFields: AgentTrustFields = {
+    licenseNumber: agent.licenseNumber ?? null,
+    areasServed: agent.areasServed ?? [],
+    instagram: agent.instagramHandle ?? null,
+    tiktok: agent.tiktokHandle ?? null,
+    businessHours: demoAgentCopy?.businessHours ?? agent.businessHours ?? null,
+    timezone: agent.timezone ?? null,
+  };
+  const agentTrustLabels = {
+    licensePrefix: tPublic('trust.licensePrefix'),
+    areasTitle: tPublic('trust.areasTitle'),
+    hoursTitle: tPublic('trust.hoursTitle'),
+    followLabel: tPublic('trust.followLabel'),
+  };
+  const showAgentTrust = hasAgentTrustSignals(agentTrustFields);
 
   return (
     <>
@@ -137,6 +174,7 @@ export function ListingDetailView({
       >
       {/* JSON-LD structured data — schema.org */}
       <ListingJsonLd
+        locale={locale}
         listing={{
           slug: listing.slug,
           addressPublicPart: listing.addressPublicPart,
@@ -157,7 +195,7 @@ export function ListingDetailView({
           amenities: listing.amenities,
           parkingSpots: listing.parkingSpots,
           floor: listing.floor,
-          agentUrl: `https://${publicHostName()}/${locale}/u/${slug}`,
+          agentUrl: `${publicOrigin()}/${locale}/u/${slug}`,
         }}
         agent={{
           displayName: agent.displayName,
@@ -170,11 +208,11 @@ export function ListingDetailView({
         photoUrls={photos.map((p) => {
           const largestSrc = p.heroSrcSet?.split(',').pop()?.trim().split(/\s+/)[0];
           const stable = largestSrc || p.thumbUrl || p.url;
-          return stable.startsWith('/') ? `https://${publicHostName()}${stable}` : stable;
+          return stable.startsWith('/') ? `${publicOrigin()}${stable}` : stable;
         })}
         url={
           listing.publicSlug && !demo
-            ? `https://${publicHostName()}/${locale}/p/${listing.publicSlug}`
+            ? `${publicOrigin()}/${locale}/p/${listing.publicSlug}`
             : listingUrlAbsolute
         }
       />
@@ -183,19 +221,19 @@ export function ListingDetailView({
       {readyVideo && photos[0]?.url && (
         <VideoJsonLd
           video={{
-            name: publicListingTitle(listing),
-            description: listing.descriptionLong ?? publicListingTitle(listing),
+            name: publicListingTitle(listing, locale),
+            description: listing.descriptionLong ?? publicListingTitle(listing, locale),
             thumbnailUrl: (() => {
               const p = photos[0]!;
               const largestSrc = p.heroSrcSet?.split(',').pop()?.trim().split(/\s+/)[0];
               const first = largestSrc || p.thumbUrl || p.url;
-              return first.startsWith('/') ? `https://${publicHostName()}${first}` : first;
+              return first.startsWith('/') ? `${publicOrigin()}${first}` : first;
             })(),
             uploadDate: readyVideo.createdAt.toISOString(),
             contentUrl: videoMasterUrl ?? undefined,
             encodingFormat: 'video/mp4',
             embedUrl: readyVideo.publicSlug
-              ? `https://${publicHostName()}/${locale}/v/${readyVideo.publicSlug}`
+              ? `${publicOrigin()}/${locale}/v/${readyVideo.publicSlug}`
               : undefined,
           }}
         />
@@ -212,12 +250,12 @@ export function ListingDetailView({
       />
       <BreadcrumbJsonLd
         items={[
-          { name: agent.displayName, url: `https://${publicHostName()}/${locale}/u/${slug}` },
+          { name: agent.displayName, url: `${publicOrigin()}/${locale}/u/${slug}` },
           {
-            name: publicListingTitle(listing),
+            name: publicListingTitle(listing, locale),
             url:
               listing.publicSlug && !demo
-                ? `https://${publicHostName()}/${locale}/p/${listing.publicSlug}`
+                ? `${publicOrigin()}/${locale}/p/${listing.publicSlug}`
                 : listingUrlAbsolute,
           },
         ]}
@@ -239,7 +277,7 @@ export function ListingDetailView({
           float the pill to the right only on md+. */}
       <header className="mt-6 border-b border-white/[0.08] pb-10">
         <h1 className="break-words font-display text-3xl font-semibold leading-tight tracking-tight text-neutral-50 md:text-5xl">
-          {publicListingTitle(listing)}
+          {publicListingTitle(listing, locale)}
         </h1>
         <div className="mt-5 flex flex-wrap items-baseline gap-4 md:mt-7 md:items-center md:justify-between md:gap-6">
           {listing.priceCents !== null && (
@@ -258,14 +296,30 @@ export function ListingDetailView({
               label={statusLabel}
               size="md"
             />
-            <ShareListingButton
-              url={listingUrlAbsolute}
-              title={publicListingTitle(listing)}
-              labels={{
-                share: tPublicListing('share'),
-                copied: tPublicListing('shareCopied'),
-              }}
-            />
+            {demo ? (
+              <ShareListingButton
+                url={listingUrlAbsolute}
+                title={publicListingTitle(listing, locale)}
+                labels={{
+                  share: tPublicListing('share'),
+                  copied: tPublicListing('shareCopied'),
+                }}
+              />
+            ) : (
+              <ShareListingWithBeacon
+                listingId={listing.id}
+                url={
+                  listing.publicSlug
+                    ? `${publicOrigin()}/${locale}/p/${listing.publicSlug}`
+                    : listingUrlAbsolute
+                }
+                title={publicListingTitle(listing, locale)}
+                labels={{
+                  share: tPublicListing('share'),
+                  copied: tPublicListing('shareCopied'),
+                }}
+              />
+            )}
           </div>
         </div>
         {/* Key facts up front: buyers decide in the first screen whether a
@@ -302,9 +356,11 @@ export function ListingDetailView({
                   allow="autoplay; fullscreen"
                   loading="lazy"
                 />
-                <span className={`absolute bottom-4 left-4 ${MEDIA_BADGE}`}>
-                  {tPublic('aiVideoBadge')}
-                </span>
+                {isAiVideo && (
+                  <span className={`absolute bottom-4 left-4 ${MEDIA_BADGE}`}>
+                    {tPublic('aiVideoBadge')}
+                  </span>
+                )}
               </div>
             </div>
           ) : videoMasterUrl ? (
@@ -322,9 +378,11 @@ export function ListingDetailView({
                 className="aspect-video w-full"
                 aria-label={tPublicListing('videoTourAlt')}
               />
-              <span className={`absolute bottom-4 left-4 ${MEDIA_BADGE}`}>
-                {tPublic('aiVideoBadge')}
-              </span>
+              {isAiVideo && (
+                <span className={`absolute bottom-4 left-4 ${MEDIA_BADGE}`}>
+                  {tPublic('aiVideoBadge')}
+                </span>
+              )}
             </div>
           ) : null}
         </section>
@@ -467,17 +525,20 @@ export function ListingDetailView({
         </div>
 
         <aside className="hidden md:sticky md:top-24 md:block md:self-start">
-          {/* Contact card: who the buyer is talking to, then the two actions.
+          {/* Contact card: who the buyer is talking to, then the conversion actions.
               Sticky so it follows the description, map and mortgage sections. */}
           <div className={LISTING_CARD}>
-            <div className="flex items-center gap-3">
+            <Link
+              href={agentProfilePath}
+              className="group flex items-center gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+            >
               <AgentAvatar
                 name={agent.displayName}
                 src={avatarUrl}
                 className="h-11 w-11 bg-surface-elevated font-display text-lg font-semibold text-sand-200 ring-1 ring-white/10"
               />
               <div className="min-w-0">
-                <div className="truncate text-sm font-medium text-neutral-50">
+                <div className="truncate text-sm font-medium text-neutral-50 underline-offset-4 group-hover:underline">
                   {agent.displayName}
                 </div>
                 {(agentSpecialty || agent.city) && (
@@ -486,27 +547,57 @@ export function ListingDetailView({
                   </div>
                 )}
               </div>
-            </div>
-            {(waUrl || bookingCta) && (
+            </Link>
+            {(waUrl || bookingCta || showOpenChatPrimary || showSeeAgentActiveCta || (telegramUrl && isActiveForChat)) && (
               <div className="mt-5 flex flex-col gap-2.5">
-                {waUrl && (
-                  <a
-                    href={waUrl}
-                    target="_blank"
-                    rel="noopener"
-                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-sm font-medium text-white transition-colors duration-150 ease-out hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                {showSeeAgentActiveCta ? (
+                  <Link
+                    href={agentProfilePath}
+                    data-testid="sold-see-agent-cta"
+                    className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-sand-200 px-4 text-center text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
                   >
-                    <WhatsAppGlyph />
-                    {tPublic('waCta.label')}
-                  </a>
-                )}
-                {bookingCta && (
-                  <a
-                    href={bookingCta.href}
-                    className="inline-flex min-h-11 w-full items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-medium text-neutral-100 transition-colors duration-150 ease-out hover:border-white/[0.22] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
-                  >
-                    {bookingCta.label}
-                  </a>
+                    {tPublic('seeAgentActiveListings', { agent: agent.displayName })}
+                  </Link>
+                ) : (
+                  <>
+                    {waUrl ? (
+                      <TrackedWhatsAppLink
+                        href={waUrl}
+                        listingId={listing.id}
+                        demo={Boolean(demo)}
+                        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-sm font-medium text-white transition-colors duration-150 ease-out hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                      >
+                        <WhatsAppGlyph />
+                        {tPublic('waCta.label')}
+                      </TrackedWhatsAppLink>
+                    ) : showOpenChatPrimary ? (
+                      <OpenChatCtaButton
+                        listingId={listing.id}
+                        demo={Boolean(demo)}
+                        label={tPublicListing('chat.bubble')}
+                        data-testid="sidebar-open-chat-cta"
+                        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-sand-200 px-4 text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                      />
+                    ) : null}
+                    {bookingCta && (
+                      <a
+                        href={bookingCta.href}
+                        className="inline-flex min-h-11 w-full items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-medium text-neutral-100 transition-colors duration-150 ease-out hover:border-white/[0.22] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                      >
+                        {bookingCta.label}
+                      </a>
+                    )}
+                    {telegramUrl && isActiveForChat && (
+                      <a
+                        href={telegramUrl}
+                        target="_blank"
+                        rel="noopener"
+                        className="inline-flex min-h-11 w-full items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-medium text-neutral-100 transition-colors duration-150 ease-out hover:border-white/[0.22] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                      >
+                        {tPublic('telegramCta.label')}
+                      </a>
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -515,13 +606,146 @@ export function ListingDetailView({
                 {agentBio}
               </p>
             )}
+            {showAgentTrust && (
+              <div className="mt-5 border-t border-white/[0.06] pt-5">
+                <AgentTrustSignals
+                  align="start"
+                  fields={agentTrustFields}
+                  labels={agentTrustLabels}
+                />
+              </div>
+            )}
           </div>
         </aside>
       </section>
 
-      {/* Phone contact bar: price + WhatsApp + booking pinned to the bottom so
-          the two conversion actions are one thumb away from anywhere on the
-          page. The desktop aside above is hidden on phones in its favour. */}
+      {/* Mobile agent card (md:hidden) */}
+      <section className="mt-10 md:hidden" data-testid="mobile-agent-card">
+        <div className={LISTING_CARD}>
+          <Link
+            href={agentProfilePath}
+            className="group flex items-center gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+          >
+            <AgentAvatar
+              name={agent.displayName}
+              src={avatarUrl}
+              className="h-12 w-12 bg-surface-elevated font-display text-base font-semibold text-sand-200 ring-1 ring-white/10"
+            />
+            <div className="min-w-0">
+              <div className="truncate text-base font-semibold text-neutral-50 underline-offset-4 group-hover:underline">
+                {agent.displayName}
+              </div>
+              {(agentSpecialty || agent.city) && (
+                <div className="mt-0.5 truncate text-xs text-neutral-400">
+                  {[agentSpecialty, agent.city].filter(Boolean).join(' · ')}
+                </div>
+              )}
+            </div>
+          </Link>
+          {agentBio && (
+            <p className="mt-3 text-sm leading-relaxed text-neutral-300">
+              {agentBio}
+            </p>
+          )}
+          {telegramUrl && isActiveForChat && (
+            <a
+              href={telegramUrl}
+              target="_blank"
+              rel="noopener"
+              className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-medium text-neutral-100 transition-colors duration-150 ease-out hover:border-white/[0.22] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+            >
+              {tPublic('telegramCta.label')}
+            </a>
+          )}
+          {showAgentTrust && (
+            <div className="mt-4 border-t border-white/[0.06] pt-4">
+              <AgentTrustSignals
+                align="start"
+                fields={agentTrustFields}
+                labels={agentTrustLabels}
+              />
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* More properties from this agent */}
+      {otherActiveListings.length > 0 && (
+        <section className="mt-12 border-t border-white/[0.08] pt-8" data-testid="more-from-agent">
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 className="font-display text-xl font-semibold tracking-tight text-neutral-50">
+              {tPublic('moreFromAgent', { agent: agent.displayName })}
+            </h2>
+            <Link
+              href={agentProfilePath}
+              className="shrink-0 text-sm font-medium text-sand-200 underline-offset-4 hover:text-sand-100 hover:underline"
+            >
+              {tPublic('seeAgentActiveListings', { agent: agent.displayName })}
+            </Link>
+          </div>
+          <ul className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 md:grid-cols-3">
+            {otherActiveListings.map((other) => {
+              const otherHref = other.publicSlug
+                ? `/${locale}/p/${other.publicSlug}`
+                : `/${locale}/u/${slug}/listings/${other.slug}`;
+              const facts = [
+                other.beds !== null ? `${other.beds} ${tPublicListing('beds')}` : null,
+                other.baths !== null ? `${other.baths} ${tPublicListing('baths')}` : null,
+                other.m2 !== null
+                  ? formatAreaUnit(other.m2, other.areaUnit, locale)
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · ');
+              return (
+                <li key={other.id}>
+                  <Link
+                    href={otherHref}
+                    className="group flex h-full flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-surface transition-colors duration-150 ease-out hover:border-white/[0.16] hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                  >
+                    <div className="h-44 w-full overflow-hidden bg-surface-elevated">
+                      {other.thumbUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={other.thumbUrl}
+                          srcSet={other.thumbSrcSet}
+                          sizes="(min-width: 768px) 320px, 100vw"
+                          alt={other.title}
+                          className="h-full w-full object-cover"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-xs font-medium text-neutral-500">
+                          {brand}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-1 flex-col p-4">
+                      <div className="font-display text-base font-medium leading-snug text-neutral-50">
+                        {other.title}
+                      </div>
+                      {facts && (
+                        <div className="mt-1.5 font-mono text-xs tabular-nums text-neutral-400">
+                          {facts}
+                        </div>
+                      )}
+                      {other.priceCents !== null && (
+                        <div className="mt-auto pt-3 font-display text-lg font-semibold tabular-nums text-sand-200">
+                          {formatPrice(other.priceCents, other.currency ?? 'USD', locale)}
+                        </div>
+                      )}
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      {/* Phone contact bar: price + primary CTA + booking pinned to the bottom so
+          conversion actions are one thumb away from anywhere on the page. */}
       {mobileBar && (
         <div
           data-testid="listing-mobile-cta"
@@ -539,24 +763,43 @@ export function ListingDetailView({
             </div>
           )}
           <div className="ml-auto flex shrink-0 items-center gap-2">
-            {bookingCta && (
-              <a
-                href={bookingCta.href}
-                className="inline-flex min-h-11 items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-medium text-neutral-100 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+            {showSeeAgentActiveCta ? (
+              <Link
+                href={agentProfilePath}
+                className="inline-flex min-h-11 items-center justify-center rounded-full bg-sand-200 px-4 text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
               >
-                {bookingCta.label}
-              </a>
-            )}
-            {waUrl && (
-              <a
-                href={waUrl}
-                target="_blank"
-                rel="noopener"
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-sm font-medium text-white transition-colors duration-150 ease-out hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
-              >
-                <WhatsAppGlyph />
-                {tPublic('waCta.label')}
-              </a>
+                {tPublic('seeAgentActiveListings', { agent: agent.displayName })}
+              </Link>
+            ) : (
+              <>
+                {bookingCta && (
+                  <a
+                    href={bookingCta.href}
+                    className="inline-flex min-h-11 items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-medium text-neutral-100 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                  >
+                    {bookingCta.label}
+                  </a>
+                )}
+                {waUrl ? (
+                  <TrackedWhatsAppLink
+                    href={waUrl}
+                    listingId={listing.id}
+                    demo={Boolean(demo)}
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-sm font-medium text-white transition-colors duration-150 ease-out hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                  >
+                    <WhatsAppGlyph />
+                    {tPublic('waCta.label')}
+                  </TrackedWhatsAppLink>
+                ) : showOpenChatPrimary ? (
+                  <OpenChatCtaButton
+                    listingId={listing.id}
+                    demo={Boolean(demo)}
+                    label={tPublicListing('chat.bubble')}
+                    data-testid="mobile-open-chat-cta"
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-sand-200 px-4 text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                  />
+                ) : null}
+              </>
             )}
           </div>
         </div>
@@ -591,6 +834,7 @@ export function ListingDetailView({
           // inbox, so the personal-reply promise ("{agent} will reply") is a
           // lie. Use AI-forward demo copy that sells the WhatsApp hand-off.
           captureTitle: tPublicListing(demo ? 'chat.captureTitleDemo' : 'chat.captureTitle'),
+          captureTitleNoWa: tPublicListing('chat.captureTitleNoWa'),
           captureBody: demo
             ? tPublicListing('chat.captureBodyDemo')
             : tPublicListing('chat.captureBody', { agent: agent.displayName }),
@@ -599,7 +843,9 @@ export function ListingDetailView({
           typing: tPublicListing('chat.typing'),
           captureNamePlaceholder: tPublicListing('chat.captureNamePlaceholder'),
           capturePhonePlaceholder: tPublicListing('chat.capturePhonePlaceholder'),
+          capturePhonePlaceholderNoWa: tPublicListing('chat.capturePhonePlaceholderNoWa'),
           captureSubmit: tPublicListing('chat.captureSubmit'),
+          captureSubmitNoWa: tPublicListing('chat.captureSubmitNoWa'),
           captureInvalidPhone: tPublicListing('chat.captureInvalidPhone'),
           captureKeepAsking: tPublicListing('chat.captureKeepAsking'),
           aiEnhancedBadge: tPublic('aiEnhancedBadge'),

@@ -28,3 +28,12 @@ describe('detectDocumentIntent', () => {
     },
   );
 });
+
+describe('planta', () => {
+  it('reads "planta baja/alta" as a floor, not a floor-plan request', () => {
+    expect(detectDocumentIntent('¿Es planta baja?')).toBe(false);
+    expect(detectDocumentIntent('Está en planta alta?')).toBe(false);
+    expect(detectDocumentIntent('Você tem a planta do apartamento?')).toBe(true);
+    expect(detectDocumentIntent('me pasás los planos?')).toBe(true);
+  });
+});

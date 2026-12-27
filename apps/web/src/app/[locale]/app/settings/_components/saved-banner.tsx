@@ -7,7 +7,13 @@ import { useEffect, useState } from 'react';
  * seconds and strips the query param (history.replaceState, no navigation)
  * so a manual refresh doesn't resurrect a stale "Saved" message.
  */
-export function SavedBanner({ children }: { children: React.ReactNode }) {
+export function SavedBanner({
+  children,
+  className = 'mt-8',
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
   const [visible, setVisible] = useState(true);
 
   useEffect(() => {
@@ -28,7 +34,7 @@ export function SavedBanner({ children }: { children: React.ReactNode }) {
 
   if (!visible) return null;
   return (
-    <div role="status" className="mt-8 rounded-lg border px-3 py-2 text-sm surface-info">
+    <div role="status" className={`${className} rounded-lg border px-3 py-2 text-sm surface-info`}>
       {children}
     </div>
   );

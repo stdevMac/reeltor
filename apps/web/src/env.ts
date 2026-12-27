@@ -146,6 +146,9 @@ const schema = z.object({
   ),
 });
 
+// GET /api/health returns this message to anyone, and it lands in boot logs.
+const SECRET_ENV_NAME = /SECRET|KEY|PASS|TOKEN|DATABASE_URL|REDIS_URL|DSN/;
+
 function describeEnvIssues(error: z.ZodError): string {
   const lines = error.issues.map((issue) => {
     const name = issue.path.join('.') || '(unknown variable)';
@@ -155,7 +158,9 @@ function describeEnvIssues(error: z.ZodError): string {
         ? ' (currently unset)'
         : raw.trim() === ''
           ? ' (currently set to an empty value)'
-          : ` (currently "${raw}")`;
+          : SECRET_ENV_NAME.test(name)
+            ? ' (currently set, value hidden)'
+            : ` (currently "${raw}")`;
     return `  - ${name}: ${issue.message}${state}`;
   });
   return [
@@ -240,10 +245,15 @@ export function assertRedisUrlTrustedForProduction(redisUrl: string): void {
 
   if (parsedUrl.password.length > 0) return;
 
+  // Explicit opt-in for managed platforms whose private-network Redis has no
+  // password (for example Render Key Value). Never set it for a reachable host.
+  if (process.env.REDIS_ALLOW_PASSWORDLESS?.trim().toLowerCase() === 'true') return;
+
   throw new Error(
     'REDIS_URL must use authentication or TLS in production for non-localhost hosts. ' +
       'Set redis://:YOUR_PASSWORD@host:6379 or rediss://host:6379. ' +
-      'Passwordless redis:// on a remote host is not allowed.',
+      'Passwordless redis:// on a remote host is not allowed unless the host is only ' +
+      'reachable on a private network and REDIS_ALLOW_PASSWORDLESS=true is set.',
   );
 }
 

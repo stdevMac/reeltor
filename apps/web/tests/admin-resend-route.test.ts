@@ -55,7 +55,7 @@ describe('POST /api/admin/users/[id]/resend', () => {
   });
 
   it('sends a promotional nudge', async () => {
-    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com' } as never);
+    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com', emailVerified: new Date('2026-01-01') } as never);
     const res = await POST(req({ kind: 'connect_whatsapp' }), ctx);
     expect(res.status).toBe(200);
     expect(notifyConnectWhatsapp).toHaveBeenCalledWith(
@@ -72,7 +72,7 @@ describe('POST /api/admin/users/[id]/resend', () => {
   // gate. The route must NOT report a false success or log an audit entry —
   // surface a 502 with a reason and skip the audit record.
   it('returns 502 (and logs no audit entry) when the notify no-ops', async () => {
-    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com' } as never);
+    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com', emailVerified: new Date('2026-01-01') } as never);
     vi.mocked(notifyConnectWhatsapp).mockResolvedValueOnce({
       sent: false,
       skipped: 'no_postal_address',
@@ -86,7 +86,7 @@ describe('POST /api/admin/users/[id]/resend', () => {
   });
 
   it('rejects the retired sandbox nudge manual action', async () => {
-    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com' } as never);
+    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com', emailVerified: new Date('2026-01-01') } as never);
     const res = await POST(req({ kind: 'sandbox_nudge' }), ctx);
     expect(res.status).toBe(400);
     expect(notifyConnectWhatsapp).not.toHaveBeenCalled();
@@ -94,7 +94,7 @@ describe('POST /api/admin/users/[id]/resend', () => {
   });
 
   it('returns 502 (and logs no audit entry) when the notify THROWS', async () => {
-    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com' } as never);
+    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com', emailVerified: new Date('2026-01-01') } as never);
     vi.mocked(notifyConnectWhatsapp).mockRejectedValueOnce(
       new Error('Resend send failed: rate_limit_exceeded'),
     );
@@ -106,7 +106,7 @@ describe('POST /api/admin/users/[id]/resend', () => {
   });
 
   it('blocks a promotional nudge for an opted-out user', async () => {
-    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com' } as never);
+    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com', emailVerified: new Date('2026-01-01') } as never);
     selectWhere.mockResolvedValue([{ id: 'u9', email: 'buyer@test.local', locale: 'en', marketingOptOutAt: new Date() }]);
     const res = await POST(req({ kind: 'connect_whatsapp' }), ctx);
     expect(res.status).toBe(409);
@@ -114,7 +114,7 @@ describe('POST /api/admin/users/[id]/resend', () => {
   });
 
   it('allows transactional welcome even when opted out', async () => {
-    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com' } as never);
+    vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com', emailVerified: new Date('2026-01-01') } as never);
     selectWhere.mockResolvedValue([{ id: 'u9', email: 'buyer@test.local', locale: 'en', marketingOptOutAt: new Date() }]);
     const res = await POST(req({ kind: 'welcome' }), ctx);
     expect(res.status).toBe(200);

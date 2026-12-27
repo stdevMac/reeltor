@@ -1,4 +1,8 @@
-import { OPENROUTER_API_KEY, FLYER_EXTRACT_MODEL } from './env';
+import {
+  buildChatCompletionsUrl,
+  isOpenRouterUrl,
+  resolveVisionEndpoint,
+} from './describe-inbound-media';
 import type { ScrapedListing } from './types';
 
 /**
@@ -94,6 +98,23 @@ function parseJsonObject(raw: string): Record<string, unknown> | null {
   }
 }
 
+async function flyerEndpoint() {
+  // FLYER_EXTRACT_MODEL stays an explicit override; otherwise use the instance LLM settings.
+  const endpoint = await resolveVisionEndpoint({
+    model: process.env.FLYER_EXTRACT_MODEL?.trim() || undefined,
+  });
+  // On OpenRouter a text-only chat model must not displace the vision default.
+  if (endpoint && !endpoint.visionModelSet && isOpenRouterUrl(endpoint.baseUrl)) {
+    return { ...endpoint, model: 'google/gemini-2.5-flash' };
+  }
+  return endpoint;
+}
+
+/** Whether a vision model is reachable at all, so callers can say so before spending budget. */
+export async function isFlyerImportConfigured(): Promise<boolean> {
+  return (await flyerEndpoint()) !== null;
+}
+
 export async function extractListingFromImage(
   input: ExtractListingFromImageInput,
 ): Promise<FlyerExtraction> {
@@ -106,25 +127,26 @@ export async function extractListingFromImage(
   if (input.bytes.byteLength > MAX_FLYER_BYTES) {
     throw new FlyerExtractionError('image_too_large', 'flyer image exceeds the size limit');
   }
-  if (OPENROUTER_API_KEY.trim().length === 0) {
+  const endpoint = await flyerEndpoint();
+  if (!endpoint) {
     throw new FlyerExtractionError(
       'missing_openrouter_key',
-      'OPENROUTER_API_KEY is required for flyer import',
+      'flyer import needs a vision model: set LLM_BASE_URL / LLM_API_KEY or OPENROUTER_API_KEY',
     );
   }
 
   const doFetch = input.fetchImpl ?? fetch;
   let res: Response;
   try {
-    res = await doFetch('https://openrouter.ai/api/v1/chat/completions', {
+    res = await doFetch(buildChatCompletionsUrl(endpoint.baseUrl), {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: `Bearer ${OPENROUTER_API_KEY}`,
+        ...(endpoint.apiKey ? { authorization: `Bearer ${endpoint.apiKey}` } : {}),
       },
       signal: AbortSignal.timeout(30_000),
       body: JSON.stringify({
-        model: FLYER_EXTRACT_MODEL,
+        model: endpoint.model,
         response_format: { type: 'json_object' },
         temperature: 0,
         max_tokens: 900,
@@ -155,16 +177,20 @@ export async function extractListingFromImage(
   if (!res.ok) {
     throw new FlyerExtractionError(
       'openrouter_http_error',
-      `OpenRouter flyer extraction failed with HTTP ${res.status}`,
+      `flyer extraction failed with HTTP ${res.status}`,
     );
   }
 
-  const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-  const parsed = parseJsonObject(json.choices?.[0]?.message?.content ?? '');
+  // A gateway can answer 200 with an HTML error page; that is a bad response, not a crash.
+  const json = (await res.json().catch(() => null)) as {
+    choices?: Array<{ message?: { content?: unknown } }>;
+  } | null;
+  const content = json?.choices?.[0]?.message?.content;
+  const parsed = parseJsonObject(typeof content === 'string' ? content : '');
   if (!parsed) {
     throw new FlyerExtractionError(
       'openrouter_invalid_response',
-      'OpenRouter did not return a JSON listing object',
+      'the vision model did not return a JSON listing object',
     );
   }
 

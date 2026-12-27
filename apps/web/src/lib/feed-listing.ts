@@ -6,7 +6,7 @@
  * gates as booking / matching, so a sold or rented archive page never
  * re-enters a portal feed as available inventory.
  */
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import {
   isPubliclyServeable,
   projectPublic,
@@ -83,17 +83,23 @@ export async function loadFeedBundle(slug: string): Promise<FeedBundle | null> {
       .select({
         listingId: listingPhotos.listingId,
         r2Key: listingPhotos.r2Key,
-        orderIndex: listingPhotos.orderIndex,
-        isPublic: listingPhotos.isPublic,
+        touchedUpR2Key: listingPhotos.touchedUpR2Key,
       })
       .from(listingPhotos)
+      .where(
+        and(
+          inArray(
+            listingPhotos.listingId,
+            visible.map((l) => l.id),
+          ),
+          eq(listingPhotos.isPublic, true),
+        ),
+      )
       .orderBy(listingPhotos.orderIndex);
-    const allowed = new Set(visible.map((l) => l.id));
     for (const p of photoRows) {
-      if (!allowed.has(p.listingId) || !p.isPublic) continue;
       // publicAssetUrl, never publicDownload: a presigned URL expires long
       // before the next portal pull.
-      const url = publicAssetUrl(p.r2Key);
+      const url = publicAssetUrl(p.touchedUpR2Key ?? p.r2Key);
       if (!url) continue;
       const list = photosByListing.get(p.listingId) ?? [];
       list.push(url);

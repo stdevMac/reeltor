@@ -15,10 +15,14 @@ features, and shipping compliant pull requests in about 10 minutes.
 
 ```sh
 cp .env.example .env
-docker compose up -d
+docker compose up -d postgres redis mailpit
 pnpm install
 pnpm -F @reeltor/db exec tsx src/migrate.ts up
 ```
+
+`pnpm dev`, `pnpm worker`, the migration runner and the admin CLI all read the
+root `.env`; variables already exported in your shell take precedence. (Plain
+`docker compose up -d` also starts web and worker in containers on port 3000.)
 
 Verify Postgres has applied `0001_init.sql`:
 

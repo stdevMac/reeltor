@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { DemoCta } from '@/components/public/demo-cta';
-import { HeroChat } from '@/app/[locale]/(marketing)/_components/hero-chat';
 import { MemberRow, type MemberRowData } from '@/app/[locale]/app/team/_components/member-row';
 import {
   TeamActivitySurfaces,
@@ -43,20 +42,6 @@ const demoProps = {
   bookDemoLabel: 'Book a guided demo call',
   bookDemoHref: 'https://cal.com/reeltor' as string | null,
   listingHrefBase: '/en/demo',
-};
-
-const heroProps = {
-  agentName: 'Ana',
-  context: 'Palermo loft',
-  buyer: 'Is the loft available this weekend for a viewing?',
-  command: 'Hold Saturday 11:00 if the buyer confirms WhatsApp',
-  agentReply: 'Yes — I can hold Saturday at 11.',
-  ts: '10:42',
-  channelLabel: 'WhatsApp',
-  liveLabel: 'Live',
-  commandFromLabel: 'Realtor → Ana',
-  replyToBuyerLabel: 'Replying to buyer',
-  outcomeBadge: 'Viewing held',
 };
 
 /**
@@ -108,36 +93,7 @@ describe('responsive overflow safety (320–1440)', () => {
         cleanupHost();
       }
     });
-
-    it(`HeroChat contains decorative halo overflow at ${width}px`, () => {
-      const { getByTestId, cleanupHost } = mountAtWidth(
-        <HeroChat {...heroProps} />,
-        width,
-      );
-      try {
-        const root = getByTestId('hero-chat');
-        expect(root.className).toMatch(/overflow-x-clip/);
-        expect(root.className).toMatch(/min-w-0/);
-        // Halo is aria-hidden decoration only.
-        const halo = root.querySelector('[aria-hidden="true"]');
-        expect(halo).toBeTruthy();
-        expect(halo?.className).toMatch(/pointer-events-none/);
-      } finally {
-        cleanupHost();
-      }
-    });
   }
-
-  it('raises muted hero labels toward AA-friendly neutral-300 on dark surfaces', () => {
-    const { container, cleanupHost } = mountAtWidth(<HeroChat {...heroProps} />, 390);
-    try {
-      // Previously neutral-400 on dark canvas failed contrast for small caps.
-      expect(container.innerHTML).toMatch(/text-neutral-300/);
-      expect(container.innerHTML).toMatch(/text-sand-100/);
-    } finally {
-      cleanupHost();
-    }
-  });
 
   it('DemoCta respects prefers-reduced-motion (no rotation timer thrash)', () => {
     vi.stubGlobal(

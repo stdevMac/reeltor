@@ -93,4 +93,17 @@ describe('loadFeedBundle', () => {
     const bundle = await loadFeedBundle(agent.slug);
     expect(bundle!.listings).toHaveLength(0);
   });
+
+  it('uses the enhanced photo and leaves private photos out', async () => {
+    const listing = await seedListing(agent.userId);
+    await db.insert(listingPhotos).values([
+      { listingId: listing.id, r2Key: 'photos/raw.jpg', touchedUpR2Key: 'photos/enhanced.jpg', orderIndex: 1, isPublic: true },
+      { listingId: listing.id, r2Key: 'photos/private.jpg', orderIndex: 2, isPublic: false },
+    ]);
+    const bundle = await loadFeedBundle(agent.slug);
+    expect(bundle!.listings[0]!.photoUrls).toEqual([
+      `https://cdn.test/photos/${listing.id}.jpg`,
+      'https://cdn.test/photos/enhanced.jpg',
+    ]);
+  });
 });

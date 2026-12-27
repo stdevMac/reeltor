@@ -153,11 +153,12 @@ function zonedMidnightUtc(
   d: number,
   timeZone: string,
 ): Date {
-  // Guess the UTC instant of local midnight, then correct by the tz offset
-  // at that guessed instant (good enough across DST; a card-level "today").
+  // Guess the UTC instant of local midnight, correct by the tz offset at that
+  // instant, then once more: on DST days the offset differs at the first guess.
   const guess = Date.UTC(y, m - 1, d, 0, 0, 0);
   const offset = tzOffsetMs(timeZone, new Date(guess));
-  return new Date(guess - offset);
+  const offset2 = tzOffsetMs(timeZone, new Date(guess - offset));
+  return new Date(guess - offset2);
 }
 
 export function localDayRange(

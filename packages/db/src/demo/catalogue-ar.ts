@@ -144,7 +144,7 @@ export const CATALOGUE_AR: MarketCatalogue = {
       acceptsViewings: true,
     },
     {
-      slug: 'demo-palermo-público-alquiler',
+      slug: 'demo-palermo-hollywood-alquiler',
       status: 'active',
       copy: trilingual(
         {
@@ -179,8 +179,8 @@ export const CATALOGUE_AR: MarketCatalogue = {
       beds: 1,
       baths: 1,
       m2: 45,
-      photos: PHOTOS(4, 'demo-palermo-público-alquiler'),
-      videosByLang: VIDEOS('demo-palermo-público-alquiler'),
+      photos: PHOTOS(4, 'demo-palermo-hollywood-alquiler'),
+      videosByLang: VIDEOS('demo-palermo-hollywood-alquiler'),
       rentalRequirements: {
         guaranteeType: 'propietaria_o_seguro',
         incomeMultiple: 3,

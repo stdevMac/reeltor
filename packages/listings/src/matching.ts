@@ -164,20 +164,32 @@ function scoreBaths(baths: number | null, prefs: LeadPreferences): number {
   return 0;
 }
 
+/** Buyers type "nunez" or "sao paulo"; compare without case or accents. */
+function foldPlaceName(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 function scoreNeighborhood(
-  listing: Pick<Listing, 'addressPublicPart' | 'addressFull'>,
+  listing: Pick<Listing, 'addressPublicPart' | 'addressFull'> &
+    Partial<Pick<Listing, 'neighborhood'>>,
   prefs: LeadPreferences,
 ): number {
   const wanted = prefs.neighborhoods ?? [];
   if (wanted.length === 0) return 0;
-  const haystack = (
-    (listing.addressPublicPart ?? '') +
-    ' ' +
-    (listing.addressFull ?? '')
-  ).toLowerCase();
+  // The structured neighborhood is usually the only place the area is named:
+  // "Av. Santa Fe 3200" does not say Palermo.
+  const haystack = foldPlaceName(
+    [listing.neighborhood, listing.addressPublicPart, listing.addressFull]
+      .filter(Boolean)
+      .join(' '),
+  );
   for (const n of wanted) {
-    if (!n) continue;
-    if (haystack.includes(n.toLowerCase())) return 15;
+    const name = foldPlaceName(n ?? '');
+    if (name && haystack.includes(name)) return 15;
   }
   return 0;
 }
@@ -204,7 +216,8 @@ export function scoreLeadAgainstListing(
     | 'baths'
     | 'addressPublicPart'
     | 'addressFull'
-  >,
+  > &
+    Partial<Pick<Listing, 'neighborhood'>>,
   lead: Lead,
 ): ScoreBreakdown {
   const prefs = lead.preferences ?? {};
@@ -224,6 +237,41 @@ export function scoreLeadAgainstListing(
     100,
   );
   return { budget, beds, baths, neighborhood, recency, qualified, total };
+}
+
+/**
+ * Upsert scores for every pair just computed, not only the ones returned.
+ * Persisting the top N alone left a pair that dropped out of it (price raised,
+ * buyer changed area) with its old, higher score, which the stored-match panels
+ * then kept showing first.
+ */
+async function persistMatchScores(
+  pairs: { listingId: string; leadId: string; breakdown: ScoreBreakdown }[],
+): Promise<void> {
+  const computedAt = new Date();
+  await db.transaction(async (tx) => {
+    for (let i = 0; i < pairs.length; i += 500) {
+      await tx
+        .insert(matchScores)
+        .values(
+          pairs.slice(i, i + 500).map((p) => ({
+            listingId: p.listingId,
+            leadId: p.leadId,
+            score: p.breakdown.total,
+            reasoning: p.breakdown as unknown as Record<string, unknown>,
+            computedAt,
+          })),
+        )
+        .onConflictDoUpdate({
+          target: [matchScores.listingId, matchScores.leadId],
+          set: {
+            score: sql`excluded.score`,
+            reasoning: sql`excluded.reasoning`,
+            computedAt,
+          },
+        });
+    }
+  });
 }
 
 /**
@@ -257,28 +305,14 @@ export async function rankLeadsForListing(
       breakdown: r.breakdown,
     }));
 
-  if (persist && ranked.length > 0) {
-    await db.transaction(async (tx) => {
-      for (const r of ranked) {
-        await tx
-          .insert(matchScores)
-          .values({
-            listingId: listing.id,
-            leadId: r.lead.id,
-            score: r.score,
-            reasoning: r.breakdown as unknown as Record<string, unknown>,
-            computedAt: new Date(),
-          })
-          .onConflictDoUpdate({
-            target: [matchScores.listingId, matchScores.leadId],
-            set: {
-              score: r.score,
-              reasoning: r.breakdown as unknown as Record<string, unknown>,
-              computedAt: new Date(),
-            },
-          });
-      }
-    });
+  if (persist && scored.length > 0) {
+    await persistMatchScores(
+      scored.map((r) => ({
+        listingId: listing.id,
+        leadId: r.lead.id,
+        breakdown: r.breakdown,
+      })),
+    );
   }
 
   return ranked;
@@ -327,28 +361,14 @@ export async function rankListingsForLead(
       listing: r.listing,
     }));
 
-  if (persist && ranked.length > 0) {
-    await db.transaction(async (tx) => {
-      for (const r of ranked) {
-        await tx
-          .insert(matchScores)
-          .values({
-            listingId: r.listing.id,
-            leadId: lead.id,
-            score: r.score,
-            reasoning: r.breakdown as unknown as Record<string, unknown>,
-            computedAt: new Date(),
-          })
-          .onConflictDoUpdate({
-            target: [matchScores.listingId, matchScores.leadId],
-            set: {
-              score: r.score,
-              reasoning: r.breakdown as unknown as Record<string, unknown>,
-              computedAt: new Date(),
-            },
-          });
-      }
-    });
+  if (persist && scored.length > 0) {
+    await persistMatchScores(
+      scored.map((r) => ({
+        listingId: r.listing.id,
+        leadId: lead.id,
+        breakdown: r.breakdown,
+      })),
+    );
   }
 
   return ranked.map(({ lead, score, breakdown }) => ({
@@ -565,8 +585,8 @@ export function buildFirstTouchDraft(input: FirstTouchDraftInput): string {
   switch (locale) {
     case 'es-AR':
       return reason
-        ? `Hola, soy ${input.agentDisplayName}. Tengo un piso que encaja con lo que buscás: ${headline} (${reason}). ¿Querés que te pase fotos y precio?`
-        : `Hola, soy ${input.agentDisplayName}. Tengo un piso que puede encajar con lo que buscás: ${headline}. ¿Querés que te pase fotos y precio?`;
+        ? `Hola, soy ${input.agentDisplayName}. Tengo una propiedad que encaja con lo que buscás: ${headline} (${reason}). ¿Querés que te pase fotos y precio?`
+        : `Hola, soy ${input.agentDisplayName}. Tengo una propiedad que puede encajar con lo que buscás: ${headline}. ¿Querés que te pase fotos y precio?`;
     case 'pt-BR':
       return reason
         ? `Oi, aqui é ${input.agentDisplayName}. Tenho um imóvel que combina com o que você procura: ${headline} (${reason}). Quer que eu te mande fotos e o valor?`

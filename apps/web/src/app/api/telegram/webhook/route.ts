@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
-import { agentProfile, db, getSettings } from '@reeltor/db';
+import { getSettings } from '@reeltor/db';
 import {
   parseTelegramUpdate,
   verifyTelegramWebhookSecret,
   type InboundWireMessage,
 } from '@reeltor/messaging';
+import { resolvePrimaryAgentUserId } from '@/lib/primary-agent';
 import { waInboundBacklog, waInboundPublisher } from '@/lib/wa-inbound-redis';
 
 export const runtime = 'nodejs';
@@ -66,15 +67,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, ignored: 'non_message' }, { status: 200 });
   }
 
-  const [agent] = await db
-    .select({ userId: agentProfile.userId })
-    .from(agentProfile)
-    .limit(1);
-  if (!agent) {
+  const userId = await resolvePrimaryAgentUserId();
+  if (!userId) {
     return NextResponse.json({ ok: true, ignored: 'no_agent' }, { status: 200 });
   }
 
-  const delivered = await deliverInbound(agent.userId, wire);
+  const delivered = await deliverInbound(userId, wire);
   if (!delivered) {
     return NextResponse.json(
       { ok: false, error: 'delivery_failed' },

@@ -112,6 +112,15 @@ function parseJsonMode(raw: string | undefined): LlmJsonMode {
   return 'auto';
 }
 
+/** First non-blank value. Docker Compose passes unset variables as ''. */
+function firstNonBlank(...values: Array<string | undefined>): string {
+  for (const value of values) {
+    const trimmed = value?.trim();
+    if (trimmed) return trimmed;
+  }
+  return '';
+}
+
 export interface ResolvedLlmConfig {
   baseUrl: string;
   apiKey: string;
@@ -125,17 +134,21 @@ export function resolveLlmConfig(
 ): ResolvedLlmConfig {
   const sourceEnv = config?.env ?? process.env;
   const openRouterKey = (sourceEnv.OPENROUTER_API_KEY ?? '').trim();
-  const explicitBaseUrl = (config?.baseUrl ?? sourceEnv.LLM_BASE_URL ?? '').trim();
+  const explicitBaseUrl = firstNonBlank(config?.baseUrl, sourceEnv.LLM_BASE_URL);
 
   // Only inherit OPENROUTER_API_KEY when targeting OpenRouter (or when no
   // explicit non-OpenRouter LLM_BASE_URL is configured) so an OpenRouter key
   // can never leak to Ollama / Groq / third-party OpenAI-compatible hosts.
   const canUseOpenRouterAlias =
     !explicitBaseUrl || isOpenRouterBaseUrl(explicitBaseUrl);
+  // An explicit config.apiKey (even '') is the caller's decision; only the env
+  // values are treated as unset when blank.
   const apiKey = (
     config?.apiKey ??
-    sourceEnv.LLM_API_KEY ??
-    (canUseOpenRouterAlias ? openRouterKey : '')
+    firstNonBlank(
+      sourceEnv.LLM_API_KEY,
+      canUseOpenRouterAlias ? openRouterKey : undefined,
+    )
   ).trim();
 
   let baseUrl = explicitBaseUrl;
@@ -162,12 +175,12 @@ export function resolveLlmConfig(
     ? 'google/gemini-2.5-flash'
     : 'gpt-4o-mini';
 
-  const model = (
-    config?.model ??
-    roleModel ??
-    sourceEnv.LLM_MODEL ??
-    fallbackModel
-  ).trim();
+  const model = firstNonBlank(
+    config?.model,
+    roleModel,
+    sourceEnv.LLM_MODEL,
+    fallbackModel,
+  );
 
   const jsonMode = config?.jsonMode ?? parseJsonMode(sourceEnv.LLM_JSON_MODE);
 
@@ -523,8 +536,8 @@ export class OpenAiCompatibleClient implements LlmClient {
     this.fallbackModels = options.fallbackModels ?? [];
     this.reasoning = options.reasoning;
     this.requireParametersForSchema = options.requireParametersForSchema ?? true;
-    this.referer = options.referer ?? sourceEnv.APP_URL ?? 'https://reeltor.local';
-    this.title = options.title ?? sourceEnv.PRODUCT_NAME ?? 'Realtor';
+    this.referer = firstNonBlank(options.referer, sourceEnv.APP_URL, 'https://reeltor.local');
+    this.title = firstNonBlank(options.title, sourceEnv.PRODUCT_NAME, 'Realtor');
     this.timeoutMs = options.timeoutMs ?? 8000;
     this.maxAttempts = options.maxAttempts ?? 3;
     this.totalDeadlineMs = options.totalDeadlineMs ?? 20000;
@@ -675,7 +688,7 @@ export class OpenAiCompatibleClient implements LlmClient {
         continue;
       }
 
-      const json = (await res.json()) as {
+      let json: {
         model?: string;
         choices?: Array<{ message?: { content?: string } }>;
         usage?: {
@@ -685,6 +698,14 @@ export class OpenAiCompatibleClient implements LlmClient {
           completion_tokens_details?: { reasoning_tokens?: number };
         };
       };
+      try {
+        json = (await res.json()) as typeof json;
+      } catch (err) {
+        // Connection dropped (or timed out) mid-body: as transient as a fetch
+        // failure, so it takes the same retry path.
+        lastError = err instanceof Error ? err : new Error(String(err));
+        continue;
+      }
       const resolvedModel = json.model ?? this.model;
       let text = json.choices?.[0]?.message?.content ?? '';
 

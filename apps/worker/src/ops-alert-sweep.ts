@@ -4,7 +4,7 @@ import {
   queryVideoOutcomes,
   queryWhatsappInboundFreshness,
 } from '@reeltor/db';
-import { isExternalMessagingEnabled } from '@reeltor/messaging';
+import { loadEffectiveMessagingConfig } from './messaging/runtime.js';
 import { opsAlert, opsAlertRecipients } from './ops-alert.js';
 import { evaluateOpsRules, type OpsSnapshot } from './ops-alert-rules.js';
 import type { OpsAlertArgs } from './ops-alert.js';
@@ -125,7 +125,9 @@ export async function collectOpsSnapshot(redis: IORedis): Promise<OpsSnapshotWit
     now: Date.now(),
     workerHeartbeat: workerParsed ?? null,
     waRunnerHeartbeatAt: heartbeatAt(waRaw),
-    messagingEnabled: isExternalMessagingEnabled(),
+    // Channels can be switched on from Settings, so the env alone is not enough.
+    messagingEnabled: (await loadEffectiveMessagingConfig())
+      .externalMessagingEnabled,
     backupHeartbeat:
       backupParsed?.at != null
         ? { at: backupParsed.at, offsite: backupParsed.offsite === true }
@@ -162,9 +164,7 @@ export async function runOpsAlertSweep(redis: IORedis): Promise<number> {
   for (const alert of alerts) {
     const result = await opsAlert(alert, {
       redis: redis as unknown as Parameters<typeof opsAlert>[1]['redis'],
-      fetchImpl: fetch,
       recipients,
-      apiKey: process.env.RESEND_API_KEY,
       dedupeTtlSeconds: Number.isFinite(ttl) && ttl > 0 ? ttl : undefined,
     });
     if (result.sent) sent += 1;

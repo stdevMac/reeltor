@@ -3,6 +3,7 @@ import { extractLdJsonGeo } from './ld-json-geo';
 import { pinPhotoHosts, PHOTO_CDN_DOMAINS } from './pin-photo-host';
 import { fetchUnlockedHtml } from './web-unlocker';
 import { usableListingOrThrow } from './challenge';
+import { parseAreaM2 } from './area';
 import { parseBrlAmountCents } from './br-format';
 import { urlHostInAllowlist } from './host-allowlist';
 
@@ -95,8 +96,8 @@ export class ImovelwebScraper implements ListingScraper {
       beds: asInt(html.match(BEDS_RE)?.[1]),
       baths: asInt(html.match(BATHS_RE)?.[1]),
       parkingSpots: asInt(html.match(VAGAS_RE)?.[1]),
-      m2: asInt(html.match(AREA_TOTAL_RE)?.[1]),
-      m2Covered: asInt(html.match(AREA_USEFUL_RE)?.[1]),
+      m2: parseAreaM2(html.match(AREA_TOTAL_RE)?.[1]),
+      m2Covered: parseAreaM2(html.match(AREA_USEFUL_RE)?.[1]),
       descriptionLong: strip(html.match(DESCRIPTION_RE)?.[1]),
       photos: pinPhotoHosts(
         ImovelwebScraper.extractPhotos(html),

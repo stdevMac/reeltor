@@ -1,4 +1,4 @@
-import { buildViewingRequestedEmail } from '@reeltor/storage-notify/notify';
+import { buildViewingRequestedEmail, emailBrand, greet } from '@reeltor/storage-notify/notify';
 import { buildViewingIcs, viewingIcsUid } from '@reeltor/scheduling';
 import { sendWorkerEmail } from './email-sender.js';
 
@@ -34,7 +34,8 @@ export async function deliverViewingRequestEmail(
   const cancel = payload.calendar?.method === 'CANCEL';
   const { subject, html } = cancel
     ? viewingCancelledCopy(payload)
-    : buildViewingRequestedEmail(payload);
+    : buildViewingRequestedEmail({ ...payload, brand: await emailBrand() });
+  const ics = ICS_COPY[payload.agentLocale];
   const attachments = payload.calendar
     ? [
         {
@@ -45,10 +46,10 @@ export async function deliverViewingRequestEmail(
               startUtc: new Date(payload.calendar.startAtIso),
               endUtc: new Date(payload.calendar.endAtIso),
               summary: payload.listingLabel
-                ? `Viewing: ${payload.listingLabel}`
-                : 'Viewing',
+                ? `${ics.viewing}: ${payload.listingLabel}`
+                : ics.viewing,
               description: payload.buyerName
-                ? `Buyer: ${payload.buyerName}`
+                ? `${ics.buyer}: ${payload.buyerName}`
                 : undefined,
               location: payload.listingLabel ?? undefined,
               organizerEmail: payload.to,
@@ -103,27 +104,48 @@ export async function deliverViewingRequestEmail(
   }
 }
 
+const ICS_COPY = {
+  en: { viewing: 'Viewing', buyer: 'Buyer' },
+  'es-AR': { viewing: 'Visita', buyer: 'Comprador' },
+  'pt-BR': { viewing: 'Visita', buyer: 'Comprador' },
+} as const;
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+}
+
 function viewingCancelledCopy(payload: ViewingRequestEmailPayload): {
   subject: string;
   html: string;
 } {
   const label = payload.listingLabel?.trim() || fallbackListing(payload.agentLocale);
-  const when = payload.whenText;
+  // buyerName comes from an anonymous booking form: escape everything that
+  // lands in the HTML body (the subject is plain text and stays raw).
+  const agent = escapeHtml(payload.agentDisplayName);
+  const buyer = escapeHtml(payload.buyerName);
+  const when = escapeHtml(payload.whenText);
+  const safeLabel = escapeHtml(label);
+  const href = escapeHtml(payload.inboxHref);
   if (payload.agentLocale === 'es-AR') {
     return {
       subject: `Visita cancelada: ${label}`,
-      html: `<p>Hola ${payload.agentDisplayName},</p><p>Se canceló la visita de ${payload.buyerName} (${when}) para ${label}.</p><p><a href="${payload.inboxHref}">Abrir bandeja</a></p>`,
+      html: `<p>${greet('Hola', agent)}</p><p>Se canceló la visita de ${buyer} (${when}) para ${safeLabel}.</p><p><a href="${href}">Abrir bandeja</a></p>`,
     };
   }
   if (payload.agentLocale === 'pt-BR') {
     return {
       subject: `Visita cancelada: ${label}`,
-      html: `<p>Olá ${payload.agentDisplayName},</p><p>A visita de ${payload.buyerName} (${when}) para ${label} foi cancelada.</p><p><a href="${payload.inboxHref}">Abrir caixa de entrada</a></p>`,
+      html: `<p>${greet('Olá', agent)}</p><p>A visita de ${buyer} (${when}) para ${safeLabel} foi cancelada.</p><p><a href="${href}">Abrir caixa de entrada</a></p>`,
     };
   }
   return {
     subject: `Viewing cancelled: ${label}`,
-    html: `<p>Hi ${payload.agentDisplayName},</p><p>The viewing with ${payload.buyerName} (${when}) for ${label} was cancelled.</p><p><a href="${payload.inboxHref}">Open inbox</a></p>`,
+    html: `<p>${greet('Hi', agent)}</p><p>The viewing with ${buyer} (${when}) for ${safeLabel} was cancelled.</p><p><a href="${href}">Open inbox</a></p>`,
   };
 }
 

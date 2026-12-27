@@ -1,12 +1,42 @@
-const PROP_LABEL: Record<string, string> = {
-  apartment: 'Apartment',
-  house: 'House',
-  ph: 'PH',
-  land: 'Land',
-  office: 'Office',
-  commercial: 'Commercial',
-  warehouse: 'Warehouse',
+type TitleLang = 'en' | 'es' | 'pt';
+
+const PROP_LABEL: Record<TitleLang, Record<string, string>> = {
+  en: {
+    apartment: 'Apartment',
+    house: 'House',
+    ph: 'PH',
+    land: 'Land',
+    office: 'Office',
+    commercial: 'Commercial',
+    warehouse: 'Warehouse',
+  },
+  es: {
+    apartment: 'Departamento',
+    house: 'Casa',
+    ph: 'PH',
+    land: 'Terreno',
+    office: 'Oficina',
+    commercial: 'Local comercial',
+    warehouse: 'Depósito',
+  },
+  pt: {
+    apartment: 'Apartamento',
+    house: 'Casa',
+    ph: 'PH',
+    land: 'Terreno',
+    office: 'Escritório',
+    commercial: 'Imóvel comercial',
+    warehouse: 'Galpão',
+  },
 };
+
+const IN: Record<TitleLang, string> = { en: 'in', es: 'en', pt: 'em' };
+
+function titleLang(locale: string | null | undefined): TitleLang {
+  if (locale?.startsWith('es')) return 'es';
+  if (locale?.startsWith('pt')) return 'pt';
+  return 'en';
+}
 
 const prettifySlug = (s: string) =>
   s
@@ -23,6 +53,9 @@ const prettifySlug = (s: string) =>
  *   3. `neighborhood` alone — when no property type
  *   4. prettified slug — last resort, never the raw slug
  *
+ * Pass the page locale so the generic form reads "Departamento en Palermo" on a
+ * Spanish page; without one it stays English.
+ *
  * NEVER uses `addressFull` (private field — must not appear on public surfaces).
  */
 export function publicListingTitle(l: {
@@ -30,10 +63,11 @@ export function publicListingTitle(l: {
   neighborhood?: string | null;
   propertyType?: string | null;
   slug: string;
-}): string {
+}, locale?: string | null): string {
+  const lang = titleLang(locale);
   if (l.addressPublicPart?.trim()) return l.addressPublicPart.trim();
   if (l.neighborhood && l.propertyType)
-    return `${PROP_LABEL[l.propertyType] ?? l.propertyType} in ${l.neighborhood}`;
+    return `${PROP_LABEL[lang][l.propertyType] ?? l.propertyType} ${IN[lang]} ${l.neighborhood}`;
   if (l.neighborhood) return l.neighborhood;
   return prettifySlug(l.slug);
 }

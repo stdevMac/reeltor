@@ -1,3 +1,4 @@
+import { formatAreaUnit } from '@/lib/format-area';
 import type { LlmClient } from '@reeltor/conversation';
 import type { MarketingTemplate } from './model';
 import {
@@ -14,7 +15,7 @@ export interface CaptionInput {
   neighborhood?: string;
   price?: string;
   oldPrice?: string;
-  stats?: { beds?: number; baths?: number; m2?: number };
+  stats?: { beds?: number; baths?: number; m2?: number; areaUnit?: 'm2' | 'sqft' };
   amenities?: string[];
   toneSummary?: string;
   agentFocus?: string;
@@ -72,7 +73,7 @@ export function buildCaptionPrompt(input: CaptionInput): {
     input.oldPrice && `Old price: ${input.oldPrice}`,
     input.stats?.beds && `Beds: ${input.stats.beds}`,
     input.stats?.baths && `Baths: ${input.stats.baths}`,
-    input.stats?.m2 && `Area m2: ${input.stats.m2}`,
+    input.stats?.m2 && `Area: ${formatAreaUnit(input.stats.m2, input.stats.areaUnit ?? 'm2', input.lang)}`,
     input.amenities?.length && `Amenities: ${input.amenities.slice(0, 6).join(', ')}`,
     input.toneSummary && `Agent tone: ${input.toneSummary}`,
     input.agentFocus && `Agent focus: ${input.agentFocus}`,

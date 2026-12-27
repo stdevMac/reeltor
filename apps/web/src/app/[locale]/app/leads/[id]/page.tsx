@@ -228,11 +228,19 @@ export default async function LeadDetailPage({
   const assignAction = assignLeadAction.bind(null, locale, lead.id);
   const claimAction = claimLeadAction.bind(null, locale, lead.id);
   const mergeAction = mergeLeadAction.bind(null, locale, lead.id);
-  const canClaim =
+  const scope = await resolveWorkspaceScope(user.id);
+  // Managers and viewers can open a teammate's lead, but only its own agent may
+  // change it (the server actions enforce the same rule).
+  const canEdit =
     lead.userId === user.id &&
+    !(scope.kind === 'organization' && scope.role === 'viewer');
+  const canClaim =
+    canEdit &&
     lead.assignedAt != null &&
     lead.claimedAt == null;
-  const duplicateCandidates = await findDuplicateCandidates(user.id, lead.id);
+  const duplicateCandidates = canEdit
+    ? await findDuplicateCandidates(user.id, lead.id)
+    : [];
   const mergeCandidates = duplicateCandidates.map((c) => ({
     id: c.id,
     label:
@@ -254,7 +262,6 @@ export default async function LeadDetailPage({
     updateLeadPreferencesAction.bind(null, locale, lead.id, field);
 
   // Manager-only reassignment. Personal workspaces have nobody to assign to.
-  const scope = await resolveWorkspaceScope(user.id);
   let assignMembers: { userId: string; name: string }[] = [];
   const canAssign =
     scope.kind === 'organization' && scope.role === 'manager';
@@ -327,7 +334,8 @@ export default async function LeadDetailPage({
               size="md"
               label={t(`row.temperature.${temperature}` as 'row.temperature.hot')}
             />
-            <StateChanger
+            {canEdit && (
+<StateChanger
               initial={lead.state}
               action={updateState}
               labels={{
@@ -337,6 +345,7 @@ export default async function LeadDetailPage({
                 error: t('detail.stateError'),
               }}
             />
+)}
             <span className={`${APP_BADGE} min-h-9 px-3 py-1 text-neutral-100`}>
               {stageLabels[lead.stage as LeadStage] ?? lead.stage}
             </span>
@@ -371,7 +380,8 @@ export default async function LeadDetailPage({
             </span>
           </Link>
         )}
-        <StageChanger
+        {canEdit && (
+<StageChanger
           current={(lead.stage as LeadStage) ?? 'new'}
           action={updateStage}
           labels={{
@@ -382,6 +392,7 @@ export default async function LeadDetailPage({
             stageLabels,
           }}
         />
+)}
         {canAssign && (
           <AssignLead
             action={assignAction}
@@ -466,6 +477,7 @@ export default async function LeadDetailPage({
           </h2>
           <dl className="mt-4 border-y border-white/[0.05]">
             <EditablePrefRow
+              readOnly={!canEdit}
               label={tListings('field.beds')}
               display={prefs.beds != null ? String(prefs.beds) : ''}
               rawValue={prefs.beds != null ? String(prefs.beds) : ''}
@@ -483,6 +495,7 @@ export default async function LeadDetailPage({
               }}
             />
             <EditablePrefRow
+              readOnly={!canEdit}
               label={tListings('field.baths')}
               display={prefs.baths != null ? String(prefs.baths) : ''}
               rawValue={prefs.baths != null ? String(prefs.baths) : ''}
@@ -500,6 +513,7 @@ export default async function LeadDetailPage({
               }}
             />
             <EditablePrefRow
+              readOnly={!canEdit}
               label={t('detail.budgetMin')}
               display={budgetMinVal != null ? fmtMoney(budgetMinVal) : ''}
               rawValue={budgetMinVal != null ? String(budgetMinVal) : ''}
@@ -517,6 +531,7 @@ export default async function LeadDetailPage({
               }}
             />
             <EditablePrefRow
+              readOnly={!canEdit}
               label={t('detail.budgetMax')}
               display={budgetMaxVal != null ? fmtMoney(budgetMaxVal) : ''}
               rawValue={budgetMaxVal != null ? String(budgetMaxVal) : ''}
@@ -534,6 +549,7 @@ export default async function LeadDetailPage({
               }}
             />
             <EditablePrefRow
+              readOnly={!canEdit}
               label={t('detail.neighborhoods')}
               display={prefs.neighborhoods?.join(', ') ?? ''}
               rawValue={prefs.neighborhoods?.join(', ') ?? ''}
@@ -550,6 +566,7 @@ export default async function LeadDetailPage({
               }}
             />
             <EditablePrefRow
+              readOnly={!canEdit}
               label={t('detail.timeline')}
               display={prefs.timeline ? localizePrefValue(t, 'timeline', prefs.timeline) : ''}
               rawValue={prefs.timeline ?? ''}
@@ -566,6 +583,7 @@ export default async function LeadDetailPage({
               }}
             />
             <EditablePrefRow
+              readOnly={!canEdit}
               label={t('detail.financing')}
               display={prefs.financing ? localizePrefValue(t, 'financing', prefs.financing) : ''}
               rawValue={prefs.financing ?? ''}
@@ -658,7 +676,8 @@ export default async function LeadDetailPage({
             </p>
           )}
 
-          <form action={updateNotes} className="mt-10">
+          {canEdit ? (
+<form action={updateNotes} className="mt-10">
             <label
               htmlFor="agentNotes"
               className={`block ${APP_EYEBROW} text-sand-200`}
@@ -686,11 +705,21 @@ export default async function LeadDetailPage({
               </button>
             </div>
           </form>
+) : prefs.agentNotes ? (
+            <div className="mt-10">
+              <h3 className={`${APP_EYEBROW} text-sand-200`}>
+                {t('detail.agentNotesTitle')}
+              </h3>
+              <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-neutral-300">
+                {prefs.agentNotes}
+              </p>
+            </div>
+          ) : null}
 
           <LeadTimeline
             events={timeline}
             authorNames={authorNames}
-            action={addNote}
+            action={canEdit ? addNote : undefined}
             locale={locale}
             timeZone={timeZone}
             labels={{
@@ -824,7 +853,8 @@ export default async function LeadDetailPage({
               raw number lives for agents cross-checking their phone. */}
           {t('detail.buyerId')}: <span className="font-mono tabular-nums text-neutral-200">{buyerPhone ?? buyerLabel}</span>
         </div>
-        <DeleteLeadButton
+        {canEdit && (
+<DeleteLeadButton
           action={deleteAction}
           labels={{
             trigger: t('detail.deleteLead'),
@@ -833,6 +863,7 @@ export default async function LeadDetailPage({
             cancel: tCommon('cancel'),
           }}
         />
+)}
       </footer>
     </section>
   );

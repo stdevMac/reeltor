@@ -788,4 +788,305 @@ describe('ListingChat', () => {
       expect(screen.getByPlaceholderText(LABELS.placeholder)).toBeTruthy();
     });
   });
+
+  describe('conversion upgrades & channel-neutral capture', () => {
+    it('opens the dialog when reeltor:open-listing-chat event is dispatched', () => {
+      renderChat();
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      act(() => {
+        window.dispatchEvent(new CustomEvent('reeltor:open-listing-chat'));
+      });
+      expect(screen.getByRole('dialog')).toBeTruthy();
+      expect(screen.getByText(LABELS.greeting)).toBeTruthy();
+
+      // Dispatching again keeps it open instead of toggling closed.
+      act(() => {
+        window.dispatchEvent(new CustomEvent('reeltor:open-listing-chat'));
+      });
+      expect(screen.getByRole('dialog')).toBeTruthy();
+    });
+
+    it('uses channel-neutral capture labels when waUrl is null and falls back safely when omitted', async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ capture: true, captureReason: 'escalated' }),
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const { unmount } = renderChat({
+        waUrl: null,
+        labels: {
+          ...LABELS,
+          captureTitleNoWa: 'Leave your phone number',
+          capturePhonePlaceholderNoWa: 'Your phone number',
+          captureSubmitNoWa: 'Send my contact',
+        },
+      });
+      fireEvent.click(screen.getByText('Ask about this property'));
+      fireEvent.change(screen.getByPlaceholderText(LABELS.placeholder), {
+        target: { value: 'hello' },
+      });
+      fireEvent.click(screen.getByText('Send'));
+
+      await waitFor(() =>
+        expect(screen.getByText('Leave your phone number')).toBeTruthy(),
+      );
+      expect(screen.getByPlaceholderText('Your phone number')).toBeTruthy();
+      expect(screen.getByText('Send my contact')).toBeTruthy();
+      expect(screen.queryByText(LABELS.continueWa)).toBeNull();
+
+      unmount();
+
+      // Safe fallback to existing labels.* when NoWa keys are omitted.
+      renderChat({ waUrl: null });
+      fireEvent.click(screen.getByText('Ask about this property'));
+      fireEvent.change(screen.getByPlaceholderText(LABELS.placeholder), {
+        target: { value: 'hello' },
+      });
+      fireEvent.click(screen.getByText('Send'));
+
+      await waitFor(() =>
+        expect(screen.getByText(LABELS.captureTitle)).toBeTruthy(),
+      );
+      expect(screen.getByPlaceholderText(LABELS.capturePhonePlaceholder)).toBeTruthy();
+      expect(screen.getByText(LABELS.captureSubmit)).toBeTruthy();
+    });
+
+    it('renders 3 suggested quick-reply chips on initial greeting and sends directly when !needsToken', async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ reply: 'Yes, it is still available.' }),
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      renderChat({
+        labels: {
+          ...LABELS,
+          quickPrompts: ['Still available?', 'Monthly fees?', 'Book a viewing?'],
+        },
+      });
+      fireEvent.click(screen.getByText('Ask about this property'));
+
+      const container = screen.getByTestId('chat-quick-prompts');
+      expect(container.querySelectorAll('button')).toHaveLength(3);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Still available?' }));
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
+      expect(body.message).toBe('Still available?');
+      await waitFor(() =>
+        expect(screen.getByText('Yes, it is still available.')).toBeTruthy(),
+      );
+      expect(screen.queryByTestId('chat-quick-prompts')).toBeNull();
+    });
+
+    it('populates input instead of sending when tapping a quick-reply chip while needsToken', () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+
+      renderChat({
+        turnstileSiteKey: 'site-key-1',
+        locale: 'en',
+      });
+      fireEvent.click(screen.getByText('Ask about this property'));
+
+      const container = screen.getByTestId('chat-quick-prompts');
+      const firstChip = container.querySelector('button')!;
+      fireEvent.click(firstChip);
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect((screen.getByPlaceholderText(LABELS.placeholder) as HTMLInputElement).value).toBe(
+        firstChip.textContent,
+      );
+    });
+
+    it('renders clickable offeredSlots pills under the AI bubble and submits slot index on click', async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            reply: 'Here are some times you can visit:\n1. Tue 10:00\n2. Wed 14:00',
+            offeredSlots: [
+              { index: 1, startAt: '2026-12-15T13:00:00.000Z', label: 'Tue 10:00' },
+              { index: 2, startAt: '2026-12-16T17:00:00.000Z', label: 'Wed 14:00' },
+            ],
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            reply: 'Booked tentatively.',
+            capture: true,
+            captureReason: 'escalated',
+          }),
+        });
+      vi.stubGlobal('fetch', fetchMock);
+
+      renderChat();
+      fireEvent.click(screen.getByText('Ask about this property'));
+      fireEvent.change(screen.getByPlaceholderText(LABELS.placeholder), {
+        target: { value: 'Can I visit?' },
+      });
+      fireEvent.click(screen.getByText('Send'));
+
+      await waitFor(() => expect(screen.getByTestId('chat-offered-slots')).toBeTruthy());
+      fireEvent.click(screen.getByRole('button', { name: 'Wed 14:00' }));
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      const secondBody = JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string);
+      expect(secondBody.message).toBe('2');
+      await waitFor(() => expect(screen.getByText('Booked tentatively.')).toBeTruthy());
+    });
+
+    it('fires contact_open and wa_click beacons respecting consent, 1h dedupe, and demo mode', async () => {
+      window.localStorage.setItem('cookie_consent', 'all');
+      const sendBeaconMock = vi.fn().mockReturnValue(true);
+      Object.defineProperty(navigator, 'sendBeacon', {
+        value: sendBeaconMock,
+        configurable: true,
+      });
+
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ capture: true }),
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const { unmount } = renderChat();
+      fireEvent.click(screen.getByText('Ask about this property'));
+
+      expect(sendBeaconMock).toHaveBeenCalledTimes(1);
+      expect(sendBeaconMock.mock.calls[0]![0]).toBe(
+        '/api/listings/11111111-2222-4333-8444-555555555555/track',
+      );
+      expect(window.localStorage.getItem('reeltor:contact_open:11111111-2222-4333-8444-555555555555')).toBeTruthy();
+
+      // Close and reopen within 1h → deduped (still 1 call).
+      fireEvent.click(screen.getByRole('button', { name: LABELS.close }));
+      fireEvent.click(screen.getByText('Ask about this property'));
+      expect(sendBeaconMock).toHaveBeenCalledTimes(1);
+
+      // Trigger capture card and click Continue on WhatsApp → fires wa_click.
+      fireEvent.change(screen.getByPlaceholderText(LABELS.placeholder), {
+        target: { value: 'hello' },
+      });
+      fireEvent.click(screen.getByText('Send'));
+      const waLink = await screen.findByText(LABELS.continueWa);
+      fireEvent.click(waLink);
+      expect(sendBeaconMock).toHaveBeenCalledTimes(2);
+      expect(window.localStorage.getItem('reeltor:wa_click:11111111-2222-4333-8444-555555555555')).toBeTruthy();
+
+      unmount();
+      window.localStorage.clear();
+      sendBeaconMock.mockClear();
+
+      // In demo mode, even with consent='all', no beacons fire.
+      window.localStorage.setItem('cookie_consent', 'all');
+      renderChat({ demo: true });
+      fireEvent.click(screen.getByText('Ask about this property'));
+      expect(sendBeaconMock).not.toHaveBeenCalled();
+
+      fireEvent.change(screen.getByPlaceholderText(LABELS.placeholder), {
+        target: { value: 'hello' },
+      });
+      fireEvent.click(screen.getByText('Send'));
+      const demoWaLink = await screen.findByText(LABELS.continueWa);
+      fireEvent.click(demoWaLink);
+      expect(sendBeaconMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('live transcript', () => {
+    class LiveEventSource extends MockEventSource {
+      static last: LiveEventSource;
+      handlers: Record<string, (evt: MessageEvent) => void> = {};
+      constructor(url: string) {
+        super(url);
+        LiveEventSource.last = this;
+      }
+      override addEventListener(type?: string, cb?: (evt: MessageEvent) => void) {
+        if (type && cb) this.handlers[type] = cb;
+      }
+      push(dto: Record<string, unknown>) {
+        this.handlers.message!({ data: JSON.stringify(dto) } as MessageEvent);
+      }
+    }
+
+    async function ask(text: string) {
+      fireEvent.change(screen.getByPlaceholderText(LABELS.placeholder), {
+        target: { value: text },
+      });
+      fireEvent.click(screen.getByText('Send'));
+    }
+
+    it('adopts server ids so repeated turns are never drawn twice', async () => {
+      vi.stubGlobal('EventSource', LiveEventSource);
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ reply: 'uno' }) })
+          .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ reply: 'dos' }) }),
+      );
+      renderChat();
+      fireEvent.click(screen.getByText('Ask about this property'));
+      await ask('first');
+      await waitFor(() => expect(screen.getByText('uno')).toBeTruthy());
+      await ask('second');
+      await waitFor(() => expect(screen.getByText('dos')).toBeTruthy());
+      act(() => {
+        const es = LiveEventSource.last;
+        es.push({ id: 'a', direction: 'in', bodyText: 'first' });
+        es.push({ id: 'b', direction: 'out', bodyText: 'uno' });
+        es.push({ id: 'c', direction: 'in', bodyText: 'second' });
+        es.push({ id: 'd', direction: 'out', bodyText: 'dos' });
+      });
+      for (const text of ['first', 'uno', 'second', 'dos']) {
+        expect(screen.getAllByText(text)).toHaveLength(1);
+      }
+    });
+
+    it('keeps an agent message that arrives while a failing turn is in flight', async () => {
+      vi.stubGlobal('EventSource', LiveEventSource);
+      let fail!: (e: Error) => void;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => new Promise((_, reject) => (fail = reject))),
+      );
+      renderChat();
+      fireEvent.click(screen.getByText('Ask about this property'));
+      await ask('lost question');
+      act(() => {
+        LiveEventSource.last.push({
+          id: 'x',
+          direction: 'out',
+          source: 'manual_agent',
+          bodyText: 'Hola, soy Ana',
+        });
+      });
+      await act(async () => fail(new Error('offline')));
+      expect(screen.getByText('Hola, soy Ana')).toBeTruthy();
+      expect(screen.queryByText('lost question')).toBeNull();
+    });
+
+    it('mints a UUID session id when crypto.randomUUID is unavailable (plain http)', async () => {
+      const real = globalThis.crypto;
+      vi.stubGlobal('crypto', { getRandomValues: real.getRandomValues.bind(real) });
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValue({ ok: true, status: 200, json: async () => ({ reply: 'ok' }) });
+      vi.stubGlobal('fetch', fetchMock);
+      renderChat();
+      fireEvent.click(screen.getByText('Ask about this property'));
+      await ask('hola');
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      const body = JSON.parse((fetchMock.mock.calls[0]![1] as RequestInit).body as string);
+      expect(body.sessionId).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
+    });
+  });
 });

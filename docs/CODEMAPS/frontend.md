@@ -1,4 +1,4 @@
-<!-- Updated: 2026-11-27 | Token estimate: ~1400 | OSS storefront root, /setup, 5-tab Settings -->
+<!-- Updated: 2026-12-27 | Token estimate: ~1400 | OSS storefront root, /setup, 5-tab Settings -->
 
 # Frontend
 
@@ -16,7 +16,6 @@ with runtime `{brand}` substitution from `GET /api/instance`.
 │   │                               • 1 published agent (or PRIMARY_AGENT) → agent storefront directly at /
 │   │                               • multiple published agents → clean brokerage/agent directory
 │   │                               • 0 published agents → /app (if signed in) or /sign-in
-│   ├── about/page.tsx            About the deployment / brokerage
 │   ├── help/page.tsx             Self-hosted help centre & [slug] articles
 │   ├── privacy/page.tsx          Privacy policy (or redirects/links to LEGAL_PRIVACY_URL)
 │   └── terms/page.tsx            Terms of service (or LEGAL_TERMS_URL)
@@ -24,7 +23,9 @@ with runtime `{brand}` substitution from `GET /api/instance`.
 ├── (auth)/                       Auth.js v5 standalone auth
 │   ├── sign-in/[[...sign-in]]    Email + password (scrypt) + optional Google OAuth + optional magic link
 │   ├── sign-in/check-email       Magic-link confirmation screen
-│   └── sign-up/[[...sign-up]]    Registration (enforces REGISTRATION_MODE=invite|open|closed)
+│   ├── sign-up, /register        Registration (enforces REGISTRATION_MODE=invite|open|closed)
+│   ├── forgot-password/          Self-service password reset request screen
+│   └── reset-password/           Token-gated password reset form
 ├── u/[slug]/                     Public agent storefront
 │   ├── page.tsx                  Agent bio, active listings grid, map, contact CTA
 │   └── listings/[listingSlug]    Public listing detail + 2-way Web Chat + book-a-viewing flow

@@ -15,19 +15,26 @@ export function TestYourAiCoach({
   locale,
   workWhatsappReady,
   hasActiveListing,
+  whatsappEnabled = true,
+  storefrontHref = null,
   labels,
 }: {
   userId: string;
   locale: string;
   workWhatsappReady: boolean;
   hasActiveListing: boolean;
+  whatsappEnabled?: boolean;
+  storefrontHref?: string | null;
   labels: {
     title: string;
     body: string;
     step1: string;
+    step1WebChat?: string;
     step2: string;
     step3: string;
+    step3WebChat?: string;
     ctaWhatsapp: string;
+    ctaWebChat?: string;
     ctaListing: string;
     dismiss: string;
   };
@@ -81,7 +88,7 @@ export function TestYourAiCoach({
       <ol className="mt-4 space-y-2 text-sm text-neutral-300">
         <li className="flex gap-2">
           <span className="font-display text-xs font-semibold tabular-nums text-sand-200/80">01</span>
-          <span>{labels.step1}</span>
+          <span>{!whatsappEnabled && labels.step1WebChat ? labels.step1WebChat : labels.step1}</span>
         </li>
         <li className="flex gap-2">
           <span className="font-display text-xs font-semibold tabular-nums text-sand-200/80">02</span>
@@ -89,33 +96,56 @@ export function TestYourAiCoach({
         </li>
         <li className="flex gap-2">
           <span className="font-display text-xs font-semibold tabular-nums text-sand-200/80">03</span>
-          <span>{labels.step3}</span>
+          <span>{!whatsappEnabled && labels.step3WebChat ? labels.step3WebChat : labels.step3}</span>
         </li>
       </ol>
       <div className="mt-4 flex flex-wrap gap-2">
-        {!workWhatsappReady && (
-          <Link
-            href={`/${locale}/app/whatsapp`}
-            className={APP_BTN_PRIMARY}
-          >
-            {labels.ctaWhatsapp}
-          </Link>
-        )}
-        {!hasActiveListing && (
-          <Link
-            href={`/${locale}/app/listings/new`}
-            className={`${APP_BTN_SECONDARY} border-sand-300/35 text-sand-100 hover:border-sand-300/55`}
-          >
-            {labels.ctaListing}
-          </Link>
-        )}
-        {workWhatsappReady && hasActiveListing && (
-          <Link
-            href={`/${locale}/app/whatsapp`}
-            className={APP_BTN_PRIMARY}
-          >
-            {labels.ctaWhatsapp}
-          </Link>
+        {!whatsappEnabled ? (
+          <>
+            {storefrontHref && (
+              <Link
+                href={storefrontHref}
+                className={APP_BTN_PRIMARY}
+              >
+                {labels.ctaWebChat ?? labels.ctaWhatsapp}
+              </Link>
+            )}
+            {!hasActiveListing && (
+              <Link
+                href={`/${locale}/app/listings/new`}
+                className={`${APP_BTN_SECONDARY} border-sand-300/35 text-sand-100 hover:border-sand-300/55`}
+              >
+                {labels.ctaListing}
+              </Link>
+            )}
+          </>
+        ) : (
+          <>
+            {!workWhatsappReady && (
+              <Link
+                href={`/${locale}/app/whatsapp`}
+                className={APP_BTN_PRIMARY}
+              >
+                {labels.ctaWhatsapp}
+              </Link>
+            )}
+            {!hasActiveListing && (
+              <Link
+                href={`/${locale}/app/listings/new`}
+                className={`${APP_BTN_SECONDARY} border-sand-300/35 text-sand-100 hover:border-sand-300/55`}
+              >
+                {labels.ctaListing}
+              </Link>
+            )}
+            {workWhatsappReady && hasActiveListing && (
+              <Link
+                href={`/${locale}/app/whatsapp`}
+                className={APP_BTN_PRIMARY}
+              >
+                {labels.ctaWhatsapp}
+              </Link>
+            )}
+          </>
         )}
       </div>
     </aside>

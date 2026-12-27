@@ -391,6 +391,23 @@ describe('organizations', () => {
       expect(pending).toHaveLength(1);
     });
 
+    it('survives identical invites sent at the same moment (double click)', async () => {
+      const ownerId = await seedUser();
+      const { org } = await createOrganization({ ownerUserId: ownerId, name: 'Team' });
+      const invites = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          inviteToOrganization({
+            orgId: org.id,
+            email: 'race@test.local',
+            role: 'agent',
+            invitedByUserId: ownerId,
+          }),
+        ),
+      );
+      expect(new Set(invites.map((i) => i.id)).size).toBe(1);
+      expect(await listPendingInvitations(org.id)).toHaveLength(1);
+    });
+
     it('accepts the MOST RECENT pending invite for a brand-new user (auto-join)', async () => {
       const ownerAId = await seedUser();
       const { org: orgA } = await createOrganization({

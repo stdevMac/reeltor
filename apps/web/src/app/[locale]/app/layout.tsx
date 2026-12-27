@@ -31,9 +31,11 @@ import {
   CommandPalette,
   type PaletteItem,
 } from './_components/command-palette';
+import { HardRedirect } from './_components/hard-redirect';
 import { MobileTabBar } from './_components/mobile-tab-bar';
 import { ToastProvider } from '@/components/toast';
 import { FirstLeadToast } from './_components/first-lead-toast';
+import { TimezoneSync } from './_components/timezone-sync';
 import { SkylineBackdrop } from './_components/skyline-backdrop';
 import { RouteMessagesProvider } from '@/components/route-messages';
 import { MAIN_CONTENT_ID, SkipLink } from '@/components/skip-link';
@@ -107,7 +109,8 @@ export default async function LocaleAppLayout({
     await syncUserLocale(user.id, typedLocale);
   }
   const profile = await getAgentProfileByUserId(user.id);
-  const profileComplete = isProfileComplete(profile);
+  const whatsappEnabled = instanceConfig.capabilities.messaging.whatsapp !== 'disabled';
+  const profileComplete = isProfileComplete(profile, { whatsappEnabled });
 
   const isAdmin = checkIsAdmin(user);
   const gate = decideAppGate({
@@ -116,7 +119,13 @@ export default async function LocaleAppLayout({
     isAdmin,
   });
   if (gate.redirectTo) {
-    redirect(`/${typedLocale}${gate.redirectTo}`);
+    const target = `/${typedLocale}${gate.redirectTo}`;
+    // The target shares this layout. On a client-side navigation the router
+    // reuses the layout it just fetched, so redirect() here would run again for
+    // the target and loop forever on a blank page. Only documents ask for HTML.
+    const accept = h.get('accept');
+    if (accept && !accept.includes('text/html')) return <HardRedirect href={target} />;
+    redirect(target);
   }
 
   let profileAvatarUrl: string | null = null;
@@ -287,6 +296,7 @@ export default async function LocaleAppLayout({
               className="mx-auto w-full max-w-[1280px] flex-1 px-6 py-10 outline-none md:px-10 md:py-14"
             >
               <FirstLeadToast locale={typedLocale} />
+              {profile && !profile.timezone && <TimezoneSync />}
               {children}
             </main>
 
@@ -325,14 +335,19 @@ export default async function LocaleAppLayout({
   );
 }
 
-function toBellNotification(row: NotificationRow): BellNotification {
-  const data = (row.data ?? {}) as { name?: unknown; kind?: unknown };
+export function toBellNotification(row: NotificationRow): BellNotification {
+  const data = (row.data ?? {}) as {
+    name?: unknown;
+    kind?: unknown;
+    count?: unknown;
+  };
   return {
     id: row.id,
     kind: row.kind as BellNotification['kind'],
     data: {
       name: typeof data.name === 'string' ? data.name : undefined,
       kind: typeof data.kind === 'string' ? data.kind : undefined,
+      count: typeof data.count === 'number' ? data.count : undefined,
     },
     createdAt: row.createdAt.toISOString(),
     read: row.readAt !== null,
@@ -363,7 +378,7 @@ function OnboardingBanner({
   const { eyebrow, body } = splitBannerMessage(message);
   return (
     <div className="border-b border-sand-300/20 bg-surface">
-      <div className="mx-auto flex w-full max-w-[1280px] items-center justify-between gap-4 px-6 py-2 md:px-10">
+      <div className="mx-auto flex w-full max-w-[1280px] items-center justify-between gap-4 px-6 py-2 md:pl-10 md:pr-36">
         <p className="text-xs text-neutral-200">
           {eyebrow && (
             <span className="mr-2 font-sans text-xs font-medium text-sand-200">

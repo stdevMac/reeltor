@@ -30,6 +30,14 @@ regexes = [
 ]
 
 [[allowlists]]
+description = "Variable names and template placeholders that are not credentials (kept for history scans)"
+regexTarget = "line"
+regexes = [
+  '''cachedEncryptionKey = opts\.encryptionKeyB64 \?\? resolveSettingsEncryptionKey''',
+  '''STRIPE_SECRET_KEY=sk_test_placeholder''',
+]
+
+[[allowlists]]
 description = "Example env templates with explicit changeme/dev-only placeholders"
 condition = "AND"
 paths = [

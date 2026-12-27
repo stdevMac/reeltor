@@ -43,6 +43,9 @@ interface RentalRequirementsCardProps {
     customizeLabel: string;
     backToDefault: string;
     save: string;
+    saving: string;
+    addTag: string;
+    removeTag: string;
     months: string;
     incomeMultiple: string;
     guarantees: string;
@@ -73,13 +76,12 @@ export function RentalRequirementsCard({
   if (operationType !== 'rent' && operationType !== 'temporary') return null;
 
   const effective = listingReqs ?? agentReqs;
-  const defaultSummary = summary(agentReqs, market, labels);
+  const effectiveSummary = summary(effective, market, labels);
   const suggested = getQualificationSchema(market as MarketCode | null).rental.suggestedGuarantees;
   const editDefault = listingReqs ?? agentReqs ?? {};
 
   const handleSave = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setSaving(true);
     const fd = new FormData(e.currentTarget);
 
     const num = (name: string): number | null => {
@@ -109,22 +111,26 @@ export function RentalRequirementsCard({
     const incomeMultiple = num('rrIncomeMultiple');
     const upfrontMonths = num('rrUpfrontMonths');
 
-    if (
-      incomeMultiple === null && upfrontMonths === null && deduped.length === 0 &&
-      petsAllowed === null && otherConditions === null
-    ) {
-      await setRentalRequirementsAction(locale, listingId, null);
-    } else {
-      await setRentalRequirementsAction(locale, listingId, {
-        incomeMultiple,
-        acceptedGuarantees: deduped,
-        upfrontMonths,
-        petsAllowed,
-        otherConditions,
-      });
+    setSaving(true);
+    try {
+      if (
+        incomeMultiple === null && upfrontMonths === null && deduped.length === 0 &&
+        petsAllowed === null && otherConditions === null
+      ) {
+        await setRentalRequirementsAction(locale, listingId, null);
+      } else {
+        await setRentalRequirementsAction(locale, listingId, {
+          incomeMultiple,
+          acceptedGuarantees: deduped,
+          upfrontMonths,
+          petsAllowed,
+          otherConditions,
+        });
+      }
+      setEditing(false);
+    } finally {
+      setSaving(false);
     }
-    setEditing(false);
-    setSaving(false);
   };
 
   const handleBackToDefault = async () => {
@@ -134,7 +140,7 @@ export function RentalRequirementsCard({
 
   if (editing) {
     return (
-      <form onSubmit={handleSave} className="rounded-xl border border-sand-300/20 bg-sand-300/[0.04] p-4">
+      <form method="post" onSubmit={handleSave} className="rounded-xl border border-sand-300/20 bg-sand-300/[0.04] p-4">
         <p className={`${APP_EYEBROW} text-sand-200`}>
           {labels.title}
         </p>
@@ -180,8 +186,8 @@ export function RentalRequirementsCard({
                 name="rrGuaranteesExtra"
                 initial={(editDefault.acceptedGuarantees ?? []).filter((g) => !suggested.includes(g))}
                 placeholder={labels.guaranteesExtra}
-                addLabel="Add"
-                removeLabel="Remove"
+                addLabel={labels.addTag}
+                removeLabel={labels.removeTag}
                 ariaLabel={labels.guaranteesExtra}
               />
             </div>
@@ -238,7 +244,7 @@ export function RentalRequirementsCard({
             disabled={saving}
             className={APP_BTN_PRIMARY}
           >
-            {saving ? 'Saving…' : labels.save}
+            {saving ? labels.saving : labels.save}
           </button>
           <button
             type="button"
@@ -259,7 +265,7 @@ export function RentalRequirementsCard({
           {labels.title}
         </p>
         <p className="mt-1.5 max-w-[60ch] text-sm leading-relaxed text-neutral-400">
-          {listingReqs ? defaultSummary : `${labels.usingDefault}${agentReqs ? ` · ${defaultSummary}` : ''}`}
+          {listingReqs ? effectiveSummary : `${labels.usingDefault}${agentReqs ? ` · ${effectiveSummary}` : ''}`}
         </p>
       </div>
       <button

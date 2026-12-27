@@ -17,7 +17,7 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
     id: '/app',
     name,
     short_name: shortName,
-    description: `${name} — real estate listings, buyer chat, viewing calendar, video studio, and public storefront.`,
+    description: `${name}: real estate listings, buyer chat, viewing calendar, video studio, and public storefront.`,
     start_url: '/app',
     scope: '/',
     display: 'standalone',

@@ -7,6 +7,7 @@ import { statsLine, type AreaUnit } from './overlay-stats';
 import type { Lang } from './voiceover-i18n';
 import { OVERLAY_SAFE_ZONES } from './overlay-safe-zones';
 import type { ClosingAspect } from './closing-templates';
+import { fitLogo, renderableText } from './render-text';
 
 export interface OverlayOptions {
   brandName?: string;
@@ -30,7 +31,9 @@ export async function renderOverlayPng(
     lang: options.lang ?? 'en',
     areaUnit: options.areaUnit,
   });
-  const brandName = clipBrandNameForRender(options.brandName);
+  const brandName = clipBrandNameForRender(
+    options.brandName && renderableText(options.brandName),
+  );
   // Portrait canvases are half the width of 16:9, so the type has to come down
   // or the address wraps into the chrome we just reserved.
   const scale = aspect === '16:9' ? 1 : 0.78;
@@ -78,7 +81,7 @@ export async function renderOverlayPng(
                     lineHeight: 1.1,
                     letterSpacing: '-0.01em',
                   },
-                  children: meta.address,
+                  children: renderableText(meta.address),
                 },
               },
               meta.city
@@ -86,7 +89,7 @@ export async function renderOverlayPng(
                     type: 'div',
                     props: {
                       style: { fontSize: px(28), opacity: 0.85, marginTop: 4 },
-                      children: meta.city,
+                      children: renderableText(meta.city),
                     },
                   }
                 : null,
@@ -99,7 +102,7 @@ export async function renderOverlayPng(
                     marginTop: px(18),
                     color: '#FFD580',
                   },
-                  children: meta.price,
+                  children: renderableText(meta.price),
                 },
               },
               stats
@@ -144,17 +147,16 @@ export async function renderOverlayPng(
 
   let png = sharp(Buffer.from(svg)).png();
 
-  if (options.brandLogoPng) {
-    const logoHeight = px(110);
-    const logo = await sharp(options.brandLogoPng)
-      .resize({ height: logoHeight, withoutEnlargement: true, fit: 'inside' })
-      .toBuffer();
-    const m = await sharp(logo).metadata();
+  const logo = await fitLogo(options.brandLogoPng, {
+    width: Math.round((zone.width - 2 * zone.paddingX) * 0.4),
+    height: px(110),
+  });
+  if (logo) {
     png = png.composite([
       {
-        input: logo,
+        input: logo.png,
         top: Math.max(zone.paddingTop, 0),
-        left: Math.max(zone.width - zone.paddingX - (m.width ?? 200), 0),
+        left: Math.max(zone.width - zone.paddingX - logo.width, 0),
       },
     ]);
   }

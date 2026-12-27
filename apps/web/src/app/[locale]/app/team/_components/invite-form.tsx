@@ -114,6 +114,7 @@ export function InviteForm({
   return (
     <div>
       <form
+        method="post"
         onSubmit={(e) => {
           e.preventDefault();
           submit();

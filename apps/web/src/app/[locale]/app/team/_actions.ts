@@ -11,6 +11,7 @@ import {
   createOrganization,
   db,
   getOrgContext,
+  getSetting,
   InvitationError,
   inviteToOrganization,
   offboardOrganizationMember,
@@ -265,7 +266,9 @@ export async function inviteMemberAction(input: {
     let emailSent = false;
     try {
       const locale = user.locale ?? null;
-      const joinUrl = appLink(env.APP_URL, locale, `/app/team/join?token=${invite.token}`);
+      const appUrl =
+        (await getSetting('APP_URL').catch(() => null))?.trim() || env.APP_URL;
+      const joinUrl = appLink(appUrl, locale, `/app/team/join?token=${invite.token}`);
       const notifyResult = await notifyInvitation({
         to: invite.email,
         orgName: org.org.name,
@@ -274,7 +277,8 @@ export async function inviteMemberAction(input: {
         joinUrl,
         locale,
       });
-      emailSent = notifyResult.sent;
+      // The log provider only prints the link on the server: nobody got an email.
+      emailSent = notifyResult.sent && notifyResult.provider !== 'log';
       if (!notifyResult.sent) {
         // eslint-disable-next-line no-console
         console.warn('[team] invitation email not sent (best-effort)', {
@@ -303,7 +307,7 @@ export async function changeRoleAction(input: {
   userId: string;
   role: 'manager' | 'agent' | 'viewer';
 }): Promise<ActionResult> {
-  const parsed = z.object({ userId: z.string().uuid(), role: roleSchema }).safeParse(input);
+  const parsed = z.object({ userId: z.string().guid(), role: roleSchema }).safeParse(input);
   if (!parsed.success) return fail('invalid_input');
   const manager = await managerOrFail();
   if (!manager.ok) return manager.result;
@@ -399,7 +403,7 @@ export async function setCapsAction(input: {
   const num = z.number().int().min(0).nullable().optional();
   const parsed = z
     .object({
-      userId: z.string().uuid(),
+      userId: z.string().guid(),
       video: num,
       message: num,
       touchup: num,
@@ -445,8 +449,8 @@ export async function removeMemberAction(input: {
 }): Promise<ActionResult> {
   const parsed = z
     .object({
-      userId: z.string().uuid(),
-      reassignToUserId: z.string().uuid().optional(),
+      userId: z.string().guid(),
+      reassignToUserId: z.string().guid().optional(),
     })
     .safeParse(input);
   if (!parsed.success) return fail('invalid_input');
@@ -491,7 +495,7 @@ export async function removeMemberAction(input: {
 }
 
 export async function revokeInviteAction(input: { inviteId: string }): Promise<ActionResult> {
-  const parsed = z.object({ inviteId: z.string().uuid() }).safeParse(input);
+  const parsed = z.object({ inviteId: z.string().guid() }).safeParse(input);
   if (!parsed.success) return fail('invalid_input');
   const manager = await managerOrFail();
   if (!manager.ok) return manager.result;
@@ -514,7 +518,7 @@ export async function revokeInviteAction(input: { inviteId: string }): Promise<A
 export async function switchActiveOrgAction(input: {
   orgId: string | null;
 }): Promise<ActionResult> {
-  const parsed = z.object({ orgId: z.string().uuid().nullable() }).safeParse(input);
+  const parsed = z.object({ orgId: z.string().guid().nullable() }).safeParse(input);
   if (!parsed.success) return fail('invalid_input');
   const actor = await resolveActorOrFail();
   if (!actor.ok) return fail(actor.error);

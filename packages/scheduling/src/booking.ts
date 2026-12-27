@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { and, eq, gt, gte, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, eq, gt, gte, inArray, lt, or, sql, type SQL } from 'drizzle-orm';
 import {
   actorRecordPredicate,
   conversations,
@@ -249,6 +249,7 @@ export async function requestViewing(
           source: input.source,
           holdExpiresAt,
           notes: input.notes ?? null,
+          buyerToken: randomBytes(16).toString('hex'),
         })
         .returning();
       const created = rows[0];
@@ -341,7 +342,7 @@ async function transition(
   to: 'confirmed' | 'declined' | 'cancelled',
   fromStatuses: ViewingRow['status'][],
   executor: WorkspaceScopeExecutor = db,
-  extra: Partial<Pick<ViewingRow, 'buyerToken'>> = {},
+  extra: { buyerToken?: SQL } = {},
 ): Promise<ViewingRow | null> {
   if (scope.kind === 'organization' && scope.role === 'viewer') return null;
   const [row] = await executor
@@ -365,9 +366,9 @@ async function transition(
 }
 
 /**
- * The buyer's manage link is minted at CONFIRM time, not at request time: a
- * pending hold can still expire or be declined, and handing out a link for a
- * viewing that may never exist just creates dead URLs.
+ * The buyer gets their manage link with the request: without WhatsApp or email
+ * that page is the only place they can see the agent's decision. Approval keeps
+ * it, and only mints one for a viewing requested before links were issued early.
  */
 export const approveViewing = (
   id: string,
@@ -375,7 +376,7 @@ export const approveViewing = (
   executor: WorkspaceScopeExecutor = db,
 ) =>
   transition(id, scope, 'confirmed', ['pending'], executor, {
-    buyerToken: randomBytes(16).toString('hex'),
+    buyerToken: sql`coalesce(${viewings.buyerToken}, ${randomBytes(16).toString('hex')})`,
   });
 export const declineViewing = (
   id: string,
@@ -445,7 +446,7 @@ export async function expireHolds(
  * Buyer-initiated cancel, authenticated ONLY by the opaque token in the link we
  * sent them. There is no session here, so the token both identifies the viewing
  * and authorizes the action: it is 128 bits, unique-indexed, and only ever
- * delivered into the buyer's own WhatsApp thread.
+ * given to the buyer who booked.
  *
  * Only future pending/confirmed viewings are cancellable; a past or already
  * terminal viewing returns null so the page shows a neutral "nothing to do".

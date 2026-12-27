@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "./client";
 import {
@@ -356,5 +356,28 @@ describe("durable marketing generation intents", () => {
         .from(marketingGenerationLocks)
         .where(eq(marketingGenerationLocks.userId, userId)),
     ).resolves.toHaveLength(0);
+  });
+});
+
+describe("marketing retention key", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("falls back to AUTH_SECRET, the only secret a default install sets", async () => {
+    vi.stubEnv("AUTH_SECRET", "test-auth-secret-at-least-32-characters");
+    for (const unset of [undefined, "placeholder"]) {
+      vi.stubEnv("MARKETING_RETENTION_HMAC_KEY", unset);
+      const userId = await seedPersonalUser();
+      const scope = await resolveWorkspaceScope(userId);
+      await expect(
+        acquireMarketingGenerationLock({
+          userId,
+          scope,
+          requestId: randomUUID(),
+          now: new Date(),
+        }),
+      ).resolves.not.toBeNull();
+    }
   });
 });

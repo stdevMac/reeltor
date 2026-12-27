@@ -1,5 +1,6 @@
 import IORedis from 'ioredis';
 import { env } from '@/env';
+import { waitForRedisReady } from '@/lib/redis-ready';
 
 // Lightweight per-key rate limiter built on Redis INCR + EXPIRE.
 //
@@ -41,36 +42,6 @@ function getClient(): IORedis {
     _client.on('error', () => {});
   }
   return _client;
-}
-
-async function waitForReady(redis: IORedis, timeoutMs = 1000): Promise<void> {
-  if (redis.status === 'ready') return;
-  if (redis.status !== 'connecting' && redis.status !== 'wait' && redis.status !== 'connect') {
-    return;
-  }
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      cleanup();
-      reject(new Error('redis connect timeout'));
-    }, timeoutMs);
-    const onReady = () => {
-      cleanup();
-      resolve();
-    };
-    const onErr = (err: Error) => {
-      cleanup();
-      reject(err);
-    };
-    const cleanup = () => {
-      clearTimeout(timer);
-      redis.off('ready', onReady);
-      redis.off('error', onErr);
-      redis.off('close', onErr);
-    };
-    redis.once('ready', onReady);
-    redis.once('error', onErr);
-    redis.once('close', onErr);
-  });
 }
 
 export interface RateLimitResult {
@@ -152,12 +123,17 @@ export async function checkRateLimit(
 ): Promise<RateLimitResult> {
   try {
     const redis = getClient();
-    await waitForReady(redis);
+    await waitForRedisReady(redis);
     const count = await redis.incr(key);
     if (count === 1) {
       await redis.expire(key, windowSeconds);
     }
     const ttl = await redis.ttl(key);
+    // INCR and EXPIRE are separate commands: if the EXPIRE was lost, the counter
+    // has no TTL and would block this key forever. Re-arm the window.
+    if (ttl === -1) {
+      await redis.expire(key, windowSeconds);
+    }
     return {
       allowed: count <= limit,
       count,
@@ -179,6 +155,7 @@ export async function tryAcquireLock(
 ): Promise<boolean> {
   try {
     const redis = getClient();
+    await waitForRedisReady(redis);
     const result = await redis.set(key, '1', 'EX', ttlSeconds, 'NX');
     return result === 'OK';
   } catch {
@@ -207,6 +184,7 @@ export async function claimSingleUseToken(
 ): Promise<boolean> {
   try {
     const redis = getClient();
+    await waitForRedisReady(redis);
     const result = await redis.set(key, '1', 'EX', ttlSeconds, 'NX');
     return result === 'OK';
   } catch {

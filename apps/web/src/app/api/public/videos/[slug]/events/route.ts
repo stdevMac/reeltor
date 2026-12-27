@@ -81,14 +81,14 @@ export async function POST(
     return NextResponse.json({ error: 'not found' }, { status: 404 });
   }
 
-  let body: { event?: string } = {};
+  let body: { event?: string } | null;
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: 'invalid body' }, { status: 400 });
   }
 
-  if (!body.event || !VALID_EVENTS.includes(body.event)) {
+  if (!body?.event || !VALID_EVENTS.includes(body.event)) {
     return NextResponse.json({ error: 'invalid event' }, { status: 400 });
   }
 

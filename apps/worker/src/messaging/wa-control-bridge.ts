@@ -75,7 +75,9 @@ export async function attachWaControlBridge(
         const transport = await opts.startSession();
         currentTransport = transport;
         transport.onConnectionUpdate((u) => {
-          void publishConnection(opts.publisher, opts.userId, u);
+          void publishConnection(opts.publisher, opts.userId, u).catch((err) =>
+            opts.logger?.error?.({ err }, 'wa control: publish state failed'),
+          );
           if (u.state === 'open') {
             const jid = transport.getOwnJid();
             if (

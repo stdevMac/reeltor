@@ -115,3 +115,44 @@ describe('googleCalendarProvider.deleteEvent', () => {
     ).resolves.toBeUndefined();
   });
 });
+
+describe('google calendar failure handling', () => {
+  it('rejects a 200 freeBusy whose calendar could not be read', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        calendars: { primary: { errors: [{ reason: 'notFound' }], busy: [] } },
+      }),
+    });
+    await expect(
+      googleCalendarProvider.listBusy({
+        tokens,
+        calendarId: 'primary',
+        fromUtc: new Date('2026-07-30T00:00:00Z'),
+        toUtc: new Date('2026-07-31T00:00:00Z'),
+        fetchImpl,
+      }),
+    ).rejects.toThrow(/notFound/);
+  });
+
+  it.each([404, 410])('recreates an event the agent deleted (%i)', async (status) => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status, text: async () => '' })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ id: 'evt2' }) });
+    const id = await googleCalendarProvider.upsertEvent({
+      tokens,
+      calendarId: 'primary',
+      event: {
+        externalEventId: 'evt1',
+        summary: 'Viewing',
+        startUtc: new Date('2026-07-30T18:00:00Z'),
+        endUtc: new Date('2026-07-30T18:30:00Z'),
+        sourceId: 'v1',
+      },
+      fetchImpl,
+    });
+    expect(id).toBe('evt2');
+    expect(fetchImpl.mock.calls[1]![1].method).toBe('POST');
+  });
+});

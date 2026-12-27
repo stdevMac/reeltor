@@ -294,3 +294,28 @@ describe('computeOpenSlots overrides and external busy', () => {
     ).toBe(false);
   });
 });
+
+describe('computeOpenSlots travel buffer after a finished viewing', () => {
+  it('does not offer a slot inside the buffer of a viewing that just ended', async () => {
+    const u = await seedAgent({
+      timezone: 'UTC',
+      windows: [{ weekday: 1, startMinute: 1020, endMinute: 1140 }],
+      settings: { bufferMin: 30 },
+    });
+    await db.insert(viewings).values({
+      userId: u.id,
+      orgId: null,
+      status: 'confirmed',
+      source: 'public_page',
+      startAt: new Date('2026-06-08T16:25:00.000Z'),
+      endAt: new Date('2026-06-08T16:55:00.000Z'),
+    });
+    const slots = await computeOpenSlots(u.id, {
+      days: 1,
+      now: new Date('2026-06-08T16:58:00Z'),
+    });
+    expect(slots.map((s) => s.startUtc.toISOString())).toEqual([
+      '2026-06-08T18:00:00.000Z',
+    ]);
+  });
+});

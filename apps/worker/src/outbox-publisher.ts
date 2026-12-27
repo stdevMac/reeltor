@@ -191,7 +191,7 @@ export function parseViewingNotificationOutboxPayload(
     const locale = payload.email.agentLocale;
     if (
       !nonEmptyString(payload.email.to) ||
-      !nonEmptyString(payload.email.agentDisplayName) ||
+      typeof payload.email.agentDisplayName !== 'string' ||
       !(locale === 'en' || locale === 'es-AR' || locale === 'pt-BR') ||
       !nonEmptyString(payload.email.buyerName) ||
       !nonEmptyString(payload.email.whenText) ||
@@ -223,7 +223,8 @@ export function parseViewingNotificationOutboxPayload(
     }
     email = {
       to: payload.email.to,
-      agentDisplayName: payload.email.agentDisplayName,
+      // A profile saved with an empty name must not poison the notification.
+      agentDisplayName: payload.email.agentDisplayName.trim() || 'there',
       agentLocale: locale,
       buyerName: payload.email.buyerName,
       whenText: payload.email.whenText,
@@ -619,14 +620,17 @@ export async function runOutboxBatch(
   const oldestAgeMs =
     oldestCreated == null ? 0 : Math.max(0, now.getTime() - oldestCreated);
 
-  log('[outbox] batch', {
-    workerId: deps.workerId,
-    claimed: claimed.length,
-    published,
-    failed,
-    released,
-    oldestAgeMs,
-  });
+  // Polled every 2s: an idle queue would write 43k identical lines a day.
+  if (claimed.length > 0) {
+    log('[outbox] batch', {
+      workerId: deps.workerId,
+      claimed: claimed.length,
+      published,
+      failed,
+      released,
+      oldestAgeMs,
+    });
+  }
 
   return {
     claimed: claimed.length,

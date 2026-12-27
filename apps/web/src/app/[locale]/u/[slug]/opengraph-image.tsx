@@ -18,7 +18,7 @@ export const runtime = 'nodejs';
 // Cache the rasterized PNG so repeated social re-scrapes reuse it instead of
 // re-rendering Satori + re-presigning R2 on every crawl.
 export const revalidate = 3600;
-export const alt = 'Realtor';
+export const alt = 'Real-estate agent page';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 

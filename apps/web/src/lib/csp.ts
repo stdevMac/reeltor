@@ -14,7 +14,6 @@
  *     nor `*.r2.cloudflarestorage.com`. This is the host that actually serves
  *     public listing photos / video outputs, so it's the important one.
  */
-import { DEFAULT_CANONICAL_SAMPLE_PUBLIC_BASE_URL } from './canonical-sample-media';
 
 export interface CspOptions {
   isDev?: boolean;
@@ -52,8 +51,6 @@ export function buildCspHeader(opts: CspOptions = {}): string {
   const extraHosts = [originOf(opts.r2Endpoint), originOf(opts.r2PublicBaseUrl)]
     .filter((h, i, all) => h && all.indexOf(h) === i);
   const extra = extraHosts.length ? ` ${extraHosts.join(' ')}` : '';
-  const canonicalSampleOrigin = originOf(DEFAULT_CANONICAL_SAMPLE_PUBLIC_BASE_URL);
-  const sampleHost = canonicalSampleOrigin ? ` ${canonicalSampleOrigin}` : '';
 
   // Optional per-request nonce, emitted ALONGSIDE 'unsafe-inline' (additive —
   // see CspOptions.nonce). A browser that honors the nonce ignores
@@ -76,11 +73,14 @@ export function buildCspHeader(opts: CspOptions = {}): string {
     `script-src 'self' 'unsafe-inline'${noncePart}${isDev ? " 'unsafe-eval'" : ''} https://challenges.cloudflare.com https://static.cloudflareinsights.com`,
     `style-src 'self' 'unsafe-inline'${noncePart}`,
     `connect-src 'self' https://accounts.google.com https://challenges.cloudflare.com https://*.ingest.sentry.io https://*.r2.cloudflarestorage.com${extra}`,
+    // Admins can set the logo URL and the media host at runtime, and middleware
+    // cannot read those settings, so any https image or video is allowed.
+    // The named hosts below document what the app itself uses.
     // Basemap tile servers serve the Leaflet map tiles (listing form picker +
     // public listing map) as <img>: CARTO (the default Voyager style) and OSM
     // (the no-JS iframe fallback / an alternate style).
-    `img-src 'self' data: blob: https://lh3.googleusercontent.com https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org https://*.r2.dev https://*.r2.cloudflarestorage.com${sampleHost}${extra}`,
-    `media-src 'self' blob: https://*.r2.dev https://*.r2.cloudflarestorage.com${sampleHost}${extra}`,
+    `img-src 'self' data: blob: https: https://lh3.googleusercontent.com https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org https://*.r2.dev https://*.r2.cloudflarestorage.com${extra}`,
+    `media-src 'self' blob: https: https://*.r2.dev https://*.r2.cloudflarestorage.com${extra}`,
     // www.openstreetmap.org serves the public listing page's embedded map iframe.
     'frame-src https://challenges.cloudflare.com https://www.openstreetmap.org',
     "font-src 'self'",

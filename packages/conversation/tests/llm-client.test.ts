@@ -585,11 +585,29 @@ describe('OpenAiCompatibleClient & isLlmConfigured', () => {
     if (action.kind === 'answer') {
       expect(action.text).toContain('Palermo');
       expect(action.text).toContain('250,000');
-      expect(action.text).toContain('No AI model is configured');
+      expect(action.text).toContain('automatic reply');
       expect(action.text).toContain('Ana');
       expect(action.text).not.toContain('Secret Street 999');
       expect(action.text).not.toContain('CONFIDENTIAL');
       expect(action.aiMeta?.model).toBe('no_model_fallback');
     }
+  });
+});
+
+describe('blank environment values', () => {
+  // docker-compose.yml passes `LLM_MODEL: ${LLM_MODEL:-}`: unset means ''.
+  it('treats empty strings as unset', () => {
+    const resolved = resolveLlmConfig('chat', {
+      env: {
+        LLM_API_KEY: '',
+        OPENROUTER_API_KEY: 'sk-or-1',
+        LLM_BASE_URL: '',
+        LLM_MODEL: '',
+        LLM_CHAT_MODEL: '',
+      },
+    });
+    expect(resolved.apiKey).toBe('sk-or-1');
+    expect(resolved.baseUrl).toBe('https://openrouter.ai/api/v1');
+    expect(resolved.model).toBe('google/gemini-2.5-flash');
   });
 });

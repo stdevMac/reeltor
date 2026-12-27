@@ -373,3 +373,25 @@ describe('summarizeMatchReason', () => {
     }
   });
 });
+
+describe('neighborhood signal sources', () => {
+  it('reads the structured neighborhood when the address does not name the area', () => {
+    const listing = makeListing({
+      addressPublicPart: 'Av. Santa Fe 3200',
+      addressFull: 'Av. Santa Fe 3200, 4B',
+      neighborhood: 'Palermo',
+    });
+    const lead = makeLead({ preferences: { neighborhoods: ['Palermo'] } });
+    expect(scoreLeadAgainstListing(listing, lead).neighborhood).toBe(15);
+  });
+
+  it('ignores accents on either side', () => {
+    const listing = makeListing({
+      addressPublicPart: null,
+      addressFull: 'x',
+      neighborhood: 'Núñez',
+    });
+    const lead = makeLead({ preferences: { neighborhoods: ['nunez'] } });
+    expect(scoreLeadAgainstListing(listing, lead).neighborhood).toBe(15);
+  });
+});

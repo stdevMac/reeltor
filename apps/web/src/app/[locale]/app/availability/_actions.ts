@@ -8,8 +8,10 @@ import { resolveActorOrFail } from '@/lib/action-auth';
 import { assertNotViewer, ViewerReadOnlyError } from '@/lib/org-context';
 import { setAvailabilityWindows, updateSchedulingSettings, setOverrides } from '@reeltor/scheduling';
 import { agentProfile, db } from '@reeltor/db';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { timezoneSchema } from '../settings/schema';
+import { ALLOWED_TIMEZONES } from '@reeltor/listings';
+import { closestTimezone } from '@/lib/closest-timezone';
 import { isLocale } from '@reeltor/i18n';
 import { env } from '@/env';
 
@@ -71,6 +73,19 @@ export async function saveTimezoneAction(
   revalidatePath(`/${locale}/app/availability`);
   revalidatePath(`/${locale}/app/settings`);
   return { ok: true };
+}
+
+/** Saves the browser's zone for an agent who has none. Never replaces a choice. */
+export async function adoptBrowserTimezoneAction(timezone: string): Promise<boolean> {
+  const user = await ensureUser();
+  const zone = closestTimezone(timezone, ALLOWED_TIMEZONES);
+  if (!zone) return false;
+  const updated = await db
+    .update(agentProfile)
+    .set({ timezone: zone })
+    .where(and(eq(agentProfile.userId, user.id), isNull(agentProfile.timezone)))
+    .returning({ userId: agentProfile.userId });
+  return updated.length === 1;
 }
 
 const WindowSchema = z

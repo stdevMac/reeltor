@@ -3,8 +3,10 @@ import { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import {
   AssignedRecordCollisionError,
+  conversations,
   db,
   insertOutbox,
+  leads,
   listings,
   agentProfile,
   users,
@@ -20,6 +22,7 @@ import {
 } from '@reeltor/scheduling';
 import { appLink } from '@reeltor/storage-notify/notify';
 import { env } from '@/env';
+import { maybeCelebrateFirstLead } from '@/lib/first-lead';
 import { findOrCreateConversation } from '@/lib/viewing-conversation';
 import { checkRateLimit, clientIpFromHeaders } from '@/lib/rate-limit';
 import { verifyCaptcha } from '@/lib/captcha';
@@ -47,7 +50,7 @@ function e164ToJid(e164: string): string {
 
 export async function POST(req: Request, ctx: Ctx) {
   const { id: listingId } = await ctx.params;
-  if (!z.string().uuid().safeParse(listingId).success) {
+  if (!z.string().guid().safeParse(listingId).success) {
     return NextResponse.json(
       { ok: false, error: 'bookings_unavailable' },
       { status: 404 },
@@ -257,6 +260,24 @@ export async function POST(req: Request, ctx: Ctx) {
     // constraint only blocks raw overlap).
     bufferMin: settings.bufferMin,
     onCreated: async (viewing, tx) => {
+      await tx
+        .update(conversations)
+        .set({ lastMessageAt: now, pendingContact: false })
+        .where(eq(conversations.id, conversationId));
+      await tx
+        .insert(leads)
+        .values({
+          userId: listing.userId,
+          orgId: listing.orgId,
+          conversationId,
+          listingId,
+          buyerJid,
+          preferences: { source: 'viewing_request', phone: whatsapp },
+          state: 'soft',
+          lastUpdatedAt: now,
+          lastMessageAt: now,
+        })
+        .onConflictDoNothing();
       await insertOutbox(tx, {
         topic: 'viewing-notification',
         dedupeKey: `viewing-request_${viewing.id}`,
@@ -318,9 +339,19 @@ export async function POST(req: Request, ctx: Ctx) {
     );
   }
 
+  await maybeCelebrateFirstLead({
+    userId: listing.userId,
+    listingId,
+    buyerName: name,
+    locale: agentLocale,
+  });
+
   return NextResponse.json({
     ok: true,
     viewingId: res.viewing.id,
+    startAtIso: res.viewing.startAt.toISOString(),
+    endAtIso: res.viewing.endAt.toISOString(),
+    ...(res.viewing.buyerToken ? { buyerToken: res.viewing.buyerToken } : {}),
     heldUntilIso: new Date(
       Date.now() + settings.holdExpiryHours * 3.6e6,
     ).toISOString(),

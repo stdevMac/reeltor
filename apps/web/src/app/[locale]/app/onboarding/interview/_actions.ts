@@ -18,6 +18,7 @@ import { interviewListingUrlSchema } from './_listing-url';
 import { phonesMatch } from '@/app/[locale]/app/settings/schema';
 import { getPairedWorkPhone } from '@/lib/paired-work-phone';
 import { claimAndEnqueueOnboardingImport } from '@/lib/onboarding-import';
+import { getInstanceConfig } from '@/lib/instance-config';
 
 const ALLOWED_LOCALES = new Set(['en', 'es-AR', 'pt-BR']);
 const PHONE_RE = /^\+[1-9][0-9]{6,14}$/;
@@ -28,7 +29,7 @@ export interface InterviewInput {
   specialty?: string;
   city: string;
   languages: string[];
-  personalWhatsappE164?: string;
+  personalWhatsappE164?: string | null;
   listingUrl?: string;
   locale: string;
   /** Optional assistant name collected in the interview; null keeps it unnamed. */
@@ -55,6 +56,7 @@ export type InterviewErrorCode =
 export interface InterviewResult {
   ok: boolean;
   errorCode?: InterviewErrorCode;
+  importId?: string | null;
 }
 
 const schema = z.object({
@@ -65,7 +67,7 @@ const schema = z.object({
   languages: z.array(z.string()).default([]),
   personalWhatsappE164: z.preprocess(
     (value) => (typeof value === 'string' ? value.trim() : ''),
-    z.string().regex(PHONE_RE, { message: 'invalid_phone' }),
+    z.union([z.literal(''), z.string().regex(PHONE_RE, { message: 'invalid_phone' })]),
   ),
   listingUrl: interviewListingUrlSchema,
   locale: z.string(),
@@ -79,9 +81,31 @@ const schema = z.object({
 
 /** Lowercase, hyphenate, satisfy agent_profile_slug_format (3-64 chars, alnum ends). */
 function slugify(name: string): string {
-  let s = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  let s = name
+    .toLowerCase()
+    .normalize('NFKD')
+    // Drop the combining accents NFKD splits off, or "José" becomes "jose-".
+    .replace(/\p{M}/gu, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
   if (s.length < 3) s = `${s || 'agent'}-pro`;
   return s.slice(0, 64).replace(/-+$/g, '');
+}
+
+/**
+ * A rerun of the interview only asks for the city, so it must not wipe the
+ * service areas the agent curated in Settings: swap the old city for the new.
+ */
+function nextAreasServed(
+  existing: { city: string | null; areasServed: string[] | null } | null,
+  city: string,
+): string[] {
+  const current = existing?.areasServed ?? [];
+  if (current.length > 0 && existing?.city === city) return current;
+  return [
+    city,
+    ...current.filter((area) => area !== existing?.city && area !== city),
+  ];
 }
 
 function localeLanguage(locale: string): string {
@@ -121,9 +145,20 @@ export async function runInterview(input: InterviewInput): Promise<InterviewResu
     return { ok: false, errorCode };
   }
 
-  const workPhone = await getPairedWorkPhone(user.id);
-  if (phonesMatch(parsed.personalWhatsappE164, workPhone)) {
-    return { ok: false, errorCode: 'same_number' };
+  const instance = await getInstanceConfig().catch(() => null);
+  const whatsappEnabled = instance
+    ? instance.capabilities.messaging.whatsapp !== 'disabled'
+    : false;
+  const personalWhatsappE164 = parsed.personalWhatsappE164 || null;
+  if (whatsappEnabled && !personalWhatsappE164) {
+    return { ok: false, errorCode: 'invalid_phone' };
+  }
+
+  if (personalWhatsappE164) {
+    const workPhone = await getPairedWorkPhone(user.id);
+    if (phonesMatch(personalWhatsappE164, workPhone)) {
+      return { ok: false, errorCode: 'same_number' };
+    }
   }
 
   // Languages: keep only supported codes; default to the market language.
@@ -151,12 +186,12 @@ export async function runInterview(input: InterviewInput): Promise<InterviewResu
   const profileArgs = {
     displayName: parsed.displayName,
     languages,
-    personalWhatsappE164: parsed.personalWhatsappE164,
+    personalWhatsappE164,
     city: parsed.city,
     specialty: parsed.specialty || null,
     focus: parsed.focus,
     market,
-    areasServed: [parsed.city],
+    areasServed: nextAreasServed(existing, parsed.city),
     onboardingListingUrl: url ?? null,
     aiName: parsed.aiName,
   };
@@ -188,14 +223,18 @@ export async function runInterview(input: InterviewInput): Promise<InterviewResu
   // Best-effort: never block on these. The sample listing is the one org-scoped
   // write in this action, so it is the one a viewer must not perform.
   if (!viewer) await seedSampleListingSilent(user.id, parsed.locale);
+  let importId: string | null = null;
   if (url && !viewer) {
     try {
-      await claimAndEnqueueOnboardingImport(user.id);
+      const importResult = await claimAndEnqueueOnboardingImport(user.id);
+      if (importResult?.importId) {
+        importId = importResult.importId;
+      }
     } catch (err) {
       console.error('[interview] onboarding import claim failed', err);
     }
   }
-  return { ok: true };
+  return importId ? { ok: true, importId } : { ok: true };
 }
 
 /** Server action invoked from the client component. */

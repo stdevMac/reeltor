@@ -29,12 +29,16 @@ vi.mock('@reeltor/db', () => ({
   agentProfile: { userId: 'userId' },
   db: { update: vi.fn(() => ({ set: updateSet })) },
 }));
-vi.mock('drizzle-orm', () => ({ eq: vi.fn(() => 'where-user') }));
+vi.mock('drizzle-orm', () => ({
+  and: vi.fn((...parts: unknown[]) => parts),
+  eq: vi.fn(() => 'where-user'),
+  isNull: vi.fn(() => 'timezone-unset'),
+}));
 vi.mock('@reeltor/listings', () => ({
   ALLOWED_TIMEZONES: ['America/Argentina/Buenos_Aires', 'America/Sao_Paulo', 'America/New_York', 'UTC'],
 }));
 vi.mock('@reeltor/i18n', () => ({ isLocale: (value: unknown) => ['en', 'es-AR', 'pt-BR'].includes(String(value)) }));
-import { saveAvailabilityAction, saveTimezoneAction } from './_actions';
+import { adoptBrowserTimezoneAction, saveAvailabilityAction, saveTimezoneAction } from './_actions';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -250,5 +254,18 @@ describe('bookings master switch', () => {
       },
     });
     expect(res).toEqual({ ok: false, error: 'invalid_settings' });
+  });
+});
+
+describe('adoptBrowserTimezoneAction', () => {
+  it('fills an unset timezone only, and accepts browser aliases', async () => {
+    expect(await adoptBrowserTimezoneAction('America/Buenos_Aires')).toBe(true);
+    expect(updateSet).toHaveBeenCalledWith({ timezone: 'America/Argentina/Buenos_Aires' });
+    expect(updateWhere).toHaveBeenCalledWith(['where-user', 'timezone-unset']);
+  });
+
+  it('ignores a zone it cannot match', async () => {
+    expect(await adoptBrowserTimezoneAction('Not/AZone')).toBe(false);
+    expect(updateSet).not.toHaveBeenCalled();
   });
 });

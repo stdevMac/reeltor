@@ -252,6 +252,14 @@ export async function reconcileFailedVideoTerminalSettlementJobs(
   const jobs = await queue.getJobs(['failed'], 0, -1, true);
   let recovered = 0;
   for (const job of jobs) {
+    // The consolidated `media` queue also retains failed render and photo jobs.
+    if (
+      job.name !== undefined &&
+      job.name !== 'settle' &&
+      job.name !== MEDIA_JOBS.VIDEO_TERMINAL_SETTLEMENT
+    ) {
+      continue;
+    }
     const failedJobId = job.id == null ? '' : String(job.id);
     const videoId = job.data?.videoId;
     if (!failedJobId || typeof videoId !== 'string') {

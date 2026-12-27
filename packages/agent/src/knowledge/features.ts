@@ -55,7 +55,7 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
   {
     id: 'workspace',
     title: 'Team & growth',
-    summary: 'Multi-agent workspaces and the referral loop.',
+    summary: 'Multi-agent workspaces and invites.',
     featureIds: ['team-workspace', 'referrals'],
   },
 ];
@@ -145,7 +145,7 @@ export const PRODUCT_FEATURES: Record<string, ProductFeature> = {
     title: 'Lead matching campaigns',
     summary: 'Cross-listing match scores and buyer outreach helpers.',
     status: 'shipped',
-    plan: 'pro',
+    plan: 'all',
   },
   'marketing-posts': {
     id: 'marketing-posts',
@@ -203,13 +203,13 @@ export const PRODUCT_FEATURES: Record<string, ProductFeature> = {
     summary:
       'Invite members into a shared brokerage workspace with manager, agent, and viewer roles and optional per-member monthly usage limits.',
     status: 'shipped',
-    plan: 'pro',
+    plan: 'all',
   },
   referrals: {
     id: 'referrals',
-    title: 'Referral program',
+    title: 'Referrals',
     summary:
-      'Share your referral link with colleagues to track invited agents and workspace growth.',
+      'There is no referral program or reward. Invite colleagues to your workspace from Team.',
     status: 'shipped',
     plan: 'all',
   },

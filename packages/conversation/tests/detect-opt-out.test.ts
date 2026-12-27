@@ -151,3 +151,16 @@ describe('detectOptOut', () => {
     expect(detectOptOut('quiero darme de baja')).toBe(true);
   });
 });
+
+describe('pt "não quero mais"', () => {
+  it('does not opt out a buyer who is stating search criteria', () => {
+    expect(detectOptOut('Não quero mais de 2 quartos')).toBe(false);
+    expect(detectOptOut('não quero mais que 500 mil')).toBe(false);
+  });
+  it('still honours the opt-out', () => {
+    expect(detectOptOut('Não quero mais')).toBe(true);
+    expect(detectOptOut('não quero mais, obrigado')).toBe(true);
+    expect(detectOptOut('Não quero mais receber mensagens')).toBe(true);
+    expect(detectOptOut('não quero mais mensagens')).toBe(true);
+  });
+});

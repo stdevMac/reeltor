@@ -286,6 +286,22 @@ export async function createListingAction(
     lng: String(formData.get('lng') ?? ''),
   };
 
+  // Every bounce keeps the typed values and the import the form came from, so a
+  // retry neither re-keys fields nor loses the imported photos.
+  const bounce: (error: string, errorField?: string) => never = (
+    error,
+    errorField,
+  ) => {
+    const params = new URLSearchParams({ error });
+    if (errorField !== undefined) params.set('errorField', errorField);
+    if (importId) params.set('importId', importId);
+    for (const [k, v] of Object.entries(raw)) {
+      if (v) params.set(k, v);
+    }
+    appendFeeParams(formData, params);
+    redirect(`/${locale}/app/listings/new?${params.toString()}`);
+  };
+
   let data: z.infer<typeof createSchema>;
   try {
     data = createSchema.parse({
@@ -335,15 +351,7 @@ export async function createListingAction(
     // non-Zod error (e.g. a stray SyntaxError) still routes to the friendly
     // retry page instead of surfacing as an unhandled 500 with lost input.
     const issue = err instanceof z.ZodError ? err.issues[0] : undefined;
-    const params = new URLSearchParams({
-      error: issue?.message ?? 'invalid_input',
-      errorField: String(issue?.path?.[0] ?? ''),
-    });
-    for (const [k, v] of Object.entries(raw)) {
-      if (v) params.set(k, v);
-    }
-    appendFeeParams(formData, params);
-    redirect(`/${locale}/app/listings/new?${params.toString()}`);
+    bounce(issue?.message ?? 'invalid_input', String(issue?.path?.[0] ?? ''));
   }
 
   // B1: active-listing cap. Block a slot-occupying create once the WORKSPACE's
@@ -377,12 +385,7 @@ export async function createListingAction(
     : 0;
   const capDecision = listingCapDecision(used, raw.status);
   if (!capDecision.allowed) {
-    const params = new URLSearchParams({ error: 'listing_limit_exceeded' });
-    for (const [k, v] of Object.entries(raw)) {
-      if (v) params.set(k, v);
-    }
-    appendFeeParams(formData, params);
-    redirect(`/${locale}/app/listings/new?${params.toString()}`);
+    bounce('listing_limit_exceeded');
   }
 
   const submittedPhotoKeys = formData.getAll('photoKeys').map(String);
@@ -394,7 +397,7 @@ export async function createListingAction(
     }))
     .filter(({ r2Key }) => Boolean(r2Key) && isOwnUploadKey(user.id, r2Key));
   if (uploadedPhotoRefs.some(({ intentToken }) => !intentToken)) {
-    return redirect(`/${locale}/app/listings/new?error=upload_intent_required`);
+    return bounce('upload_intent_required');
   }
   const verifiedUploadedPhotos: Array<{
     r2Key: string;
@@ -405,16 +408,11 @@ export async function createListingAction(
   for (const photo of uploadedPhotoRefs) {
     const sizeCheck = await checkUploadedObjectSize(photo.r2Key);
     if (!sizeCheck.ok) {
-      const params = new URLSearchParams({ error: sizeCheck.error });
-      for (const [k, v] of Object.entries(raw)) {
-        if (v) params.set(k, v);
-      }
-      appendFeeParams(formData, params);
-      return redirect(`/${locale}/app/listings/new?${params.toString()}`);
+      return bounce(sizeCheck.error);
     }
     const metadata = await headObject(photo.r2Key);
     if (!metadata) {
-      return redirect(`/${locale}/app/listings/new?error=upload_not_found`);
+      return bounce('upload_not_found');
     }
     verifiedUploadedPhotos.push({
       ...photo,
@@ -423,20 +421,21 @@ export async function createListingAction(
     });
   }
 
+  const intent = nullableString(formData.get('intent'));
+
   // Run the service outside the redirect call so we can route to /new on
   // failure without accidentally swallowing Next's redirect-control throw.
   let row: Awaited<ReturnType<typeof createListingService>>;
   try {
-    row = await createListingService(user.id, data);
+    const createPayload =
+      intent === 'publish'
+        ? { ...data, isPublished: data.status === 'active' }
+        : intent === 'draft'
+          ? { ...data, isPublished: false }
+          : data;
+    row = await createListingService(user.id, createPayload);
   } catch (err) {
-    const params = new URLSearchParams({
-      error: err instanceof Error ? err.message : 'create_failed',
-    });
-    for (const [k, v] of Object.entries(raw)) {
-      if (v) params.set(k, v);
-    }
-    appendFeeParams(formData, params);
-    redirect(`/${locale}/app/listings/new?${params.toString()}`);
+    bounce(err instanceof Error ? err.message : 'create_failed');
   }
 
   // Authoritative cap enforcement. Serializes with every other creator in the
@@ -496,6 +495,22 @@ export async function createListingAction(
   }
 
   revalidatePath(`/${locale}/app/listings`);
+  // Create-and-publish puts the listing on the agent's public storefront right
+  // away: drop the cached pages the same way publishing from the detail does.
+  if (row.isPublished && !capDemoted) {
+    try {
+      const profile = await getAgentProfileByUserId(user.id);
+      for (const loc of locales) {
+        if (row.publicSlug) revalidatePath(`/${loc}/p/${row.publicSlug}`);
+        if (profile?.slug) {
+          revalidatePath(`/${loc}/u/${profile.slug}/listings/${row.slug}`);
+          revalidatePath(`/${loc}/u/${profile.slug}`);
+        }
+      }
+    } catch (err) {
+      console.error('[createListing] storefront revalidation failed', err);
+    }
+  }
   redirect(
     capDemoted
       ? `/${locale}/app/listings/${row.id}?error=listing_limit_exceeded`
@@ -678,7 +693,7 @@ export async function updateListingAction(
   redirect(
     capDemoted
       ? `/${locale}/app/listings/${listingId}?error=listing_limit_exceeded`
-      : `/${locale}/app/listings/${listingId}`,
+      : `/${locale}/app/listings/${listingId}?tab=details&saved=1`,
   );
 }
 

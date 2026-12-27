@@ -37,6 +37,7 @@ const labels = {
   phoneHelp: 'Use an international or local WhatsApp number.',
   phoneQ: 'Optional phone?',
   phonePlaceholder: '+5491133334444',
+  phoneSkip: 'Skip for now',
   listingLabel: 'Listing URL',
   listingHelp: 'Optional listing URL.',
   listingQ: 'Got a listing handy?',
@@ -46,6 +47,7 @@ const labels = {
   wowSubtitle: 'Sample video.',
   wowCta: 'Continue to billing',
   wowCtaPaid: 'Create your first listing',
+  wowCtaImported: 'Review your imported listing',
   wowCtaTeam: 'Set up your Team',
   wowCtaViewer: 'Browse your team listings',
   next: 'Continue',
@@ -475,5 +477,53 @@ describe('InterviewChat rerun prefill', () => {
 
     await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
     expect(action.mock.calls[0]?.[0]).toMatchObject({ listingUrl: undefined });
+  });
+});
+
+describe('InterviewChat $0 skip, form submit, and import CTA', () => {
+  it('allows skipping the phone step when whatsappEnabled is false', async () => {
+    const action = vi.fn().mockResolvedValue({ ok: true });
+    seedDraft('wa-disabled-skip', { step: 'phone' });
+    renderChat({
+      userId: 'wa-disabled-skip',
+      whatsappEnabled: false,
+      initial: { ...filledProfile, personalWhatsappE164: null },
+      action,
+    });
+
+    await waitFor(() => expect(screen.getByLabelText(labels.phoneLabel)).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: labels.phoneSkip }));
+
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
+    expect(action.mock.calls[0]?.[0]).toMatchObject({
+      personalWhatsappE164: '',
+    });
+    await waitFor(() => expect(screen.getByText(labels.wowTitle)).toBeTruthy());
+  });
+
+  it('advances a question step on form submit (Enter key)', async () => {
+    renderChat({ userId: 'enter-advance' });
+    const nameInput = screen.getByLabelText(labels.nameLabel);
+    fireEvent.change(nameInput, { target: { value: 'Ana Robles' } });
+    fireEvent.submit(nameInput.closest('form')!);
+    await waitFor(() => expect(screen.getByLabelText(labels.listingLabel)).toBeTruthy());
+  });
+
+  it('routes wow CTA straight to the imported listing when importId is returned', async () => {
+    const action = vi.fn().mockResolvedValue({ ok: true, importId: 'imp-777' });
+    seedDraft('cta-imported', { step: 'phone' });
+    renderChat({
+      userId: 'cta-imported',
+      paid: true,
+      initial: filledProfile,
+      action,
+    });
+
+    await waitFor(() => expect(screen.getByLabelText(labels.phoneLabel)).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: labels.next }));
+
+    await waitFor(() => expect(screen.getByText(labels.wowTitle)).toBeTruthy());
+    const cta = screen.getByRole('link', { name: labels.wowCtaImported });
+    expect(cta.getAttribute('href')).toBe('/es-AR/app/listings/new?importId=imp-777');
   });
 });

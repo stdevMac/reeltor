@@ -5,15 +5,17 @@ const addImports = vi.fn(async () => ({}));
 const addNotifications = vi.fn(async () => ({}));
 
 vi.mock('ioredis', () => ({
-  default: vi.fn().mockImplementation(() => ({
+  default: vi.fn().mockImplementation(function () {
+    return {
     on: vi.fn(),
     quit: vi.fn(),
     disconnect: vi.fn(),
-  })),
+  };
+  }),
 }));
 
 vi.mock('bullmq', () => ({
-  Queue: vi.fn().mockImplementation((name: string) => {
+  Queue: vi.fn().mockImplementation(function (name: string) {
     if (name === 'media') return { add: addMedia, name };
     if (name === 'imports') return { add: addImports, name };
     if (name === 'notifications') return { add: addNotifications, name };

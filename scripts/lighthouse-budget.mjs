@@ -3,7 +3,7 @@
  * Lighthouse budget gate for the public homepage.
  *
  *   HOST=https://example.com node scripts/lighthouse-budget.mjs
- *   pnpm -C saas run qa:lighthouse
+ *   pnpm run qa:lighthouse
  *
  * Without HOST (or with QA_LH_DRY=1), validates budget config and records
  * BLOCKED for live measurements.
@@ -163,10 +163,14 @@ function connectCdp(wsUrl) {
 
 async function runLive() {
   if (injectedFailure('import')) throw new Error('Injected import failure');
-  const lighthouse = (await import('lighthouse')).default;
-  const chromeLauncher = await import('chrome-launcher');
-
   if (injectedFailure('browser')) throw new Error('Injected browser failure');
+  const { lighthouse, chromeLauncher } = injectedFailure('audit')
+    ? {}
+    : {
+        lighthouse: (await import('lighthouse')).default,
+        chromeLauncher: await import('chrome-launcher'),
+      };
+
   const chrome = injectedFailure('audit')
     ? { port: 0, kill: async () => {} }
     : await chromeLauncher.launch({

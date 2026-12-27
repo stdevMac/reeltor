@@ -39,10 +39,13 @@ export interface OpsAlertDeps {
       ttl: number,
       nx: 'NX',
     ): Promise<unknown>;
+    del?(key: string): Promise<unknown>;
   };
-  fetchImpl: typeof fetch;
+  /** Test seam: posts to Resend directly. Production leaves it unset so the
+   *  alert uses the configured transport (UI/env SMTP, Resend or log). */
+  fetchImpl?: typeof fetch;
   recipients: string[];
-  apiKey: string | undefined;
+  apiKey?: string;
   from?: string;
   releaseSha?: string;
   /** Dedupe window. One alert per rule+subject per window. */
@@ -70,7 +73,7 @@ export function buildOpsAlertEmail(input: {
   releaseSha?: string;
 }): { subject: string; text: string } {
   const tag = input.severity === 'critical' ? 'CRITICAL' : 'WARNING';
-  const productName = process.env.PRODUCT_NAME ?? 'Realtor';
+  const productName = process.env.PRODUCT_NAME?.trim() || 'Realtor';
   const lines = [
     `Rule: ${input.rule}`,
     `Subject: ${input.subject}`,
@@ -108,7 +111,12 @@ export async function opsAlert(
     return { sent: false, reason: 'no_recipients' };
   }
   const emailProvider = process.env.EMAIL_PROVIDER?.toLowerCase();
-  if (!deps.apiKey && emailProvider !== 'log' && emailProvider !== 'smtp') {
+  if (
+    deps.fetchImpl &&
+    !deps.apiKey &&
+    emailProvider !== 'log' &&
+    emailProvider !== 'smtp'
+  ) {
     return { sent: false, reason: 'no_api_key' };
   }
 
@@ -127,6 +135,16 @@ export async function opsAlert(
     releaseSha: deps.releaseSha ?? process.env.RELEASE_SHA,
   });
 
+  // A failed send must not consume the dedupe window, or one SMTP blip mutes
+  // the rule for hours.
+  const releaseClaim = async () => {
+    try {
+      await deps.redis.del?.(key);
+    } catch {
+      // Best-effort: the TTL still frees it.
+    }
+  };
+
   try {
     const res = await sendWorkerEmail(
       {
@@ -143,9 +161,13 @@ export async function opsAlert(
         provider: deps.apiKey ? 'resend' : emailProvider,
       },
     );
-    if (!res.sent) return { sent: false, reason: 'send_failed' };
+    if (!res.sent) {
+      await releaseClaim();
+      return { sent: false, reason: 'send_failed' };
+    }
     return { sent: true };
   } catch {
+    await releaseClaim();
     return { sent: false, reason: 'send_failed' };
   }
 }

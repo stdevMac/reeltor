@@ -8,7 +8,7 @@
 import {
   OpenRouterClient,
   type LlmClient,
-} from '../../conversation/src/llm-client';
+} from '../../../packages/conversation/src/llm-client';
 import {
   generateCaption,
   type CaptionInput,

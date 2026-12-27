@@ -77,4 +77,21 @@ describe('GET /feed/[slug]/[file]', () => {
     const rows = await listRecentPortalFeedPulls(agent.userId, 5);
     expect(rows[0]).toMatchObject({ portalId: 'reeltor', listingCount: 1 });
   });
+
+  it('redirects a renamed agent to the public host, not the internal one', async () => {
+    const { eq } = await import('drizzle-orm');
+    const old = `old-${rnd()}`;
+    await db
+      .update(agentProfile)
+      .set({ previousSlugs: [old] })
+      .where(eq(agentProfile.userId, agent.userId));
+    const res = await GET(new Request(`http://web:3000/feed/${old}/reeltor.json`), {
+      params: Promise.resolve({ slug: old, file: 'reeltor.json' }),
+    });
+    expect(res.status).toBe(308);
+    const { env } = await import('../src/env');
+    expect(res.headers.get('location')).toBe(
+      new URL(`/feed/${agent.slug}/reeltor.json`, env.APP_URL).toString(),
+    );
+  });
 });

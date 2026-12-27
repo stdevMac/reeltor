@@ -17,7 +17,7 @@ const createInviteSchema = z.object({
   expiresInHours: z.number().int().min(1).max(24 * 365).nullable().optional(),
 });
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.string().guid();
 
 function inviteStatus(invite: {
   usedAt: Date | null;

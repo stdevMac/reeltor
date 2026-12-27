@@ -24,11 +24,16 @@ function strip(s: unknown): string | undefined {
 
 function decodeHtmlEntities(s: string): string {
   return s
-    .replace(/&amp;/g, '&')
+    .replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (raw, hex?: string, dec?: string) => {
+      const code = hex ? parseInt(hex, 16) : Number(dec);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : raw;
+    })
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'");
+    .replace(/&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&');
 }
 
 function asPositiveNumber(v: unknown): number | undefined {
@@ -58,14 +63,15 @@ function asPositiveNumber(v: unknown): number | undefined {
 function getMetaContent(html: string, attr: 'property' | 'name', key: string): string | undefined {
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re1 = new RegExp(
-    `<meta[^>]+${attr}=["']${escaped}["'][^>]+content=["']([^"']+)["']`,
+    `<meta[^>]+${attr}=["']${escaped}["'][^>]+content=(?:"([^"]+)"|'([^']+)')`,
     'i',
   );
   const re2 = new RegExp(
-    `<meta[^>]+content=["']([^"']+)["'][^>]+${attr}=["']${escaped}["']`,
+    `<meta[^>]+content=(?:"([^"]+)"|'([^']+)')[^>]+${attr}=["']${escaped}["']`,
     'i',
   );
-  const match = html.match(re1)?.[1] ?? html.match(re2)?.[1];
+  const m = html.match(re1) ?? html.match(re2);
+  const match = m?.[1] ?? m?.[2];
   return match ? strip(decodeHtmlEntities(match)) : undefined;
 }
 

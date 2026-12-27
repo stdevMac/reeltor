@@ -1,14 +1,18 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_STORAGE_DIR,
+  getStorageDir,
   __resetStorageClientForTests,
   deleteObject,
   getObjectBuffer,
   getObjectStream,
+  getStorageDriver,
   headObject,
   isPrivateMediaKey,
   isPrivateS3Endpoint,
@@ -180,6 +184,51 @@ describe('unified zero-account storage', () => {
     expect(afterDelete).toEqual([]);
   });
 
+  it('stores filenames close to the 255 byte name limit', async () => {
+    const key = `users/u1/${'a'.repeat(230)}.jpg`;
+    await putObject(key, Buffer.from('x'), 'image/jpeg');
+    await putObjectStream(key, Readable.from([Buffer.from('yy')]), 'image/jpeg', 100);
+    await expect(getObjectBuffer(key)).resolves.toEqual(Buffer.from('yy'));
+  });
+
+  it('rejects when the disk refuses the write instead of crashing or hanging', async () => {
+    const dir = join(tempDir, 'readonly');
+    await mkdir(dir);
+    await chmod(dir, 0o500);
+    try {
+      const chunks = Array.from({ length: 64 }, () => Buffer.alloc(64 * 1024));
+      await expect(
+        putObjectStream('readonly/a.jpg', Readable.from(chunks), 'image/jpeg', 100 * 1024 * 1024),
+      ).rejects.toMatchObject({ code: 'EACCES' });
+    } finally {
+      await chmod(dir, 0o700);
+    }
+  });
+
+  it('keeps private prefixes private whatever their letter case', () => {
+    expect(isPrivateMediaKey('WA-MEDIA/x.jpg')).toBe(true);
+    expect(isPrivateMediaKey('Users/u1/Marketing/x.png')).toBe(true);
+    expect(isPrivateMediaKey('users/u1/photos/x.png')).toBe(false);
+  });
+
+  it('treats the catalog default S3_FORCE_PATH_STYLE=false as unset', () => {
+    const live = { S3_ENDPOINT: 'http://minio:9000', S3_FORCE_PATH_STYLE: 'false' };
+    expect(resolveS3Config(live).forcePathStyle).toBe(true);
+    process.env.S3_FORCE_PATH_STYLE = 'false';
+    expect(resolveS3Config(live).forcePathStyle).toBe(false);
+  });
+
+  it('lets the settings UI switch back to local over STORAGE_DRIVER=s3 in env', () => {
+    process.env.STORAGE_DRIVER = 's3';
+    process.env.R2_ALLOW_REMOTE_TESTS = '1';
+    try {
+      expect(getStorageDriver(null)).toBe('s3');
+      expect(getStorageDriver({ STORAGE_DRIVER: 'local' })).toBe('local');
+    } finally {
+      delete process.env.R2_ALLOW_REMOTE_TESTS;
+    }
+  });
+
   it('aborts putObjectStream immediately with PayloadTooLargeError and cleans up .tmp', async () => {
     const key = 'uploads/u1/too-big.jpg';
     const chunks = [Buffer.alloc(60, 0x61), Buffer.alloc(60, 0x62)];
@@ -345,6 +394,40 @@ describe('unified zero-account storage', () => {
     } finally {
       if (prevAppUrl === undefined) delete process.env.APP_URL;
       else process.env.APP_URL = prevAppUrl;
+    }
+  });
+});
+
+describe('relative STORAGE_DIR in a checkout', () => {
+  it('resolves to the same folder from apps/web and apps/worker', async () => {
+    const before = { dir: process.env.STORAGE_DIR, cwd: process.cwd() };
+    const other = await mkdtemp(join(tmpdir(), 'reeltor-cwd-'));
+    process.env.STORAGE_DIR = './.local-storage';
+    try {
+      const first = getStorageDir();
+      process.chdir(other);
+      expect(getStorageDir()).toBe(first);
+      expect(first.endsWith('.local-storage')).toBe(true);
+    } finally {
+      process.chdir(before.cwd);
+      if (before.dir === undefined) delete process.env.STORAGE_DIR;
+      else process.env.STORAGE_DIR = before.dir;
+      await rm(other, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('default storage folder', () => {
+  it('is the same writable folder for a production web build and a dev worker', () => {
+    vi.stubEnv('STORAGE_DIR', '');
+    try {
+      const dev = getStorageDir({ STORAGE_DIR: DEFAULT_STORAGE_DIR });
+      vi.stubEnv('NODE_ENV', 'production');
+      const prod = getStorageDir({ STORAGE_DIR: DEFAULT_STORAGE_DIR });
+      expect(prod).toBe(existsSync(DEFAULT_STORAGE_DIR) ? DEFAULT_STORAGE_DIR : dev);
+      expect(getStorageDir({ STORAGE_DIR: '/srv/media' })).toBe('/srv/media');
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 });

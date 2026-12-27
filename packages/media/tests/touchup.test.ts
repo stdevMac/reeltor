@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
-import { touchupImage, autoEnhancePhoto } from '../src/touchup';
+import {
+  touchupImage,
+  autoEnhancePhoto,
+  resolveImageTouchupModel,
+} from '../src/touchup';
 
 const OUT_BYTES = 'fake-edited-image-bytes';
 const OUT_DATA_URL = `data:image/png;base64,${Buffer.from(OUT_BYTES).toString('base64')}`;
@@ -178,5 +182,16 @@ describe('touchupImage (generative presets)', () => {
         fetchImpl,
       }),
     ).rejects.toThrow(/429/);
+  });
+});
+
+describe('resolveImageTouchupModel', () => {
+  it('treats the empty LLM_IMAGE_MODEL Compose passes as unset', () => {
+    expect(
+      resolveImageTouchupModel(undefined, {
+        LLM_IMAGE_MODEL: '',
+        OPENROUTER_IMAGE_MODEL: 'legacy/model',
+      }),
+    ).toBe('legacy/model');
   });
 });

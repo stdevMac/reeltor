@@ -58,8 +58,9 @@ vi.mock('@/lib/funnel-events', () => ({
 vi.mock('@/lib/team-access', () => ({
   getAppAccess: vi.fn().mockResolvedValue({ hasAccess: false }),
 }));
+const claimImportMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/onboarding-import', () => ({
-  claimAndEnqueueOnboardingImport: vi.fn().mockResolvedValue({ enqueued: false }),
+  claimAndEnqueueOnboardingImport: (...args: unknown[]) => claimImportMock(...args),
 }));
 vi.mock('@/lib/paired-work-phone', () => ({
   getPairedWorkPhone: vi.fn().mockResolvedValue(null),
@@ -76,6 +77,7 @@ describe('runInterview — AI assistant name', () => {
     upsertProfileMock.mockReset().mockResolvedValue({ id: 'p1' });
     seedSampleMock.mockReset().mockResolvedValue(undefined);
     funnelMock.mockReset().mockResolvedValue(undefined);
+    claimImportMock.mockReset().mockResolvedValue({ enqueued: false });
   });
 
   it('persists the assistant name collected in the interview', async () => {
@@ -130,6 +132,7 @@ describe('runInterview — listing URL', () => {
     upsertProfileMock.mockReset().mockResolvedValue({ id: 'p1' });
     seedSampleMock.mockReset().mockResolvedValue(undefined);
     funnelMock.mockReset().mockResolvedValue(undefined);
+    claimImportMock.mockReset().mockResolvedValue({ enqueued: false });
   });
 
   it('stores a scheme-less paste normalized to https', async () => {
@@ -150,5 +153,49 @@ describe('runInterview — listing URL', () => {
       runInterview({ ...base, listingUrl: 'javascript:alert(1)' }),
     ).resolves.toEqual({ ok: false, errorCode: 'invalid_listing_url' });
     expect(upsertProfileMock).not.toHaveBeenCalled();
+  });
+
+  it('returns importId when claimAndEnqueueOnboardingImport enqueues an import', async () => {
+    claimImportMock.mockResolvedValueOnce({ enqueued: true, importId: 'imp-99' });
+    await expect(
+      runInterview({ ...base, listingUrl: 'https://www.zonaprop.com.ar/depto-123.html' }),
+    ).resolves.toEqual({ ok: true, importId: 'imp-99' });
+  });
+
+  it('derives an accent-free slug from an accented name', async () => {
+    await runInterview({
+      displayName: 'José Pérez',
+      focus: 'both',
+      city: 'Córdoba',
+      languages: ['es-AR'],
+      locale: 'es-AR',
+    });
+    expect(upsertProfileMock).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ slug: 'jose-perez' }),
+      expect.anything(),
+    );
+  });
+
+  it('keeps curated service areas on a rerun and swaps only the city', async () => {
+    getProfileMock.mockResolvedValue({
+      slug: 'caro',
+      city: 'Rosario',
+      areasServed: ['Rosario', 'Funes', 'Roldán'],
+    });
+    await runInterview({
+      displayName: 'Caro',
+      focus: 'both',
+      city: 'Buenos Aires',
+      languages: ['es-AR'],
+      locale: 'es-AR',
+    });
+    expect(upsertProfileMock).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        areasServed: ['Buenos Aires', 'Funes', 'Roldán'],
+      }),
+      expect.anything(),
+    );
   });
 });

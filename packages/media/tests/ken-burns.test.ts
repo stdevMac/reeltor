@@ -68,6 +68,11 @@ describe('ken-burns $0 local FFmpeg video engine', () => {
     expect(square).toContain('s=1080x1080');
   });
 
+  it('converts full-range JPEG frames to video range so players accept yuv420p', () => {
+    const filter = buildZoompanFilter({ motion: 'pan_left', durationSeconds: 5, aspect: '16:9' });
+    expect(filter).toMatch(/in_range=full:out_range=tv.*format=yuv420p/);
+  });
+
   it('prepares oversampled frames with smart crop per aspect', async () => {
     const buf = await makeSyntheticPhoto(400, 300);
     const frame16x9 = await prepareKenBurnsFrame(buf, { aspect: '16:9', vibe: 'warm' });

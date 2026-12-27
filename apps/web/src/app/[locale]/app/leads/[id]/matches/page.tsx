@@ -8,6 +8,7 @@ import {
 } from '@reeltor/listings';
 import { publicDownload } from '@reeltor/storage-notify/r2';
 import { ensureUserCached as ensureUser } from '@/lib/ensure-user';
+import { isUuid } from '@/lib/uuid';
 import { getLead } from '@/lib/leads';
 import { formatPrice } from '@/lib/format-price';
 import { formatBuyerLabel, formatBuyerPhone } from '@/lib/lead-temperature';
@@ -36,6 +37,7 @@ export default async function LeadMatchesPage({
 }) {
   const { locale, id } = await params;
   setRequestLocale(locale);
+  if (!isUuid(id)) notFound();
   const t = await getTranslations({ locale, namespace: 'leads' });
   const tShare = await getTranslations({ locale, namespace: 'share' });
   const user = await ensureUser();

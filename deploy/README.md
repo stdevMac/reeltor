@@ -47,7 +47,7 @@ Enable profiles via `COMPOSE_PROFILES` in `.env` or `--profile <name>` in
 | `backup` *(default)* | `backup` | Daily `pg_dump -Fc` + `/data/storage` tarball in `./backups` with 7d/4w/6m retention & `.status` healthcheck |
 | `backup-offsite` | `backup-offsite` | Scheduled `rclone` sync from `./backups` to any off-site remote (`./rclone/rclone.conf`) |
 | `restore` | `restore` | Verified atomic restore of Postgres + `/data/storage` |
-| `minio` | `minio`, `minio-init` | Local S3-compatible object storage with automatic private bucket creation |
+| `minio` | `minio`, `minio-init` | Local S3-compatible object storage with automatic private bucket creation. Needs `MINIO_IMAGE` and `MINIO_MC_IMAGE`, because MinIO no longer publishes public images |
 | `whatsapp-qr` | `evolution` | Optional Apache-2.0 Evolution API sidecar for QR-code WhatsApp sessions |
 | `local-tts` | `kokoro-tts` | Optional Apache-2.0 Kokoro-FastAPI CPU TTS (`TTS_PROVIDER=openai`, `TTS_BASE_URL=http://kokoro-tts:8880/v1`) |
 
@@ -63,7 +63,7 @@ Restore a backup set (verifies `SHA256SUMS`, restores to a temp DB, stages
 storage, and swaps atomically):
 
 ```bash
-docker compose stop web worker
+docker compose stop web worker   # plus `evolution` with the whatsapp-qr profile
 docker compose --profile restore run --rm restore latest --yes
 docker compose up -d
 ```

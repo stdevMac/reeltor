@@ -41,7 +41,8 @@ docker compose -f deploy/docker-compose.yml logs --tail=100 web worker
 - In `NODE_ENV=production`, `AUTH_SECRET` and `MARKETING_RETENTION_HMAC_KEY`
   must be ≥ 32 characters (not `placeholder`), `APP_URL` must be a public
   `http(s)` URL, and non-localhost `REDIS_URL` must include a password or use
-  `rediss://`.
+  `rediss://`. If a managed platform gives you a passwordless Redis that only its
+  private network can reach, set `REDIS_ALLOW_PASSWORDLESS=true`.
 
 ### Photos upload (`PUT /api/uploads/...`) fail with `403` or `413`
 

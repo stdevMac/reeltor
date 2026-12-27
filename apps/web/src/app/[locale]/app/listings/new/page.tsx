@@ -151,6 +151,7 @@ export default async function NewListingPage({
     title?: string;
     addressFull?: string;
     addressPublicPart?: string;
+    price?: string;
     priceCents?: string;
     currency?: string;
     beds?: string;
@@ -162,6 +163,7 @@ export default async function NewListingPage({
     amenities?: string;
     importId?: string;
     importError?: string;
+    tab?: string;
   }>;
 }) {
   const { locale } = await params;
@@ -192,11 +194,21 @@ export default async function NewListingPage({
   // Did any retry-relevant search param come back? If so we render the
   // form with the user's prior input + the server-side error.
   const hasRetryData = Boolean(
-    sp.title || sp.addressFull || sp.priceCents || sp.beds || sp.baths,
+    sp.title || sp.addressFull || sp.price || sp.priceCents || sp.beds || sp.baths,
   );
   const initial = hasRetryData
     ? retryListingFromSearchParams(sp as Record<string, string>)
     : null;
+
+  // Fetch workspace market default for the form selector
+  let workspaceMarket: MarketCode | null = null;
+  try {
+    const user = await ensureUser();
+    const profile = await getAgentProfileByUserId(user.id);
+    workspaceMarket = (profile?.market as MarketCode | null) ?? null;
+  } catch {
+    // not fatal — form will fall back to 'US'
+  }
 
   // Track 05 — pre-fill from listing_imports row if ?importId is set.
   // Ownership-checked inside loadImportForUser; an importId that doesn't
@@ -206,6 +218,7 @@ export default async function NewListingPage({
   let defaultValues: (Partial<Listing> & { title?: string | null }) | null = null;
   let importStatus: 'succeeded' | 'failed' | 'pending' | null = null;
   let importPhotoStatus: string | null = null;
+  let importFailureCode: string | null = null;
   let importedNoPhotos = false;
   let importedFromImage = false;
   // The workspace already holds its plan's full active inventory, so the import
@@ -222,7 +235,12 @@ export default async function NewListingPage({
           row.status === 'pending'
             ? row.status
             : null;
-        const payload = row.payload as { photoStatus?: string; photos?: unknown[] } | null;
+        const payload = row.payload as {
+          photoStatus?: string;
+          photos?: unknown[];
+          failureCode?: string;
+        } | null;
+        importFailureCode = payload?.failureCode ?? null;
         importPhotoStatus = payload?.photoStatus ?? null;
         // A URL scrape can "succeed" with zero extracted photos (anti-bot pages,
         // markup changes). Exclude text-paste imports (sourceKind === 'text'),
@@ -235,9 +253,14 @@ export default async function NewListingPage({
         if (row.status === 'succeeded') {
           const used = await countActiveListings(user.id);
           atListingCap = !listingCapDecision(used, 'active').allowed;
-          defaultValues = importPayloadToFormSeed(row.payload, {
-            atListingCap,
-          });
+          // A bounced submit carries the agent's own edits: those win over the
+          // original import.
+          if (!hasRetryData) {
+            defaultValues = importPayloadToFormSeed(row.payload, {
+              atListingCap,
+              workspaceMarket,
+            });
+          }
         }
       }
     } catch {
@@ -253,15 +276,14 @@ export default async function NewListingPage({
   //   3. Retry data was passed back from a failed server action
   const formOpen = Boolean(defaultValues) || Boolean(sp.error) || hasRetryData;
 
-  // Fetch workspace market default for the form selector
-  let workspaceMarket: MarketCode | null = null;
-  try {
-    const user = await ensureUser();
-    const profile = await getAgentProfileByUserId(user.id);
-    workspaceMarket = (profile?.market as MarketCode | null) ?? null;
-  } catch {
-    // not fatal — form will fall back to 'US'
-  }
+  const importReasonLabels: Record<string, string> & { unknown: string } = {
+    blocked_by_portal: tListings('import.error.reason.blocked_by_portal'),
+    no_listing_data: tListings('import.error.reason.no_listing_data'),
+    listing_gone: tListings('import.error.reason.listing_gone'),
+    timeout: tListings('import.error.reason.timeout'),
+    unsupported_source: tListings('import.error.reason.unsupported_source'),
+    unknown: tListings('import.error.reason.unknown'),
+  };
 
   const listingFormLabels = {
     title: tListings('field.title'),
@@ -342,6 +364,7 @@ export default async function NewListingPage({
     },
     required: tListings('required'),
     publicPrivateHint: tListings('publicPrivateHint'),
+    titleHint: tListings('titleHint'),
     statusOptions: {
       draft: tListings('status.draft'),
       active: tListings('status.active'),
@@ -388,6 +411,8 @@ export default async function NewListingPage({
       uploadFailed: tListings('photoUpload.uploadFailed'),
     },
     save: tCommon('save'),
+    createAndPublish: tListings('createAndPublish'),
+    saveAsDraft: tListings('saveAsDraft'),
     saving: tCommon('saving'),
     cancel: tCommon('cancel'),
   };
@@ -416,13 +441,15 @@ export default async function NewListingPage({
       {/* ── Primary card: URL / Paste Text / Flyer import tabs ── */}
       <div className="mt-8">
         <ImportMethodTabs
+          initialTab={sp.tab === 'text' ? 'text' : sp.tab === 'flyer' ? 'flyer' : 'url'}
           urlPanel={
             <div className="space-y-3">
               <ImportFromUrlField
                 locale={locale}
                 initialError={
                   importStatus === 'failed'
-                    ? tListings('import.error.failed')
+                    ? importReasonLabels[importFailureCode ?? 'unknown'] ??
+                      importReasonLabels.unknown
                     : (sp.importError ?? null)
                 }
                 importStatus={importStatus}
@@ -474,6 +501,7 @@ export default async function NewListingPage({
                   budgetExhausted: tListings('import.flyer.errors.budgetExhausted'),
                   failed: tListings('import.flyer.errors.failed'),
                   viewerReadOnly: tListings('import.flyer.errors.viewerReadOnly'),
+                  notConfigured: tListings('import.flyer.errors.notConfigured'),
                 },
               }}
             />
@@ -485,14 +513,7 @@ export default async function NewListingPage({
           importId={sp.importId}
           label={tListings('import.importing')}
           timeoutLabel={tListings('import.importTimeout')}
-          reasonLabels={{
-            blocked_by_portal: tListings('import.error.reason.blocked_by_portal'),
-            no_listing_data: tListings('import.error.reason.no_listing_data'),
-            listing_gone: tListings('import.error.reason.listing_gone'),
-            timeout: tListings('import.error.reason.timeout'),
-            unsupported_source: tListings('import.error.reason.unsupported_source'),
-            unknown: tListings('import.error.reason.unknown'),
-          }}
+          reasonLabels={importReasonLabels}
         />
       )}
       {sp.importId && importStatus === 'succeeded' && importedNoPhotos && (
@@ -592,6 +613,10 @@ export default async function NewListingPage({
             </p>
           </div>
           <ListingForm
+            // An import lands through router.refresh()/replace(), which keeps
+            // client state: without a new key the market, currency, operation
+            // type, amenities and pin would stay at their pre-import defaults.
+            key={importStatus === 'succeeded' ? `import-${sp.importId}` : 'manual'}
             action={action}
             mode="create"
             initial={initial}

@@ -263,7 +263,7 @@ export function ReadyPackage({
                 {selectedVariant.recommendationReason}
               </p>
               <p className="mt-2 text-xs text-neutral-500">
-                {selectedVariant.targetBuyer} · {selectedVariant.selectedPhotoRole}
+                {selectedVariant.targetBuyer}
               </p>
             </div>
           )}

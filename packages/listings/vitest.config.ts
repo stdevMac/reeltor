@@ -5,7 +5,8 @@ export default defineConfig({
     setupFiles: ['./tests/setup.ts'],
     environment: 'node',
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
+    // Every file shares one test database and truncates it between tests.
+    fileParallelism: false,
     testTimeout: 20_000,
   },
 });

@@ -21,10 +21,10 @@ function asNumber(s: string | undefined): number | undefined {
 /** Parse a formatted GBP string like "£38,000,000" into cents.
  *  Also handles unicode £ (\u00a3). */
 function parseGbpStringToCents(raw: string): number | undefined {
-  const digits = raw.replace(/[^\d]/g, '');
-  if (!digits) return undefined;
-  const n = Number(digits);
-  return Number.isFinite(n) && n > 0 ? n * 100 : undefined;
+  const amount = raw.match(/\d[\d,]*(?:\.\d+)?/)?.[0];
+  if (!amount) return undefined;
+  const n = Number(amount.replace(/,/g, ''));
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : undefined;
 }
 
 /**
@@ -72,22 +72,24 @@ function isArrayIndex(v: unknown, arr: PageModelArr): v is number {
  * Non-integer numbers (floats like 51.48741) are always leaves.
  * Strings, booleans at the current level are leaves.
  */
-function resolve<T = unknown>(v: unknown, arr: PageModelArr): T {
+function resolve<T = unknown>(v: unknown, arr: PageModelArr, seen: readonly number[] = []): T {
   if (isArrayIndex(v, arr)) {
     const target = arr[v];
     // If target is null or boolean, `v` is a leaf data value, not an index.
     if (target === null || typeof target === 'boolean') {
       return v as T;
     }
-    return resolve(target, arr) as T;
+    // A malformed page can point back at itself; stop instead of overflowing.
+    if (seen.includes(v)) return undefined as T;
+    return resolve(target, arr, [...seen, v]) as T;
   }
   if (Array.isArray(v)) {
-    return v.map((el) => resolve(el, arr)) as T;
+    return v.map((el) => resolve(el, arr, seen)) as T;
   }
   if (v != null && typeof v === 'object') {
     const out: Record<string, unknown> = {};
     for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-      out[k] = resolve(val, arr);
+      out[k] = resolve(val, arr, seen);
     }
     return out as T;
   }
@@ -181,10 +183,12 @@ export class RightmoveScraper implements ListingScraper {
     // --- price ---
     const prices = pd.prices as Record<string, unknown> | undefined;
     let priceCents: number | undefined;
+    let isRental = /let/i.test(String(pd.transactionType ?? ''));
     if (prices) {
       const primaryPrice = prices.primaryPrice;
       if (typeof primaryPrice === 'string') {
         priceCents = parseGbpStringToCents(primaryPrice);
+        if (/\b(?:pcm|pw)\b/i.test(primaryPrice)) isRental = true;
       }
     }
 
@@ -254,7 +258,7 @@ export class RightmoveScraper implements ListingScraper {
       const parts: string[] = [];
       if (beds != null) parts.push(`${beds} bed`);
       parts.push(pTypeStr);
-      parts.push('for sale');
+      parts.push(isRental ? 'to rent' : 'for sale');
       title = parts.join(' ');
     }
 
@@ -290,6 +294,7 @@ export class RightmoveScraper implements ListingScraper {
       address,
       neighborhood,
       propertyType,
+      ...(isRental ? { operationType: 'rent' as const } : {}),
       priceCents,
       currency: priceCents != null ? 'GBP' : undefined,
       beds,

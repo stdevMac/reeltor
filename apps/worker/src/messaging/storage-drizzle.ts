@@ -9,6 +9,7 @@ import {
   resolveWorkspaceScope,
   workspaceOrgId,
 } from '@reeltor/db';
+import { isTelegramPeerJid } from './transport';
 import type { ConversationStorage } from './storage';
 import type { ConversationMode } from './state-machine';
 import { generateReplyToken } from './reply-token';
@@ -136,6 +137,7 @@ export class DrizzleConversationStorage implements ConversationStorage {
                 userId: this.userId,
                 orgId: workspaceOrgId(target.scope),
                 buyerJid,
+                ...(isTelegramPeerJid(buyerJid) ? { channel: 'telegram' } : {}),
                 mode: dbMode,
                 lastMessageAt: now,
                 ...tokenField,
@@ -328,6 +330,7 @@ export class DrizzleConversationStorage implements ConversationStorage {
           userId: this.userId,
           orgId: workspaceOrgId(target.scope),
           buyerJid,
+          ...(isTelegramPeerJid(buyerJid) ? { channel: 'telegram' } : {}),
           lastEscalatedAt: at,
         })
         .onConflictDoNothing({

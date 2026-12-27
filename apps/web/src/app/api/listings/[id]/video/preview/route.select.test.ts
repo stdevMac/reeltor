@@ -18,7 +18,7 @@ describe('POST /api/listings/:id/video/preview column select', () => {
     expect(columns).toContain('listings.id');
     expect(columns).toContain('listings.isSample');
     expect(columns).toContain('listings.addressPublicPart');
-    expect(columns).toContain('listings.addressFull');
+    expect(columns).not.toContain('listings.addressFull');
     expect(columns).toContain('listings.priceCents');
     expect(columns).toContain('listings.currency');
     expect(columns).toContain('listings.market');

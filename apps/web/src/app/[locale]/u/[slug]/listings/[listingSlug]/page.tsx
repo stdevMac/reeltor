@@ -49,7 +49,7 @@ export async function generateMetadata({
 
   const video = await getReadyVideoForListing(listing.id);
 
-  const titleText = publicListingTitle(listing);
+  const titleText = publicListingTitle(listing, locale);
   const priceText =
     listing.priceCents !== null
       ? formatPrice(listing.priceCents, listing.currency, locale)

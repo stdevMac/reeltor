@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import {
   agentProfile,
   db,
@@ -101,6 +101,8 @@ export interface PublicCatalogSearchFilters {
   offset?: number;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function normalizeOrigin(baseUrl: string): string {
   return baseUrl.replace(/\/$/, '');
 }
@@ -190,11 +192,14 @@ export async function loadPublicListings({
   locale = defaultLocale,
   filters = {},
   includePhotos = false,
+  idOrSlug,
 }: {
   baseUrl: string;
   locale?: string;
   filters?: PublicCatalogSearchFilters;
   includePhotos?: boolean;
+  /** Only rows whose id, public slug or workspace slug is exactly this. */
+  idOrSlug?: string;
 }): Promise<{ items: PublicCatalogListing[]; total: number }> {
   const origin = normalizeOrigin(baseUrl);
   const limit = Math.min(Math.max(1, filters.limit ?? 50), 100);
@@ -227,6 +232,13 @@ export async function loadPublicListings({
         eq(listings.isSample, false),
         eq(listings.isDemo, false),
         eq(users.isDemo, false),
+        idOrSlug
+          ? or(
+              eq(listings.publicSlug, idOrSlug),
+              eq(listings.slug, idOrSlug),
+              UUID_RE.test(idOrSlug) ? eq(listings.id, idOrSlug) : undefined,
+            )
+          : undefined,
       ),
     )
     .orderBy(desc(listings.updatedAt))
@@ -428,9 +440,11 @@ export async function loadPublicListingBySlug({
     locale,
     filters: { limit: 100 },
     includePhotos: true,
+    idOrSlug: slug,
   });
+  // Workspace slugs repeat across agents; the unique identifiers win.
   return (
-    items.find((l) => l.id === slug || l.publicSlug === slug || l.slug === slug) ?? null
+    items.find((l) => l.id === slug || l.publicSlug === slug) ?? items[0] ?? null
   );
 }
 

@@ -23,7 +23,6 @@ import { useInstanceConfig } from "@/components/instance-provider";
 interface VideoPanelProps {
   listingId: string;
   hasPhotos: boolean;
-  creditBalance: number;
   videos: { id: string; status: string }[];
   generationDisabled?: boolean;
   /**
@@ -41,8 +40,6 @@ interface VideoPanelProps {
     createVideo: string;
     generate: string;
     generating: string;
-    creditCost: string;
-    creditsRemaining: string;
     estimatedTime: string;
     vibeLabel: string;
     vibeCinematic: string;
@@ -292,7 +289,6 @@ function InlineVideoPlayer({
 export function VideoPanel({
   listingId,
   hasPhotos,
-  creditBalance,
   videos,
   generationDisabled = false,
   isViewer = false,
@@ -402,10 +398,6 @@ export function VideoPanel({
     }
     if (!hasPhotos) {
       setError(labels.errNoPhotos);
-      return;
-    }
-    if (!isLocalSlideshow && creditBalance < 1) {
-      setError(labels.errInsufficient);
       return;
     }
 
@@ -712,7 +704,7 @@ export function VideoPanel({
 
           {/* ---- Music dropdown ---- */}
           <div className="mt-5">
-            <span className={`${APP_EYEBROW} text-sand-200`}>
+            <span className={`block ${APP_EYEBROW} text-sand-200`}>
               {labels.musicLabel}
             </span>
             <Select
@@ -733,7 +725,7 @@ export function VideoPanel({
 
           {/* ---- Language selector ---- */}
           <div className="mt-5">
-            <span className={`${APP_EYEBROW} text-sand-200`}>
+            <span className={`block ${APP_EYEBROW} text-sand-200`}>
               {labels.languageLabel ?? "Voiceover language"}
             </span>
             <Select
@@ -860,7 +852,7 @@ export function VideoPanel({
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <button
               type="button"
-              disabled={generating || isViewer || (!isLocalSlideshow && creditBalance < 1)}
+              disabled={generating || isViewer}
               aria-busy={generating}
               onClick={() => startGenerate(handleGenerate)}
               className={APP_BTN_PRIMARY}
@@ -869,18 +861,14 @@ export function VideoPanel({
                 ? labels.generating
                 : isLocalSlideshow
                   ? `${labels.generate} · $0`
-                  : `${labels.generate} · ${labels.creditCost}`}
+                  : labels.generate}
             </button>
-            {isLocalSlideshow ? (
+            {isLocalSlideshow && (
               <span
                 data-testid="video-local-slideshow-badge"
                 className={`${APP_BADGE} border-emerald-400/30 bg-emerald-400/10 text-emerald-200`}
               >
                 {labels.localSlideshowBadge ?? "$0 Local Slideshow · Ken-Burns"}
-              </span>
-            ) : (
-              <span className="text-xs tabular-nums text-neutral-400">
-                {labels.creditsRemaining}
               </span>
             )}
           </div>

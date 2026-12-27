@@ -9,8 +9,8 @@ this guide explains how to work cleanly in the monorepo.
 1. Read [docs/ONBOARDING.md](docs/ONBOARDING.md) and
    [docs/CODEMAPS/architecture.md](docs/CODEMAPS/architecture.md) to understand
    the 2-app / 10-package layout.
-2. Start local Postgres 16 + Redis 7 via `docker compose up -d`, copy
-   `.env.example` to `.env`, and run:
+2. Copy `.env.example` to `.env`, start local Postgres 16 + Redis 7 via
+   `docker compose up -d postgres redis mailpit`, and run:
    ```sh
    pnpm install
    pnpm -F @reeltor/db exec tsx src/migrate.ts up

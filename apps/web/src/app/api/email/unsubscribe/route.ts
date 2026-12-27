@@ -34,7 +34,7 @@
  */
 import { NextResponse } from 'next/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { db, users } from '@reeltor/db';
+import { db, getSetting, users } from '@reeltor/db';
 import {
   verifyUnsubscribeToken,
   type UnsubscribeLocale,
@@ -99,7 +99,7 @@ export async function POST(req: Request) {
     }
     // HTML 200: friendly landing for the human form submit; a plain 200 is all
     // the RFC 8058 one-click bot needs (it ignores the body).
-    return htmlResponse(confirmedPage(res.locale), 200);
+    return htmlResponse(confirmedPage(res.locale, await brandName()), 200);
   } catch (err) {
     console.error('[email.unsubscribe] POST failed', {
       err: err instanceof Error ? err.message : String(err),
@@ -117,10 +117,10 @@ export async function GET(req: Request) {
   if (!checked) {
     // Don't reveal whether the token was malformed vs. forged — just show the
     // generic invalid-link page. Default locale for an unparseable token.
-    return htmlResponse(errorPage('es-AR'), 400);
+    return htmlResponse(errorPage('es-AR', await brandName()), 400);
   }
   // Re-post the SAME token so the POST handler can re-verify it.
-  return htmlResponse(confirmPage(checked.locale, token ?? ''), 200);
+  return htmlResponse(confirmPage(checked.locale, token ?? '', await brandName()), 200);
 }
 
 // ── localized pages ──────────────────────────────────────────────────────────
@@ -140,25 +140,25 @@ interface ConfirmCopy {
 // opting out. The button submits a POST — nothing happens until they do.
 const CONFIRM_COPY: Record<UnsubscribeLocale, ConfirmCopy> = {
   en: {
-    title: 'Unsubscribe · Realtor',
-    heading: 'Unsubscribe from Realtor emails?',
-    body: "Click the button below to stop receiving Realtor product tips and activation emails.",
+    title: 'Unsubscribe · {brand}',
+    heading: 'Unsubscribe from {brand} emails?',
+    body: "Click the button below to stop receiving {brand} product tips and activation emails.",
     button: 'Unsubscribe',
-    note: 'This only stops promotional email. Account and billing notices still reach you.',
+    note: 'This only stops promotional email. Account notices still reach you.',
   },
   'es-AR': {
-    title: 'Darte de baja · Realtor',
-    heading: '¿Querés darte de baja de los correos de Realtor?',
-    body: 'Tocá el botón de abajo para dejar de recibir novedades y recordatorios de Realtor.',
+    title: 'Darte de baja · {brand}',
+    heading: '¿Querés darte de baja de los correos de {brand}?',
+    body: 'Tocá el botón de abajo para dejar de recibir novedades y recordatorios de {brand}.',
     button: 'Darme de baja',
-    note: 'Esto solo frena los correos promocionales. Los avisos de tu cuenta y facturación te siguen llegando.',
+    note: 'Esto solo frena los correos promocionales. Los avisos de tu cuenta te siguen llegando.',
   },
   'pt-BR': {
-    title: 'Cancelar inscrição · Realtor',
-    heading: 'Cancelar a inscrição nos e-mails da Realtor?',
-    body: 'Clique no botão abaixo para parar de receber novidades e lembretes da Realtor.',
+    title: 'Cancelar inscrição · {brand}',
+    heading: 'Cancelar a inscrição nos e-mails de {brand}?',
+    body: 'Clique no botão abaixo para parar de receber novidades e lembretes de {brand}.',
     button: 'Cancelar inscrição',
-    note: 'Isso só interrompe os e-mails promocionais. Avisos da sua conta e cobrança continuam chegando.',
+    note: 'Isso só interrompe os e-mails promocionais. Avisos da sua conta continuam chegando.',
   },
 };
 
@@ -172,42 +172,54 @@ interface ConfirmedCopy {
 // The CONFIRMED page (POST result): the opt-out has happened.
 const CONFIRMED_COPY: Record<UnsubscribeLocale, ConfirmedCopy> = {
   en: {
-    title: 'Unsubscribed · Realtor',
+    title: 'Unsubscribed · {brand}',
     heading: "You're unsubscribed",
-    body: "You won't receive any more Realtor product tips or activation emails.",
-    note: 'This only stops promotional email. Account and billing notices still reach you.',
+    body: "You won't receive any more {brand} product tips or activation emails.",
+    note: 'This only stops promotional email. Account notices still reach you.',
   },
   'es-AR': {
-    title: 'Baja confirmada · Realtor',
+    title: 'Baja confirmada · {brand}',
     heading: 'Te diste de baja',
-    body: 'No vas a recibir más correos de novedades ni recordatorios de Realtor.',
-    note: 'Esto solo frena los correos promocionales. Los avisos de tu cuenta y facturación te siguen llegando.',
+    body: 'No vas a recibir más correos de novedades ni recordatorios de {brand}.',
+    note: 'Esto solo frena los correos promocionales. Los avisos de tu cuenta te siguen llegando.',
   },
   'pt-BR': {
-    title: 'Cancelamento confirmado · Realtor',
+    title: 'Cancelamento confirmado · {brand}',
     heading: 'Você cancelou a inscrição',
-    body: 'Você não vai mais receber e-mails de novidades ou lembretes do Realtor.',
-    note: 'Isso só interrompe os e-mails promocionais. Avisos da sua conta e cobrança continuam chegando.',
+    body: 'Você não vai mais receber e-mails de novidades ou lembretes de {brand}.',
+    note: 'Isso só interrompe os e-mails promocionais. Avisos da sua conta continuam chegando.',
   },
 };
 
 const ERROR_COPY: Record<UnsubscribeLocale, { title: string; heading: string; body: string }> = {
   en: {
-    title: 'Invalid link · Realtor',
+    title: 'Invalid link · {brand}',
     heading: 'This unsubscribe link is invalid',
-    body: 'The link may be incomplete or expired. Reply to any Realtor email and we’ll remove you.',
+    body: 'The link may be incomplete or expired. Reply to any {brand} email and we’ll remove you.',
   },
   'es-AR': {
-    title: 'Enlace inválido · Realtor',
+    title: 'Enlace inválido · {brand}',
     heading: 'Este enlace para darte de baja no es válido',
-    body: 'Puede estar incompleto o vencido. Respondé cualquier correo de Realtor y te damos de baja.',
+    body: 'Puede estar incompleto o vencido. Respondé cualquier correo de {brand} y te damos de baja.',
   },
   'pt-BR': {
-    title: 'Link inválido · Realtor',
+    title: 'Link inválido · {brand}',
     heading: 'Este link de cancelamento não é válido',
-    body: 'Ele pode estar incompleto ou expirado. Responda a qualquer e-mail do Realtor e cancelamos para você.',
+    body: 'Ele pode estar incompleto ou expirado. Responda a qualquer e-mail de {brand} e cancelamos para você.',
   },
 };
+
+/** Fill `{brand}` in every string of a copy block. */
+function withBrand<T extends object>(copy: T, brand: string): T {
+  return Object.fromEntries(
+    Object.entries(copy).map(([k, v]) => [k, String(v).replaceAll('{brand}', brand)]),
+  ) as T;
+}
+
+async function brandName(): Promise<string> {
+  const name = await getSetting('PRODUCT_NAME').catch(() => undefined);
+  return name?.trim() || 'Realtor';
+}
 
 function escapeHtml(raw: string): string {
   return raw
@@ -247,8 +259,8 @@ function shell(locale: UnsubscribeLocale, title: string, inner: string): string 
 // the token in the query string (the route reads it from there for both verbs);
 // the form carries no body, so the bot-driven one-click POST and this human
 // submit hit the same handler.
-function confirmPage(locale: UnsubscribeLocale, token: string): string {
-  const c = CONFIRM_COPY[locale] ?? CONFIRM_COPY['es-AR'];
+function confirmPage(locale: UnsubscribeLocale, token: string, brand: string): string {
+  const c = withBrand(CONFIRM_COPY[locale] ?? CONFIRM_COPY['es-AR'], brand);
   const action = `/api/email/unsubscribe?token=${encodeURIComponent(token)}`;
   const inner = `
     <h1>${escapeHtml(c.heading)}</h1>
@@ -260,8 +272,8 @@ function confirmPage(locale: UnsubscribeLocale, token: string): string {
   return shell(locale, c.title, inner);
 }
 
-function confirmedPage(locale: UnsubscribeLocale): string {
-  const c = CONFIRMED_COPY[locale] ?? CONFIRMED_COPY['es-AR'];
+function confirmedPage(locale: UnsubscribeLocale, brand: string): string {
+  const c = withBrand(CONFIRMED_COPY[locale] ?? CONFIRMED_COPY['es-AR'], brand);
   const inner = `
     <h1>${escapeHtml(c.heading)}</h1>
     <p>${escapeHtml(c.body)}</p>
@@ -269,8 +281,8 @@ function confirmedPage(locale: UnsubscribeLocale): string {
   return shell(locale, c.title, inner);
 }
 
-function errorPage(locale: UnsubscribeLocale): string {
-  const c = ERROR_COPY[locale] ?? ERROR_COPY['es-AR'];
+function errorPage(locale: UnsubscribeLocale, brand: string): string {
+  const c = withBrand(ERROR_COPY[locale] ?? ERROR_COPY['es-AR'], brand);
   const inner = `
     <h1>${escapeHtml(c.heading)}</h1>
     <p>${escapeHtml(c.body)}</p>`;

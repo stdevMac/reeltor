@@ -62,10 +62,11 @@ export const MUTATION_ROUTE_MANIFEST = [
   { method: 'POST', path: '/api/admin/users/[id]/resend', source: 'src/app/api/admin/users/[id]/resend/route.ts', policy: allow('operator', 'operator-only control plane') },
   { method: 'DELETE', path: '/api/admin/users/[id]', source: 'src/app/api/admin/users/[id]/route.ts', policy: allow('operator', 'operator-only control plane') },
   { method: 'POST', path: '/api/admin/videos/[id]/retry', source: 'src/app/api/admin/videos/[id]/retry/route.ts', policy: allow('operator', 'operator-only control plane') },
-  { method: 'POST', path: '/api/assistant/track', source: 'src/app/api/assistant/track/route.ts', policy: allow('public', 'anonymous product telemetry') },
   { method: 'POST', path: '/api/auth/[...nextauth]', source: 'src/app/api/auth/[...nextauth]/route.ts', policy: allow('auth_protocol', 'Auth.js protocol endpoint') },
   { method: 'GET', path: '/api/auth/[...nextauth]', source: 'src/app/api/auth/[...nextauth]/route.ts', policy: allow('auth_protocol', 'Auth.js protocol callback and session endpoint') },
+  { method: 'POST', path: '/api/auth/forgot-password', source: 'src/app/api/auth/forgot-password/route.ts', policy: allow('auth_protocol', 'self-service password reset request via Redis token') },
   { method: 'POST', path: '/api/auth/register', source: 'src/app/api/auth/register/route.ts', policy: allow('auth_protocol', 'self-hosted user registration honoring REGISTRATION_MODE') },
+  { method: 'POST', path: '/api/auth/reset-password', source: 'src/app/api/auth/reset-password/route.ts', policy: allow('auth_protocol', 'self-service password reset token consumption') },
   { method: 'POST', path: '/api/email/unsubscribe', source: 'src/app/api/email/unsubscribe/route.ts', policy: allow('public', 'signed public unsubscribe') },
   { method: 'POST', path: '/api/geo/geocode', source: 'src/app/api/geo/geocode/route.ts', policy: deny },
   { method: 'POST', path: '/api/listing-chat/contact', source: 'src/app/api/listing-chat/contact/route.ts', policy: allow('public', 'anonymous buyer conversation') },
@@ -82,6 +83,7 @@ export const MUTATION_ROUTE_MANIFEST = [
   { method: 'POST', path: '/api/listings/[id]/track', source: 'src/app/api/listings/[id]/track/route.ts', policy: allow('public', 'anonymous public-listing telemetry') },
   { method: 'POST', path: '/api/listings/[id]/video/preview', source: 'src/app/api/listings/[id]/video/preview/route.ts', policy: deny },
   { method: 'POST', path: '/api/listings/[id]/video', source: 'src/app/api/listings/[id]/video/route.ts', policy: deny },
+  { method: 'POST', path: '/api/listings/[id]/viewing-request', source: 'src/app/api/listings/[id]/viewing-request/route.ts', policy: allow('public', 'anonymous buyer viewing time request fallback') },
   { method: 'POST', path: '/api/listings/[id]/viewings', source: 'src/app/api/listings/[id]/viewings/route.ts', policy: allow('public', 'anonymous buyer booking') },
   { method: 'POST', path: '/api/listings/import-from-url', source: 'src/app/api/listings/import-from-url/route.ts', policy: deny },
   { method: 'POST', path: '/api/listings/import-from-profile', source: 'src/app/api/listings/import-from-profile/route.ts', policy: deny },
@@ -116,6 +118,7 @@ export const MUTATION_ROUTE_MANIFEST = [
 /** Exhaustive inventory of exported async functions in `use server` modules. */
 export const SERVER_ACTION_MANIFEST = [
   { name: 'markNotificationsReadAction', source: 'src/app/[locale]/app/_components/notifications-bell.actions.ts', policy: allow('personal_ui', 'user-owned notification acknowledgement') },
+  { name: 'adoptBrowserTimezoneAction', source: 'src/app/[locale]/app/availability/_actions.ts', policy: allow('personal_ui', 'fills only the caller\'s own empty timezone') },
   { name: 'saveTimezoneAction', source: 'src/app/[locale]/app/availability/_actions.ts', policy: deny },
   { name: 'saveAvailabilityAction', source: 'src/app/[locale]/app/availability/_actions.ts', policy: deny },
   { name: 'generateCalendarFeedTokenAction', source: 'src/app/[locale]/app/availability/_actions.ts', policy: deny },
@@ -155,7 +158,6 @@ export const SERVER_ACTION_MANIFEST = [
   { name: 'dismissMarketingOpportunityAction', source: 'src/app/[locale]/app/marketing/_actions.ts', policy: deny },
   { name: 'duplicateMarketingPostAction', source: 'src/app/[locale]/app/marketing/_actions.ts', policy: deny },
   { name: 'quickPostAction', source: 'src/app/[locale]/app/marketing/_actions.ts', policy: deny },
-  { name: 'runOnboarding', source: 'src/app/[locale]/app/onboarding/_actions.ts', policy: deny },
   { name: 'runInterview', source: 'src/app/[locale]/app/onboarding/interview/_actions.ts', policy: allow('personal_ui', 'actor-owned agent profile intake; the org-scoped sample seed stays viewer-denied inside the action') },
   { name: 'completeInterview', source: 'src/app/[locale]/app/onboarding/interview/_actions.ts', policy: allow('personal_ui', 'actor-owned agent profile intake; the org-scoped sample seed stays viewer-denied inside the action') },
   { name: 'saveAgentProfileAction', source: 'src/app/[locale]/app/settings/_actions.ts', policy: deny },
@@ -182,5 +184,6 @@ export const INLINE_SERVER_ACTION_MANIFEST = [
   { ordinal: 1, source: 'src/app/[locale]/app/_components/first-lead-toast.tsx', policy: allow('personal_ui', 'user-owned dismissal cookie') },
   { ordinal: 1, source: 'src/app/[locale]/app/leads/import/page.tsx', policy: deny },
   { ordinal: 1, source: 'src/app/[locale]/app/reports/page.tsx', policy: deny },
+  { ordinal: 1, source: 'src/app/[locale]/app/team/page.tsx', policy: deny },
   { ordinal: 1, source: 'src/components/sign-out-button.tsx', policy: allow('auth_protocol', 'authenticated session termination') },
 ] as const satisfies readonly InlineServerActionManifestEntry[];

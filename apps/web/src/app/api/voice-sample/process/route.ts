@@ -67,7 +67,7 @@ const STUB_TONE_SUMMARY =
 const Body = z.object({
   key: z.string().min(1).max(500),
   contentType: z.string().min(1).max(120),
-  intentToken: z.string().uuid(),
+  intentToken: z.string().guid(),
 });
 
 class GeminiVoiceRejectedError extends Error {

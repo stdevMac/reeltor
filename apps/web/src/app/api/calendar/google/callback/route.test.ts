@@ -148,4 +148,29 @@ describe('GET /api/calendar/google/callback', () => {
     expect(conflictSet).toBeDefined();
     expect(conflictSet).not.toHaveProperty('refreshTokenEncrypted');
   });
+
+  it('connects on the default stack, where only AUTH_SECRET is set', async () => {
+    vi.stubEnv('WA_AUTH_ENCRYPTION_KEY', '');
+    vi.stubEnv('APP_ENCRYPTION_KEY', '');
+    vi.stubEnv('AUTH_SECRET', 'test-secret-at-least-32-characters-long');
+    try {
+      ensureUserMock.mockResolvedValue({ id: 'u1' });
+      exchangeMock.mockResolvedValue({
+        accessToken: 'at',
+        refreshToken: 'rt',
+        expiresAt: new Date('2030-01-01'),
+        accountEmail: 'carla@example.com',
+      });
+      const st = stateFor('u1');
+      const res = await GET(
+        new Request(
+          `https://app.example/api/calendar/google/callback?code=c&state=${st}`,
+          { headers: { cookie: `gcal_oauth_state=${st}` } },
+        ),
+      );
+      expect(res.headers.get('location')).toContain('calendar=connected');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

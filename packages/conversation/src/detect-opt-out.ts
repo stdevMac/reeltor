@@ -42,6 +42,8 @@ interface KeywordSpec {
   startTokens?: string[];
   /** Free-form substrings (already diacritic-folded). Matched anywhere. */
   phrases?: string[];
+  /** Phrases whose meaning depends on what follows (tested on folded text). */
+  patterns?: RegExp[];
   /** Locale-specific hint, used when caller asks for the matched locale. */
   locale: ChatLocale;
 }
@@ -186,7 +188,6 @@ const SPECS: KeywordSpec[] = [
       'nao me enviem',
       'nao me perturbe',
       'nao quero receber',
-      'nao quero mais',
       'pare de me',
       'pare de enviar',
       'parar de receber',
@@ -194,6 +195,11 @@ const SPECS: KeywordSpec[] = [
       'me remova',
       'remova me',
       'me descadastre',
+    ],
+    // "Não quero mais de 2 quartos" / "não quero mais que 500 mil" are search
+    // criteria, so the phrase needs an end of sentence or a messaging word.
+    patterns: [
+      /nao quero mais(?=\s*(?:$|[.!,;])|\s+(?:receber|mensage|contato|conversar|falar|nada|isso|ser contat|que me\b))/,
     ],
   },
 ];
@@ -217,6 +223,7 @@ function matchesSpec(folded: string, spec: KeywordSpec): boolean {
       if (folded.includes(p)) return true;
     }
   }
+  if (spec.patterns?.some((re) => re.test(folded))) return true;
   if (spec.alwaysTokens) {
     for (const t of spec.alwaysTokens) {
       if (new RegExp(`(?:^|[^a-z])${t}(?:$|[^a-z])`, 'i').test(folded)) return true;

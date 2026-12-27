@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import Link from 'next/link';
 import ReactDOM from 'react-dom';
 import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
@@ -6,7 +7,7 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import {
   getListingByPublicSlug,
   getReadyVideoForListing,
-  listPublicListingPhotos,
+  listPublicListingPhotosById,
   publicListingTitle,
   DEMO_AGENT_SLUG,
   getMarketProfile,
@@ -19,10 +20,21 @@ import { formatPrice } from '@/lib/format-price';
 import { formatAreaUnit } from '@/lib/format-area';
 import { AgentAvatar } from '@/components/public/agent-avatar';
 import { buildWaUrl } from '@/lib/wa-deep-link';
-import { buildLocaleAlternates, publicHostName } from '@/lib/public-url';
+import { buildLocaleAlternates, publicOrigin } from '@/lib/public-url';
 import { buildPublicOpenGraph, PUBLIC_ROBOTS } from '@/lib/seo-og';
 import { Bed, Bathtub, Car, Ruler } from '@phosphor-icons/react/dist/ssr';
 import { ViewTracker } from './_view-tracker';
+import { BackArrow } from '@/components/public/back-arrow';
+import {
+  OpenChatCtaButton,
+  TrackedWhatsAppLink,
+} from '@/components/public/tracked-cta';
+import {
+  buildTelegramDeepLink,
+  loadOtherActiveListings,
+  resolveIsAiVideo,
+  resolveTelegramBotUsername,
+} from '@/lib/public-page-loaders';
 // Reuse the canonical-route JSON-LD emitter so the short-URL /p page ships the
 // same schema.org RealEstateListing block (price/beds/baths rich card). It was
 // emitted on /u/.../listings/... but not here — the short URL is the one agents
@@ -78,7 +90,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   ]);
   const brand = instance.companyName || instance.productName || 'Realtor';
   if (!listing) return { title: { absolute: brand }, robots: { index: false } };
-  const safeTitle = publicListingTitle(listing);
+  const safeTitle = publicListingTitle(listing, locale);
   const headline = publicListingHeadline({
     disposition: listing.disposition,
     neighborhood: listing.neighborhood,
@@ -90,7 +102,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const title = price ? `${headline} · ${price}` : headline;
   const description = listing.descriptionLong?.slice(0, 150) ?? title;
   const baseAlternates = buildLocaleAlternates(locale, `/p/${slug}`);
-  const origin = `https://${publicHostName()}`;
+  const origin = publicOrigin();
   return {
     title,
     description,
@@ -145,10 +157,24 @@ export default async function PublicListingShortPage({ params }: Props) {
   // area value's unit (the old static `perSqm` i18n key was always "/m²").
   const areaSymbol = areaUnit === 'sqft' ? 'ft²' : 'm²';
 
-  const [video, rawPhotos] = await Promise.all([
+  const [video, rawPhotos, telegramUsername, otherListings] = await Promise.all([
     getReadyVideoForListing(listing.id),
-    listPublicListingPhotos(listing.agentSlug, listing.slug),
+    listPublicListingPhotosById(listing.id),
+    resolveTelegramBotUsername().catch(() => null),
+    loadOtherActiveListings({
+      agentSlug: listing.agentSlug,
+      excludeListingId: listing.id,
+      limit: 3,
+      agentMarket: listing.agentMarket,
+      locale,
+    }).catch(() => []),
   ]);
+  const telegramUrl = telegramUsername
+    ? buildTelegramDeepLink(telegramUsername, listing.slug)
+    : null;
+  const isAiVideo = video
+    ? await resolveIsAiVideo(video, instance.capabilities.videoEngine)
+    : false;
 
   // Full-size presigned URL stays for JSON-LD, the video poster and the
   // lightbox fallback; every rendered tile goes through the public photo
@@ -192,7 +218,7 @@ export default async function PublicListingShortPage({ params }: Props) {
 
   // Address / headline — publicListingTitle is the only safe source;
   // it never falls back to the private addressFull field.
-  const listingAddress = publicListingTitle(listing);
+  const listingAddress = publicListingTitle(listing, locale);
   const headline = publicListingHeadline({
     disposition: listing.disposition,
     neighborhood: listing.neighborhood,
@@ -237,7 +263,7 @@ export default async function PublicListingShortPage({ params }: Props) {
   // mashup), plus the KB-1 [#slug] anchor the runner extracts to pin the
   // conversation to THIS listing. The anchor resolves against listings.slug,
   // not the public slug.
-  const publicPageUrl = `https://${publicHostName()}/${locale}/p/${slug}`;
+  const publicPageUrl = `${publicOrigin()}/${locale}/p/${slug}`;
   const waUrl = listing.agentWhatsappE164
     ? buildWaUrl({
         phoneE164: listing.agentWhatsappE164,
@@ -314,16 +340,30 @@ export default async function PublicListingShortPage({ params }: Props) {
 
   // Stable, non-expiring public photo URLs for JSON-LD structured data so
   // Googlebot and AI crawlers never hit expired 1-hour presigned S3 URLs.
-  const hostOrigin = `https://${publicHostName()}`;
+  const hostOrigin = publicOrigin();
   const stablePhotoUrls = rawPhotos.map(
     (p) => `${hostOrigin}${publicPhotoUrl(listing.id, p.id, p.r2Key, 1600)}`,
   );
   const agentProfileUrl = `${hostOrigin}/${locale}/u/${listing.agentSlug}`;
+  const agentProfilePath = `/${locale}/u/${listing.agentSlug}`;
+  const isSoldOrRented =
+    listing.status === 'sold' || listing.status === 'rented';
+  const isActiveListing = listing.status === 'active';
+  const showOpenChatPrimary = isActiveListing && !waUrl;
+  const showSeeAgentActiveCta =
+    isSoldOrRented || (!isActiveListing && !waUrl);
+  const hasMobileBar = Boolean(
+    waUrl ||
+      showOpenChatPrimary ||
+      (listing.acceptsViewings && isActiveListing) ||
+      showSeeAgentActiveCta,
+  );
 
   return (
     <main className="bg-canvas text-neutral-100">
       {/* JSON-LD structured data — schema.org (parity with the /u listing route) */}
       <ListingJsonLd
+        locale={locale}
         listing={{
           slug: listing.slug,
           addressPublicPart: listing.addressPublicPart,
@@ -363,8 +403,8 @@ export default async function PublicListingShortPage({ params }: Props) {
       {video && (stablePhotoUrls[0] || photos[0]?.url) && (
         <VideoJsonLd
           video={{
-            name: publicListingTitle(listing),
-            description: listing.descriptionLong ?? publicListingTitle(listing),
+            name: publicListingTitle(listing, locale),
+            description: listing.descriptionLong ?? publicListingTitle(listing, locale),
             thumbnailUrl: stablePhotoUrls[0] ?? photos[0]!.url,
             uploadDate: video.createdAt.toISOString(),
             contentUrl: videoUrl ?? undefined,
@@ -379,11 +419,20 @@ export default async function PublicListingShortPage({ params }: Props) {
       <BreadcrumbJsonLd
         items={[
           { name: listing.agentDisplayName, url: agentProfileUrl },
-          { name: publicListingTitle(listing), url: publicPageUrl },
+          { name: publicListingTitle(listing, locale), url: publicPageUrl },
         ]}
       />
 
       <div className="mx-auto max-w-[1100px] px-5 pt-6 md:px-10 md:pt-8">
+        <Link
+          href={agentProfilePath}
+          data-testid="back-to-agent"
+          className="mb-4 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
+        >
+          <BackArrow />
+          <span>{listing.agentDisplayName}</span>
+        </Link>
+
         {/* ── Title (above the photos, Airbnb-style) ── */}
         <header className="pb-4">
           <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
@@ -399,6 +448,19 @@ export default async function PublicListingShortPage({ params }: Props) {
           </div>
           {locationLine && (
             <p className="mt-1.5 text-sm text-neutral-400">{locationLine}</p>
+          )}
+          {priceText && (
+            <div
+              data-testid="listing-header-price-mobile"
+              className="mt-2.5 flex items-baseline gap-1.5 md:hidden"
+            >
+              <span className="font-display text-2xl font-semibold tabular-nums tracking-tight text-sand-200">
+                {priceText}
+              </span>
+              {listing.operationType === 'rent' && (
+                <span className="text-xs text-neutral-400">{t('perMonth')}</span>
+              )}
+            </div>
           )}
         </header>
 
@@ -426,7 +488,7 @@ export default async function PublicListingShortPage({ params }: Props) {
               unmuteLabel={t('unmute')}
               playLabel={t('playVideo')}
               pauseLabel={t('pauseVideo')}
-              aiBadgeLabel={tPublic('aiVideoBadge')}
+              aiBadgeLabel={isAiVideo ? tPublic('aiVideoBadge') : null}
             />
           ) : photos.length > 0 ? (
             // Photo-mosaic hero: 1 large + 2×2 thumbnails on desktop, single
@@ -628,37 +690,81 @@ export default async function PublicListingShortPage({ params }: Props) {
                 </div>
               )}
 
-              {waUrl && (
-                <a
-                  href={waUrl}
-                  target="_blank"
-                  rel="noopener"
-                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 sm:text-base"
+              {isSoldOrRented ? (
+                <Link
+                  href={agentProfilePath}
+                  data-testid="sold-see-agent-cta"
+                  className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-sand-200 px-4 text-center text-sm font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 sm:text-base"
                 >
-                  <WhatsAppGlyph />
-                  {t('sendMessage')}
-                </a>
+                  {tPublic('seeAgentActiveListings', {
+                    agent: listing.agentDisplayName,
+                  })}
+                </Link>
+              ) : (
+                <>
+                  {waUrl ? (
+                    <TrackedWhatsAppLink
+                      href={waUrl}
+                      listingId={listing.id}
+                      className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 sm:text-base"
+                    >
+                      <WhatsAppGlyph />
+                      {t('sendMessage')}
+                    </TrackedWhatsAppLink>
+                  ) : isActiveListing ? (
+                    <OpenChatCtaButton
+                      listingId={listing.id}
+                      label={t('chat.bubble')}
+                      data-testid="sidebar-open-chat-cta"
+                      className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-sand-200 px-4 text-sm font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 sm:text-base"
+                    />
+                  ) : (
+                    <Link
+                      href={agentProfilePath}
+                      className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-sand-200 px-4 text-center text-sm font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 sm:text-base"
+                    >
+                      {tPublic('seeAgentActiveListings', {
+                        agent: listing.agentDisplayName,
+                      })}
+                    </Link>
+                  )}
+
+                  {/* Book a viewing CTA — only when the agent has enabled viewing scheduling */}
+                  {listing.acceptsViewings && isActiveListing && (
+                    <Link
+                      href={`/${locale}/p/${slug}/book`}
+                      className="mt-2.5 inline-flex min-h-11 w-full items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-semibold text-neutral-100 transition-colors duration-150 ease-out hover:border-white/[0.22] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 sm:text-base"
+                    >
+                      {tBooking('bookViewing')}
+                    </Link>
+                  )}
+
+                  {telegramUrl && isActiveListing && (
+                    <a
+                      href={telegramUrl}
+                      target="_blank"
+                      rel="noopener"
+                      data-testid="sidebar-telegram-cta"
+                      className="mt-2.5 inline-flex min-h-11 w-full items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-semibold text-neutral-100 transition-colors duration-150 ease-out hover:border-white/[0.22] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 sm:text-base"
+                    >
+                      {tPublic('telegramCta.label')}
+                    </a>
+                  )}
+                </>
               )}
 
-              {/* Book a viewing CTA — only when the agent has enabled viewing scheduling */}
-              {listing.acceptsViewings && listing.status === 'active' && (
-                <a
-                  href={`/${locale}/p/${slug}/book`}
-                  className="mt-2.5 inline-flex min-h-11 w-full items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-semibold text-neutral-100 transition-colors duration-150 ease-out hover:border-white/[0.22] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 sm:text-base"
+              <div className="mt-6 border-t border-white/[0.06] pt-6">
+                <Link
+                  href={agentProfilePath}
+                  className="group flex items-center gap-4 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
                 >
-                  {tBooking('bookViewing')}
-                </a>
-              )}
-
-              <div className={priceText || waUrl || listing.acceptsViewings ? 'mt-6 border-t border-white/[0.06] pt-6' : ''}>
-                <div className="flex items-center gap-4">
                   <AgentAvatar
                     name={listing.agentDisplayName}
                     src={agentAvatarUrl}
                     className="h-14 w-14 bg-surface-elevated text-lg font-semibold text-sand-200 ring-1 ring-white/10"
                   />
                   <div className="min-w-0">
-                    <div className="text-base font-semibold text-neutral-50">
+                    <div className="text-base font-semibold text-neutral-50 underline-offset-4 group-hover:underline">
                       {listing.agentDisplayName}
                     </div>
                     {agentSpecialty && (
@@ -667,7 +773,7 @@ export default async function PublicListingShortPage({ params }: Props) {
                       </div>
                     )}
                   </div>
-                </div>
+                </Link>
                 {agentBio && (
                   <p className="mt-4 text-sm leading-relaxed text-neutral-300">
                     {agentBio}
@@ -690,14 +796,17 @@ export default async function PublicListingShortPage({ params }: Props) {
         {/* ── Mobile agent card (visible on mobile only) ── */}
         <div className="mt-10 md:hidden">
           <div className={LISTING_CARD}>
-            <div className="flex items-center gap-3">
+            <Link
+              href={agentProfilePath}
+              className="group flex items-center gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+            >
               <AgentAvatar
                 name={listing.agentDisplayName}
                 src={agentAvatarUrl}
                 className="h-12 w-12 bg-surface-elevated text-base font-semibold text-sand-200 ring-1 ring-white/10"
               />
               <div className="min-w-0">
-                <div className="text-base font-semibold text-neutral-50">
+                <div className="text-base font-semibold text-neutral-50 underline-offset-4 group-hover:underline">
                   {listing.agentDisplayName}
                 </div>
                 {agentSpecialty && (
@@ -706,11 +815,21 @@ export default async function PublicListingShortPage({ params }: Props) {
                   </div>
                 )}
               </div>
-            </div>
+            </Link>
             {agentBio && (
               <p className="mt-3 text-sm leading-relaxed text-neutral-300">
                 {agentBio}
               </p>
+            )}
+            {telegramUrl && isActiveListing && (
+              <a
+                href={telegramUrl}
+                target="_blank"
+                rel="noopener"
+                className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-semibold text-neutral-100 transition-colors duration-150 ease-out hover:border-white/[0.22] hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+              >
+                {tPublic('telegramCta.label')}
+              </a>
             )}
             {showAgentTrust && (
               <div className="mt-4 border-t border-white/[0.06] pt-4">
@@ -723,6 +842,83 @@ export default async function PublicListingShortPage({ params }: Props) {
             )}
           </div>
         </div>
+
+        {/* ── More properties from this agent ── */}
+        {otherListings.length > 0 && (
+          <section className="mt-12 border-t border-white/[0.08] pt-8" data-testid="more-from-agent">
+            <div className="flex items-baseline justify-between gap-4">
+              <h2 className="font-display text-xl font-semibold tracking-tight text-neutral-50">
+                {tPublic('moreFromAgent', { agent: listing.agentDisplayName })}
+              </h2>
+              <Link
+                href={agentProfilePath}
+                className="shrink-0 text-sm font-medium text-sand-200 underline-offset-4 hover:text-sand-100 hover:underline"
+              >
+                {tPublic('seeAgentActiveListings', {
+                  agent: listing.agentDisplayName,
+                })}
+              </Link>
+            </div>
+            <ul className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 md:grid-cols-3">
+              {otherListings.map((other) => {
+                const otherHref = other.publicSlug
+                  ? `/${locale}/p/${other.publicSlug}`
+                  : `/${locale}/u/${listing.agentSlug}/listings/${other.slug}`;
+                const facts = [
+                  other.beds !== null ? `${other.beds} ${t('beds')}` : null,
+                  other.baths !== null ? `${other.baths} ${t('baths')}` : null,
+                  other.m2 !== null
+                    ? formatAreaUnit(other.m2, other.areaUnit, locale)
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
+                return (
+                  <li key={other.id}>
+                    <Link
+                      href={otherHref}
+                      className="group flex h-full flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-surface transition-colors duration-150 ease-out hover:border-white/[0.16] hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                    >
+                      <div className="h-44 w-full overflow-hidden bg-surface-elevated">
+                        {other.thumbUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={other.thumbUrl}
+                            srcSet={other.thumbSrcSet}
+                            sizes="(min-width: 768px) 320px, 100vw"
+                            alt={other.title}
+                            className="h-full w-full object-cover"
+                            loading="lazy"
+                            decoding="async"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-xs font-medium text-neutral-500">
+                            {brand}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex flex-1 flex-col p-4">
+                        <div className="font-display text-base font-medium leading-snug text-neutral-50">
+                          {other.title}
+                        </div>
+                        {facts && (
+                          <div className="mt-1.5 font-mono text-xs tabular-nums text-neutral-400">
+                            {facts}
+                          </div>
+                        )}
+                        {other.priceCents !== null && (
+                          <div className="mt-auto pt-3 font-display text-lg font-semibold tabular-nums text-sand-200">
+                            {formatPrice(other.priceCents, other.currency ?? 'USD', locale)}
+                          </div>
+                        )}
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
 
         {/* ── Footer ── */}
         <PublicFooter
@@ -746,8 +942,8 @@ export default async function PublicListingShortPage({ params }: Props) {
         />
       </div>
 
-      {/* ── Sticky mobile bottom bar: price + WhatsApp CTA (Airbnb-style) ── */}
-      {(waUrl || listing.acceptsViewings) && (
+      {/* ── Sticky mobile bottom bar: price + primary CTA (Airbnb-style) ── */}
+      {hasMobileBar && (
         <div
           data-cookie-consent-avoid-bottom="true"
           data-testid="listing-mobile-cta"
@@ -763,24 +959,53 @@ export default async function PublicListingShortPage({ params }: Props) {
               )}
             </div>
           )}
-          {waUrl && (
-            <a
-              href={waUrl}
-              target="_blank"
-              rel="noopener"
-              className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+          {showSeeAgentActiveCta ? (
+            <Link
+              href={agentProfilePath}
+              data-testid="mobile-sold-see-agent-cta"
+              className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full bg-sand-200 px-4 text-center text-sm font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
             >
-              <WhatsAppGlyph />
-              {t('sendMessage')}
-            </a>
-          )}
-          {listing.acceptsViewings && listing.status === 'active' && (
-            <a
-              href={`/${locale}/p/${slug}/book`}
-              className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-semibold text-neutral-100 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
-            >
-              {tBooking('bookViewing')}
-            </a>
+              {tPublic('seeAgentActiveListings', {
+                agent: listing.agentDisplayName,
+              })}
+            </Link>
+          ) : (
+            <>
+              {waUrl ? (
+                <TrackedWhatsAppLink
+                  href={waUrl}
+                  listingId={listing.id}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                >
+                  <WhatsAppGlyph />
+                  {t('sendMessage')}
+                </TrackedWhatsAppLink>
+              ) : isActiveListing ? (
+                <OpenChatCtaButton
+                  listingId={listing.id}
+                  label={t('chat.bubble')}
+                  data-testid="mobile-open-chat-cta"
+                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-sand-200 px-4 text-sm font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                />
+              ) : null}
+              {listing.acceptsViewings && isActiveListing ? (
+                <Link
+                  href={`/${locale}/p/${slug}/book`}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-semibold text-neutral-100 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                >
+                  {tBooking('bookViewing')}
+                </Link>
+              ) : telegramUrl && isActiveListing ? (
+                <a
+                  href={telegramUrl}
+                  target="_blank"
+                  rel="noopener"
+                  className="inline-flex min-h-11 items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-semibold text-neutral-100 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                >
+                  {tPublic('telegramCta.label')}
+                </a>
+              ) : null}
+            </>
           )}
         </div>
       )}
@@ -795,7 +1020,7 @@ export default async function PublicListingShortPage({ params }: Props) {
           turnstileSiteKey={null}
           turnstileLang={turnstileLang(locale)}
           locale={locale}
-          avoidMobileBottomBar={!!(waUrl || listing.acceptsViewings)}
+          avoidMobileBottomBar={hasMobileBar}
           labels={{
             bubble: t('chat.bubble'),
             close: t('chat.close'),
@@ -808,13 +1033,16 @@ export default async function PublicListingShortPage({ params }: Props) {
             verificationFailed: t('chat.verificationFailed'),
             verificationRetry: t('chat.verificationRetry'),
             captureTitle: t('chat.captureTitle'),
+            captureTitleNoWa: t('chat.captureTitleNoWa'),
             captureBody: t('chat.captureBody', { agent: listing.agentDisplayName }),
             continueWa: t('chat.continueWa'),
             error: t('chat.error'),
             typing: t('chat.typing'),
             captureNamePlaceholder: t('chat.captureNamePlaceholder'),
             capturePhonePlaceholder: t('chat.capturePhonePlaceholder'),
+            capturePhonePlaceholderNoWa: t('chat.capturePhonePlaceholderNoWa'),
             captureSubmit: t('chat.captureSubmit'),
+            captureSubmitNoWa: t('chat.captureSubmitNoWa'),
             captureInvalidPhone: t('chat.captureInvalidPhone'),
             captureKeepAsking: t('chat.captureKeepAsking'),
             aiEnhancedBadge: tPublic('aiEnhancedBadge'),

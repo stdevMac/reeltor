@@ -9,6 +9,29 @@ import {
 } from '@reeltor/db';
 import { expireHolds } from '@reeltor/scheduling';
 
+const FALLBACK_BUYER = {
+  en: 'A buyer',
+  'es-AR': 'Un comprador',
+  'pt-BR': 'Um comprador',
+} as const;
+
+/** Same wording the booking routes put in the request email. */
+function agentWhenText(
+  startAt: Date,
+  locale: keyof typeof FALLBACK_BUYER,
+  timeZone: string | null,
+): string {
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: timeZone ?? 'UTC',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(startAt);
+}
+
 export async function runViewingSweep(deps: { now: Date }): Promise<number> {
   return db.transaction(async (tx) => {
     const expired = await expireHolds(deps.now, tx);
@@ -71,10 +94,14 @@ export async function runViewingSweep(deps: { now: Date }): Promise<number> {
             ? {
                 email: {
                   to: owner.email,
-                  agentDisplayName: profile?.displayName ?? 'there',
+                  agentDisplayName: profile?.displayName?.trim() || 'there',
                   agentLocale,
-                  buyerName: v.buyerName?.trim() || 'A buyer',
-                  whenText: v.startAt.toISOString(),
+                  buyerName: v.buyerName?.trim() || FALLBACK_BUYER[agentLocale],
+                  whenText: agentWhenText(
+                    v.startAt,
+                    agentLocale,
+                    profile?.timezone ?? null,
+                  ),
                   listingLabel: listing?.label ?? null,
                   inboxHref,
                   calendar: {

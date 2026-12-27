@@ -49,6 +49,7 @@ export async function runMarketingReminderSweep(
   const now = deps.now();
   const due = await deps.claimDuePosts({ now });
   let processed = 0;
+  let firstError: unknown;
   for (const post of due) {
     const locale = normalizeLocale(post.userLocale);
     const marketingHref = appLink(
@@ -75,9 +76,12 @@ export async function runMarketingReminderSweep(
         postId: post.id,
         claimToken: post.reminderClaimToken,
       });
-      throw err;
+      // Keep going: the rest of the batch is already claimed, so bailing out
+      // here would leave those reminders unsent until their claims expire.
+      firstError ??= err;
     }
   }
+  if (firstError !== undefined) throw firstError;
   return processed;
 }
 

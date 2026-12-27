@@ -87,6 +87,3 @@ if (process.env.NODE_ENV === 'production' && !process.env.NEXT_PHASE) {
 }
 
 export const env = parsed;
-export const OPENROUTER_API_KEY = parsed.OPENROUTER_API_KEY;
-export const FLYER_EXTRACT_MODEL =
-  process.env.FLYER_EXTRACT_MODEL ?? 'google/gemini-2.5-flash';

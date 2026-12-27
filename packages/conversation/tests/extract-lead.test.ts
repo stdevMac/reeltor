@@ -432,3 +432,31 @@ describe('rentalQualification extraction', () => {
     expect(out.preferences.rentalQualification).toBeUndefined();
   });
 });
+
+describe('tolerant extraction schema', () => {
+  it('keeps the extracted facts when the model answers null lists, drops keys or returns half baths', async () => {
+    const out = await extractLeadPreferences({
+      history: [
+        { who: 'buyer', text: 'I need 3 beds and 2.5 baths' },
+        { who: 'buyer', text: 'up to 500k' },
+      ],
+      buyerLocale: 'en',
+      llm: new FakeLlmClient(
+        JSON.stringify({
+          budgetMaxUsd: 500_000,
+          beds: 3,
+          baths: 2.5,
+          neighborhoods: null,
+          languages: null,
+          guaranteesAvailable: null,
+        }),
+      ),
+    });
+    expect(out.state).toBe('qualified');
+    expect(out.preferences).toMatchObject({
+      budgetMaxUsd: 500_000,
+      beds: 3,
+      baths: 2.5,
+    });
+  });
+});

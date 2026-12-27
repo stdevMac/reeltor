@@ -1,3 +1,4 @@
+import { formatAreaUnit } from '@/lib/format-area';
 import type { LlmClient } from '@reeltor/conversation';
 import type {
   CampaignCreativeVariant,
@@ -78,7 +79,7 @@ export function buildCampaignCopyPrompt(input: CampaignCopyInput): {
     input.oldPrice && `Old price: ${input.oldPrice}`,
     input.stats?.beds && `Beds: ${input.stats.beds}`,
     input.stats?.baths && `Baths: ${input.stats.baths}`,
-    input.stats?.m2 && `Area m2: ${input.stats.m2}`,
+    input.stats?.m2 && `Area: ${formatAreaUnit(input.stats.m2, input.stats.areaUnit ?? 'm2', input.lang)}`,
     input.amenities?.length && `Amenities: ${input.amenities.slice(0, 8).join(', ')}`,
     input.toneSummary && `Agent voice: ${input.toneSummary}`,
     input.agentFocus && `Agent focus: ${input.agentFocus}`,
@@ -108,7 +109,7 @@ function langKind(input: CampaignCopyInput): 'en' | 'es' | 'pt' {
 }
 
 function place(input: CampaignCopyInput): string {
-  return input.addressPublic ?? input.neighborhood ?? input.agentCity ?? 'this listing';
+  return input.addressPublic ?? input.neighborhood ?? input.agentCity ?? '';
 }
 
 function fallbackCta(input: CampaignCopyInput): string {
@@ -133,11 +134,19 @@ export function fallbackCampaignCopy(
   input: CampaignCopyInput,
 ): CampaignCopyResult {
   const where = place(input);
-  const price = input.price ? ` · ${input.price}` : '';
   const kind = langKind(input);
   const cta = fallbackCta(input);
   const locationWord = kind === 'pt' ? 'em' : kind === 'es' ? 'en' : 'in';
-  const caption = `${input.variant.creative.headline} ${locationWord} ${where}${price}. ${cta}`;
+  const { headline, subheadline } = input.variant.creative;
+  // The fallback headline and subheadline usually carry the place, stats and
+  // price already: only add what the reader has not been told yet.
+  const missing = (text: string, value: string | undefined) =>
+    value && !text.toLowerCase().includes(value.toLowerCase()) ? value : '';
+  const captionPlace = missing(headline, where);
+  const captionPrice = missing(headline, input.price);
+  const caption = `${headline}${captionPlace ? ` ${locationWord} ${captionPlace}` : ''}${captionPrice ? ` · ${captionPrice}` : ''}. ${cta}`;
+  const intro = `${headline}. ${subheadline ?? ''}`.trim().replace(/[.\s]+$/, '');
+  const description = `${[intro, missing(intro, where), missing(intro, input.price)].filter(Boolean).join(' · ')}.`;
 
   return {
     caption,
@@ -148,14 +157,14 @@ export function fallbackCampaignCopy(
           ? ['#inmobiliaria', '#propiedades']
           : ['#realestate', '#realtor'],
     copyPack: {
-      description: `${input.variant.creative.headline}. ${input.variant.creative.subheadline} ${where}${price}.`,
-      socialBlurb: `${input.variant.creative.headline}${price}. ${cta}`,
+      description,
+      socialBlurb: `${headline}${captionPrice ? ` · ${captionPrice}` : ''}. ${cta}`,
       emailTeaser:
         kind === 'pt'
-          ? `${input.variant.creative.headline} - quer ver os detalhes?`
+          ? `${headline} - quer ver os detalhes?`
           : kind === 'es'
-            ? `${input.variant.creative.headline} - querés ver los detalles?`
-            : `${input.variant.creative.headline} - want the details?`,
+            ? `${headline} - ${normalizePostLanguage(input.lang) === 'es-AR' ? '¿querés' : '¿quieres'} ver los detalles?`
+            : `${headline} - want the details?`,
     },
     meta: { fallback: true },
   };
