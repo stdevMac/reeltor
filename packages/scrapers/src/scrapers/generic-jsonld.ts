@@ -1,6 +1,7 @@
 import { M2_TO_SQFT } from '@reeltor/listings/markets';
 import type { ListingScraper, ScrapedListing } from './types';
 import { usableListingOrThrow } from './challenge';
+import { elements, jsonLdBlocks, tagAttributes } from './html';
 import { extractLdJsonGeo } from './ld-json-geo';
 import { fetchUnlockedHtml, type UnlockOpts } from './web-unlocker';
 
@@ -61,18 +62,18 @@ function asPositiveNumber(v: unknown): number | undefined {
 }
 
 function getMetaContent(html: string, attr: 'property' | 'name', key: string): string | undefined {
-  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re1 = new RegExp(
-    `<meta[^>]+${attr}=["']${escaped}["'][^>]+content=(?:"([^"]+)"|'([^']+)')`,
-    'i',
-  );
-  const re2 = new RegExp(
-    `<meta[^>]+content=(?:"([^"]+)"|'([^']+)')[^>]+${attr}=["']${escaped}["']`,
-    'i',
-  );
-  const m = html.match(re1) ?? html.match(re2);
-  const match = m?.[1] ?? m?.[2];
-  return match ? strip(decodeHtmlEntities(match)) : undefined;
+  for (const tag of tagAttributes(html, 'meta')) {
+    const content = tag.get('content');
+    if (content && tag.get(attr)?.toLowerCase() === key.toLowerCase()) {
+      return strip(decodeHtmlEntities(content));
+    }
+  }
+  return undefined;
+}
+
+function firstTitle(html: string): string {
+  for (const { text } of elements(html, 'title')) return text;
+  return '';
 }
 
 function flattenJsonLdNodes(raw: unknown): Array<Record<string, unknown>> {
@@ -193,11 +194,9 @@ export class GenericJsonLdScraper implements ListingScraper {
 
   static parseHtml(html: string): ScrapedListing {
     const nodes: Array<Record<string, unknown>> = [];
-    for (const m of html.matchAll(
-      /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
-    )) {
+    for (const block of jsonLdBlocks(html)) {
       try {
-        const parsed = JSON.parse(m[1]!.trim());
+        const parsed = JSON.parse(block.trim());
         nodes.push(...flattenJsonLdNodes(parsed));
       } catch {
         // skip malformed JSON-LD block
@@ -215,7 +214,7 @@ export class GenericJsonLdScraper implements ListingScraper {
 
     const ogTitle = getMetaContent(html, 'property', 'og:title');
     const titleTag = strip(
-      decodeHtmlEntities(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? ''),
+      decodeHtmlEntities(firstTitle(html)),
     );
     const title = strip(best?.name) ?? ogTitle ?? titleTag;
 

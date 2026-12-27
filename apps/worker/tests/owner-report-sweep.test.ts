@@ -129,7 +129,7 @@ describe('formatOwnerReportEmail escaping', () => {
         },
       ],
     });
-    expect(mail.bodyHtml).not.toMatch(/<img|<script|<b>Ana/);
+    expect(mail.bodyHtml).not.toMatch(/<(?:img|script|b>Ana)/i);
     expect(mail.bodyHtml).toContain("R&amp;D &lt;b&gt;Ana&lt;/b&gt; $&amp; $'");
   });
 });

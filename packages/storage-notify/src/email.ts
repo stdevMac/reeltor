@@ -151,18 +151,19 @@ export function resolveEmailProvider(
  * Links an operator must be able to read off the log transport, or nobody can
  * finish signing in, resetting a password or joining a team without SMTP.
  */
-const ACTION_LINK_PATTERNS = [
-  /https?:\/\/[^\s"'<>]+\/api\/auth\/callback\/[^\s"'<>]+/i,
-  /https?:\/\/[^\s"'<>]+\/reset-password\?token=[^\s"'<>]+/i,
-  /https?:\/\/[^\s"'<>]+\/app\/team\/join\?token=[^\s"'<>]+/i,
+const ACTION_LINK_PARTS = [
+  '/api/auth/callback/',
+  '/reset-password?token=',
+  '/app/team/join?token=',
 ];
 
 function extractMagicLinkUrl(message: EmailMessage): string | undefined {
   const haystack = `${message.text ?? ''}\n${message.html ?? ''}`;
-  for (const pattern of ACTION_LINK_PATTERNS) {
-    const match = pattern.exec(haystack);
-    // htmlToText renders links as "label (url)"; drop the closing punctuation.
-    if (match) return match[0].replace(/&amp;/g, '&').replace(/[).,;]+$/, '');
+  // htmlToText renders links as "label (url)", hence the parenthesis.
+  const links = haystack.split(/[\s"'<>(]/).filter((word) => /^https?:\/\//i.test(word));
+  for (const part of ACTION_LINK_PARTS) {
+    const link = links.find((word) => word.toLowerCase().includes(part));
+    if (link) return link.replaceAll('&amp;', '&').replace(/[).,;]{1,4}$/, '');
   }
   return undefined;
 }
