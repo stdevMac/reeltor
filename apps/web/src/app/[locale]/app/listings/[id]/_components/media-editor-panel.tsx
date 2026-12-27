@@ -26,6 +26,7 @@ export interface EditorLabels {
   roomTagSelect: string;
   roomTagLabels: Record<(typeof ROOM_TAGS)[number], string>;
   classificationPending: string;
+  classificationNeedsModel: string;
   classificationFailed: string;
   classificationErrorRetryable: string;
   classificationErrorReview: string;
@@ -58,6 +59,7 @@ export function MediaEditorPanel({
   photo,
   isCover,
   busyPreset,
+  generativeEnabled: generativeAvailable,
   locale = 'en',
   labels,
   onRoomTag,
@@ -71,6 +73,8 @@ export function MediaEditorPanel({
   isCover: boolean;
   // The preset currently applying (shows a spinner on that card), or null.
   busyPreset: string | null;
+  /** Resolved server-side (image model + endpoint); falls back to the LLM flag. */
+  generativeEnabled?: boolean;
   locale?: string;
   labels: EditorLabels;
   onRoomTag: (p: Photo, tag: string) => void;
@@ -81,7 +85,7 @@ export function MediaEditorPanel({
   onRemove: (id: string) => void;
 }) {
   const instance = useInstanceConfig();
-  const generativeEnabled = instance.capabilities.ai;
+  const generativeEnabled = generativeAvailable ?? instance.capabilities.ai;
   if (!photo) {
     return (
       <div className="flex h-full items-center justify-center rounded-2xl border border-dashed border-white/[0.10] bg-surface p-6 text-center text-sm text-neutral-400">
@@ -90,6 +94,8 @@ export function MediaEditorPanel({
     );
   }
 
+  const classificationNeedsModel =
+    photo.classificationError === 'classification_configuration_unavailable';
   const classificationNeedsReview =
     photo.classificationError === 'classification_outcome_unknown';
   const classificationErrorMessage = classificationNeedsReview
@@ -122,7 +128,12 @@ export function MediaEditorPanel({
             {labels.classificationPending}
           </p>
         )}
-        {photo.classificationStatus === 'failed' && (
+        {photo.classificationStatus === 'failed' && classificationNeedsModel && (
+          <p className="mt-2 text-xs leading-relaxed text-neutral-400">
+            {labels.classificationNeedsModel}
+          </p>
+        )}
+        {photo.classificationStatus === 'failed' && !classificationNeedsModel && (
           <div className="mt-2 space-y-1">
             <p className="text-xs font-medium text-rose-300">
               {labels.classificationFailed} · {classificationErrorMessage}

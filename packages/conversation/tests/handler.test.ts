@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Listing } from '@reeltor/db';
-import { handleInbound } from '../src/handler';
+import { buildNoModelFallbackReply, handleInbound } from '../src/handler';
 import { FakeLlmClient } from '../src/llm-client';
 import { buildPrompt, type HistoryEntry } from '../src/build-prompt';
 import { PROMPT_VERSION } from '../src/build-prompt';
@@ -1252,5 +1252,35 @@ describe('handleInbound — portfolio grounding (cw-v16)', () => {
       ),
     });
     expect((action as { suggestedListingIds?: string[] }).suggestedListingIds).toEqual(['a']);
+  });
+});
+
+describe('no-model fallback language', () => {
+  const reply = (locale: 'es' | 'pt' | 'en') =>
+    buildNoModelFallbackReply({
+      agentName: 'Maya',
+      listing: {
+        ...makeListing(),
+        operationType: 'sale',
+        propertyType: 'apartment',
+        amenities: ['pool', 'custom thing'],
+      },
+      locale,
+    });
+
+  it('renders the facts in the buyer language, not with English labels', () => {
+    expect(reply('es')).toContain('- Operación: venta');
+    expect(reply('es')).toContain('- Tipo de propiedad: Departamento');
+    expect(reply('es')).toContain('- Comodidades: Pileta, custom thing');
+    expect(reply('pt')).toContain('- Operação: venda');
+    expect(reply('pt')).toContain('- Tipo de imóvel: Apartamento');
+    for (const text of [reply('es'), reply('pt')]) {
+      expect(text).not.toMatch(/^- (price|beds|baths|operation|property type|amenities|for|bedrooms):/im);
+    }
+    expect(reply('en')).toContain('- For: sale');
+    for (const text of [reply('es'), reply('pt'), reply('en')]) {
+      expect(text).not.toMatch(/model|modelo|instanc|instânc/i);
+      expect(text).not.toMatch(/^- (m²|ft²)/m);
+    }
   });
 });

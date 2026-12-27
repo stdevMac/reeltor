@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useFormStatus } from 'react-dom';
 import { formatPrice } from '@/lib/format-price';
 import { useUnsavedChanges } from '@/lib/use-unsaved-changes';
 import { CaretRight } from '@phosphor-icons/react';
@@ -84,6 +85,7 @@ interface FormLabels {
   };
   required?: string;
   publicPrivateHint?: string;
+  titleHint?: string;
   statusOptions: Record<(typeof STATUSES)[number], string>;
   operationTypeOptions: Record<(typeof OPERATION_TYPES)[number], string>;
   propertyTypeOptions: Record<(typeof PROPERTY_TYPES)[number], string>;
@@ -99,6 +101,8 @@ interface FormLabels {
     uploadFailed: string;
   };
   save: string;
+  createAndPublish?: string;
+  saveAsDraft?: string;
   saving: string;
   cancel: string;
 }
@@ -184,11 +188,17 @@ function CollapsibleSection({
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen ?? false);
+  // Mount on first open, then only hide: unmounting on collapse would drop the
+  // typed values from the form submission.
+  const [mounted, setMounted] = useState(open);
   return (
     <section>
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          setMounted(true);
+          setOpen((o) => !o);
+        }}
         aria-expanded={open}
         className={`group flex w-full items-center justify-between gap-3 border-y border-white/[0.05] py-3 ${APP_EYEBROW} text-sand-200 transition hover:text-sand-100`}
       >
@@ -200,7 +210,11 @@ function CollapsibleSection({
           className={`shrink-0 text-sand-200/70 transition-transform group-hover:text-sand-100 ${open ? 'rotate-90' : ''}`}
         />
       </button>
-      {open && <div className="mt-5 space-y-5">{children}</div>}
+      {mounted && (
+        <div hidden={!open} className={open ? 'mt-5 space-y-5' : undefined}>
+          {children}
+        </div>
+      )}
     </section>
   );
 }
@@ -244,6 +258,7 @@ export function ListingForm({
   // Long form, easy to wander off half-way through: let the browser ask
   // before a reload/close discards edits.
   const { dirty, markDirty, markClean } = useUnsavedChanges();
+  const [photosUploading, setPhotosUploading] = useState(false);
 
   const priceNumber = Number(priceRaw);
   const pricePreview =
@@ -269,7 +284,10 @@ export function ListingForm({
       : 'sold';
 
   const hasMoreDetails = Boolean(
-    seed?.parkingSpots || seed?.floor || seed?.age || seed?.orientation || seed?.disposition,
+    seed?.parkingSpots || seed?.floor || seed?.age || seed?.orientation || seed?.disposition ||
+      // A section that is never opened submits nothing, so an imported pin has
+      // to be mounted to be saved on create.
+      (mode === 'create' && seed?.lat != null),
   );
   const hasAmenities = Boolean(seed?.amenities && seed.amenities.length > 0);
 
@@ -283,13 +301,13 @@ export function ListingForm({
     >
       {mode === 'create' && labels.photoUpload && labels.sections.photos && (
         <Section title={labels.sections.photos}>
-          <PhotoUpload labels={labels.photoUpload} />
+          <PhotoUpload labels={labels.photoUpload} onBusyChange={setPhotosUploading} />
         </Section>
       )}
 
       <Section title={labels.sections.basics}>
         {mode === 'create' && (
-          <Field label={labels.title} htmlFor="title" required requiredLabel={req}>
+          <Field label={labels.title} htmlFor="title" required requiredLabel={req} hint={labels.titleHint}>
             <input
               id="title"
               name="title"
@@ -538,13 +556,22 @@ export function ListingForm({
 
       {/* Sticky so the save is one tap away from any field; sits above the
           mobile bottom nav and returns to the flow on desktop. */}
-      <div className="sticky bottom-[calc(60px+env(safe-area-inset-bottom))] z-10 -mx-1 flex items-center gap-3 border-t border-white/[0.06] bg-canvas/95 px-1 py-4 backdrop-blur-sm lg:static lg:bottom-auto lg:bg-transparent lg:pb-0 lg:pt-6 lg:backdrop-blur-none">
-        <SubmitButton
-          pendingLabel={labels.saving}
-          className={APP_BTN_PRIMARY}
-        >
-          {labels.save}
-        </SubmitButton>
+      <div className="sticky bottom-[calc(60px+env(safe-area-inset-bottom))] z-10 -mx-1 flex flex-wrap items-center gap-3 border-t border-white/[0.06] bg-canvas/95 px-1 py-4 backdrop-blur-sm lg:static lg:bottom-auto lg:bg-transparent lg:pb-0 lg:pt-6 lg:backdrop-blur-none">
+        {mode === 'create' ? (
+          <CreateSubmitButtons
+            publishLabel={labels.createAndPublish ?? labels.save}
+            draftLabel={labels.saveAsDraft ?? labels.save}
+            savingLabel={labels.saving}
+            blocked={photosUploading}
+          />
+        ) : (
+          <SubmitButton
+            pendingLabel={labels.saving}
+            className={APP_BTN_PRIMARY}
+          >
+            {labels.save}
+          </SubmitButton>
+        )}
         <a
           href={cancelHref}
           className={APP_BTN_SECONDARY}
@@ -553,5 +580,44 @@ export function ListingForm({
         </a>
       </div>
     </form>
+  );
+}
+
+function CreateSubmitButtons({
+  publishLabel,
+  draftLabel,
+  savingLabel,
+  blocked,
+}: {
+  publishLabel: string;
+  draftLabel: string;
+  savingLabel: string;
+  /** Photos are still uploading: submitting now would silently drop them. */
+  blocked: boolean;
+}) {
+  const { pending } = useFormStatus();
+  return (
+    <>
+      <button
+        type="submit"
+        name="intent"
+        value="publish"
+        disabled={pending || blocked}
+        aria-busy={pending || blocked}
+        className={APP_BTN_PRIMARY}
+      >
+        {pending ? savingLabel : publishLabel}
+      </button>
+      <button
+        type="submit"
+        name="intent"
+        value="draft"
+        disabled={pending || blocked}
+        aria-busy={pending || blocked}
+        className={APP_BTN_SECONDARY}
+      >
+        {pending ? savingLabel : draftLabel}
+      </button>
+    </>
   );
 }

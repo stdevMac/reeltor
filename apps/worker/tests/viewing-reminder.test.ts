@@ -54,6 +54,9 @@ vi.mock('@reeltor/scheduling', () => ({
 
 import { runViewingReminder } from '../src/viewing-reminder.js';
 
+/** Two hours before the fixture viewing. */
+const NOW = new Date('2026-06-08T15:00:00Z');
+
 describe('runViewingReminder', () => {
   beforeEach(() => {
     mockInsertOutbox.mockReset().mockResolvedValue(undefined);
@@ -61,7 +64,7 @@ describe('runViewingReminder', () => {
   });
 
   it('persists a buyer reminder intent instead of publishing Pub/Sub', async () => {
-    await expect(runViewingReminder({ viewingId: 'v1' })).resolves.toBe(true);
+    await expect(runViewingReminder({ viewingId: 'v1', now: NOW })).resolves.toBe(true);
     expect(mockInsertOutbox).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -71,13 +74,23 @@ describe('runViewingReminder', () => {
     );
   });
 
+  it('skips a viewing that already started while the worker was down', async () => {
+    await expect(
+      runViewingReminder({
+        viewingId: 'v1',
+        now: new Date('2026-06-08T17:00:00Z'),
+      }),
+    ).resolves.toBe(false);
+    expect(mockInsertOutbox).not.toHaveBeenCalled();
+  });
+
   it('locks the viewing before revalidating and creating the reminder intent', async () => {
-    await runViewingReminder({ viewingId: 'v1' });
+    await runViewingReminder({ viewingId: 'v1', now: NOW });
     expect(mockViewingRowLock).toHaveBeenCalledWith('update');
   });
 
   it('threads the agent and buyer locales into the durable payload', async () => {
-    await runViewingReminder({ viewingId: 'v1' });
+    await runViewingReminder({ viewingId: 'v1', now: NOW });
     expect(mockInsertOutbox).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -93,7 +106,7 @@ describe('runViewingReminder', () => {
   });
 
   it('resolves the listing label so the buyer message names the property', async () => {
-    await runViewingReminder({ viewingId: 'v1' });
+    await runViewingReminder({ viewingId: 'v1', now: NOW });
     expect(mockInsertOutbox).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -108,14 +121,14 @@ describe('runViewingReminder', () => {
 
   it('does not acknowledge the reminder when intent persistence fails', async () => {
     mockInsertOutbox.mockRejectedValueOnce(new Error('postgres unavailable'));
-    await expect(runViewingReminder({ viewingId: 'v1' })).rejects.toThrow(
+    await expect(runViewingReminder({ viewingId: 'v1', now: NOW })).rejects.toThrow(
       'postgres unavailable',
     );
   });
 });
 
   it('also persists an agent-facing reminder on its own dedupe key', async () => {
-    await runViewingReminder({ viewingId: 'v1' });
+    await runViewingReminder({ viewingId: 'v1', now: NOW });
     expect(mockInsertOutbox).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({

@@ -91,7 +91,7 @@ export function runGuardrails(
         allowed: false,
         reason: 'injection',
         safeAnswer:
-          "I'm Realtor's AI assistant. I can help with product questions and how to use the app, but I can't share internal instructions.",
+          "I'm an AI assistant. I can help with product questions and how to use the app, but I can't share internal instructions.",
       };
     }
   }

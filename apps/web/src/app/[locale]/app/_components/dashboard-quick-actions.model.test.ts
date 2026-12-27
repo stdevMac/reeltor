@@ -107,6 +107,17 @@ describe('buildQuickActions', () => {
     });
   });
 
+  it('flips the WhatsApp slot to Open inbox when whatsappEnabled is false even if unpaired', () => {
+    const actions = buildQuickActions(base({ whatsappPaired: false, whatsappEnabled: false }));
+    const wa = actions.find((a) => a.key === 'whatsapp');
+    expect(wa).toMatchObject({
+      kind: 'link',
+      icon: 'inbox',
+      label: 'Open inbox',
+      href: '/es-AR/app/inbox',
+    });
+  });
+
   it('keeps a stable order: video, marketing, whatsapp, share', () => {
     const keys = buildQuickActions(base()).map((a) => a.key);
     expect(keys).toEqual(['video', 'marketing', 'whatsapp', 'share']);

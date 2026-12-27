@@ -308,7 +308,13 @@ function opaqueReference(value: string): string {
 }
 
 function retainedReferenceKeys(): string[] {
-  const current = process.env.MARKETING_RETENTION_HMAC_KEY?.trim();
+  const configured = process.env.MARKETING_RETENTION_HMAC_KEY?.trim();
+  // Unset is a supported configuration (only AUTH_SECRET is required), so use
+  // AUTH_SECRET like deploy/docker-compose.yml does.
+  const current =
+    configured && configured !== "placeholder"
+      ? configured
+      : process.env.AUTH_SECRET?.trim();
   if (!current || current === "placeholder" || current.length < 32) {
     throw new Error(
       "MARKETING_RETENTION_HMAC_KEY must be a stable secret of at least 32 characters",

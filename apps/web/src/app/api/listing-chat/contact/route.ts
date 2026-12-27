@@ -31,11 +31,13 @@ import { env } from '@/env';
 export const runtime = 'nodejs';
 
 const bodySchema = z.object({
-  sessionId: z.string().uuid(),
-  listingId: z.string().uuid().optional(),
+  sessionId: z.string().guid(),
+  listingId: z.string().guid().optional(),
   listingSlug: z.string().min(1).max(200),
   name: z.string().trim().min(1).max(120),
   phone: z.string().trim().min(6).max(40),
+  // Page locale the buyer is reading; the confirmation is written in it.
+  locale: z.string().max(10).optional(),
   // Honeypot: a hidden field no human can see or fill. Bots that blindly
   // populate every input trip it. This is the contact-form spam defense the
   // Turnstile module already documents (every listing-chat turn is
@@ -166,7 +168,12 @@ export async function POST(req: NextRequest) {
     throw err;
   }
 
-  const chatLocale = isChatLocale(conv.buyerLocale) ? conv.buyerLocale : 'es';
+  const pageLocale = parsed.data.locale?.slice(0, 2);
+  const chatLocale = isChatLocale(conv.buyerLocale)
+    ? conv.buyerLocale
+    : isChatLocale(pageLocale)
+      ? pageLocale
+      : 'es';
   const ackText = getMessages(
     chatToCatalogLocale(chatLocale),
   ).ai.webContactAck.replace('{agent}', row.agentDisplayName);

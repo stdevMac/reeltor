@@ -148,4 +148,37 @@ describe('provider failure classification contracts', () => {
     expect(error).toBeInstanceOf(Error);
     expect(classifyProviderFailure(error)).toBe('known_failure');
   });
+
+  it('releases when the request can never have reached the provider', async () => {
+    const refused = Object.assign(new TypeError('fetch failed'), {
+      cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
+    });
+    expect(classifyProviderFailure(refused)).toBe('known_failure');
+    const timedOut = Object.assign(new TypeError('fetch failed'), {
+      cause: Object.assign(new Error('reset'), { code: 'ECONNRESET' }),
+    });
+    expect(classifyProviderFailure(timedOut)).toBe('outcome_unknown');
+  });
+
+  it('treats a missing image model as a known failure, not a lost response', async () => {
+    const previous = {
+      LLM_IMAGE_MODEL: process.env.LLM_IMAGE_MODEL,
+      OPENROUTER_IMAGE_MODEL: process.env.OPENROUTER_IMAGE_MODEL,
+    };
+    delete process.env.LLM_IMAGE_MODEL;
+    delete process.env.OPENROUTER_IMAGE_MODEL;
+    try {
+      const error = await touchupImage({
+        imageBytes: Buffer.from('photo'),
+        filename: 'photo.jpg',
+        preset: 'declutter',
+      }).then(() => null, (cause: unknown) => cause);
+      expect(error).toBeInstanceOf(Error);
+      expect(classifyProviderFailure(error)).toBe('known_failure');
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value !== undefined) process.env[key] = value;
+      }
+    }
+  });
 });

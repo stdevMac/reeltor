@@ -18,6 +18,7 @@ import {
   pushCursor,
   serializeCursorStack,
 } from '@/lib/leads-pagination';
+import { isUuid } from '@/lib/uuid';
 import { getAgentProfileCached as getAgentProfileByUserId } from '@/lib/cached-profile';
 import { publicProfileUrlAbsolute } from '@/lib/public-url';
 import { CopyLink } from '../settings/_components/copy-link';
@@ -91,6 +92,11 @@ export default async function LeadsPage({
     getInstanceConfig().catch(() => null),
   ]);
   const brand = instance?.productName || 'Realtor';
+  const whatsappEnabled =
+    instance != null && instance.capabilities.messaging.whatsapp !== 'disabled';
+  const emptySteps = whatsappEnabled
+    ? (['emptyStep1', 'emptyStep2', 'emptyStep3'] as const)
+    : (['emptyStep2', 'emptyStep3'] as const);
   const user = await ensureUser();
 
   const filters: LeadFilters = {};
@@ -108,7 +114,17 @@ export default async function LeadsPage({
   if (sp.cursor) {
     try {
       const parsed = JSON.parse(Buffer.from(sp.cursor, 'base64url').toString('utf8'));
-      if (parsed && typeof parsed.value === 'string' && typeof parsed.id === 'string') {
+      // Both halves are cast in SQL, so a hand-edited cursor must be dropped here.
+      if (
+        parsed &&
+        typeof parsed.value === 'string' &&
+        typeof parsed.id === 'string' &&
+        isUuid(parsed.id) &&
+        (sort === 'budget'
+          ? /^(\d+(\.\d+)?)?$/.test(parsed.value)
+          : /^\d{4}-\d{2}-\d{2}T/.test(parsed.value) &&
+            !Number.isNaN(Date.parse(parsed.value)))
+      ) {
         cursor = { value: parsed.value, id: parsed.id };
       }
     } catch {
@@ -309,7 +325,7 @@ export default async function LeadsPage({
               {t('emptyTitle')}
             </h2>
             <ol className="mt-8 space-y-5 text-left">
-              {(['emptyStep1', 'emptyStep2', 'emptyStep3'] as const).map((key, i) => (
+              {emptySteps.map((key, i) => (
                 <li key={key} className="flex gap-3">
                   <span className="flex-none pt-0.5 font-mono text-xs tabular-nums text-sand-200">
                     {String(i + 1).padStart(2, '0')}
@@ -339,12 +355,14 @@ export default async function LeadsPage({
                   {t('emptyCtaProfile')}
                 </Link>
               )}
-              <Link
-                href={`/${locale}/app/whatsapp`}
-                className={`${APP_BTN_SECONDARY} text-sand-200 hover:text-sand-100`}
-              >
-                {t('emptyCtaWhatsapp')}
-              </Link>
+              {whatsappEnabled && (
+                <Link
+                  href={`/${locale}/app/whatsapp`}
+                  className={`${APP_BTN_SECONDARY} text-sand-200 hover:text-sand-100`}
+                >
+                  {t('emptyCtaWhatsapp')}
+                </Link>
+              )}
               <Link
                 href={`/${locale}/app/listings/new`}
                 className={`${APP_BTN_SECONDARY} text-sand-200 hover:text-sand-100`}

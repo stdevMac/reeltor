@@ -221,6 +221,11 @@ export async function processVideo(
         { retryable: false },
       );
     }
+    const lang: Lang =
+      v.language && (SUPPORTED_LANGUAGES as string[]).includes(v.language)
+        ? (v.language as Lang)
+        : localeToLang(owner?.locale);
+
     const { photos, listingMeta } = await recordStep(videoId, 'ingest', async () => {
       const uploadedPhotos = v.sourcePhotos ?? [];
       if (!uploadedPhotos.length) {
@@ -229,6 +234,7 @@ export async function processVideo(
       return ingestFromUpload(
         uploadedPhotos,
         (v.listingMeta as Partial<ListingMeta>) ?? undefined,
+        lang,
       );
     });
     await db
@@ -240,10 +246,6 @@ export async function processVideo(
       .where(and(videoIdentity, eq(videos.status, 'processing')));
 
     const vibe = (v.vibe as Vibe) ?? 'cinematic';
-    const lang: Lang =
-      v.language && (SUPPORTED_LANGUAGES as string[]).includes(v.language)
-        ? (v.language as Lang)
-        : localeToLang(owner?.locale);
 
     const videoEngineName = await resolveVideoEngineNameAsync();
     const videoEngine = resolveVideoEngine(videoEngineName);
@@ -354,11 +356,23 @@ export async function processVideo(
     // clipsDone was flipped true inside the loop the moment the first generative
     // clip landed, so any failure from here on is already non-retryable.
 
-    const voPath = v.voiceover
-      ? ((await recordStep(videoId, 'voiceover', () =>
-          generateVoiceover(listingMeta, lang),
-        )) ?? undefined)
-      : undefined;
+    // Narration is optional and its provider is a third party. By now the clips
+    // may already be paid for (and not retryable), so an outage or a missing key
+    // costs the voiceover, not the video. The step row keeps the failure.
+    let voPath: string | undefined;
+    if (v.voiceover) {
+      try {
+        voPath =
+          (await recordStep(videoId, 'voiceover', () =>
+            generateVoiceover(listingMeta, lang),
+          )) ?? undefined;
+      } catch (err) {
+        console.error(
+          '[processVideo] voiceover failed, continuing without narration',
+          { videoId, err },
+        );
+      }
+    }
     if (voPath) tmpFiles.push(voPath);
     const voiceoverDuration = voPath
       ? await probeAudioSeconds(voPath)

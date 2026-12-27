@@ -78,6 +78,12 @@ describe('handleVideoTerminalFailure', () => {
   beforeEach(async () => {
     await dbm.db.delete(dbm.videos);
     await dbm.db.delete(dbm.listingImports);
+    // Other suites share this database; their leftover assigned Team work would
+    // make the membership trigger reject the cleanup below.
+    await dbm.db.delete(dbm.viewings);
+    await dbm.db.delete(dbm.leads);
+    await dbm.db.delete(dbm.conversations);
+    await dbm.db.delete(dbm.listings);
     await dbm.db.delete(dbm.orgMembers);
     await dbm.db.delete(dbm.organizations);
     await dbm.db.delete(dbm.users);

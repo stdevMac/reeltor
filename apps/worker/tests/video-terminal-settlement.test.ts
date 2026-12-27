@@ -192,7 +192,7 @@ describe('video terminal settlement queue', () => {
           id: 'tokened-process-video-job',
           data: {
             videoId: 'video-tokened',
-            attemptToken: '99a10923-3a67-418f-a5ad-830514b5b2e2',
+            attemptToken: '00000000-0000-4000-8000-000000000001',
           },
           failedReason: 'current generation failed',
         },
@@ -209,7 +209,7 @@ describe('video terminal settlement queue', () => {
     expect(resolveLegacyAttemptToken).not.toHaveBeenCalled();
     expect(persist).toHaveBeenCalledWith(
       expect.objectContaining({
-        attemptToken: '99a10923-3a67-418f-a5ad-830514b5b2e2',
+        attemptToken: '00000000-0000-4000-8000-000000000001',
       }),
     );
   });
@@ -334,5 +334,34 @@ describe('video terminal settlement queue', () => {
       errorMessage: 'ffmpeg failed',
       sourceJobId: 'render-job-1',
     });
+  });
+});
+
+describe('settlement redrive on the consolidated media queue', () => {
+  it('redrives only settlement jobs, never failed renders or photo jobs', async () => {
+    const persist = vi.fn().mockResolvedValue(undefined);
+    const job = (id: string, name: string) => ({
+      id,
+      name,
+      data: {
+        videoId: `video-${id}`,
+        attemptToken: '00000000-0000-4000-8000-000000000001',
+        errorMessage: 'x',
+      },
+      failedReason: 'x',
+    });
+    const queue = {
+      getJobs: vi
+        .fn()
+        .mockResolvedValue([
+          job('1', 'process-video'),
+          job('2', 'classify-photo'),
+          job('3', 'settle'),
+        ]),
+    };
+    await expect(
+      reconcileFailedVideoTerminalSettlementJobs(queue, { persist }),
+    ).resolves.toBe(1);
+    expect(persist.mock.calls[0]![0]).toMatchObject({ videoId: 'video-3' });
   });
 });

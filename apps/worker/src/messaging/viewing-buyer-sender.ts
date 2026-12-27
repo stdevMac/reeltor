@@ -13,7 +13,7 @@ import {
   withViewingAgentProviderLivenessFence,
 } from '@reeltor/db';
 import type { ViewingSenders } from './viewing-notify-subscriber';
-import { DeliveryUnknownError } from '@reeltor/messaging';
+import { DeliveryUnknownError, isTelegramPeerJid } from '@reeltor/messaging';
 import {
   isWhatsappPeerJid,
   type OutboundTextReceipt,
@@ -37,6 +37,11 @@ export interface CreateViewingSendersDeps {
   afterAgentProviderBegan?: () => Promise<void>;
   /** Test seam after buyer provider-start and liveness fencing. */
   afterBuyerProviderBegan?: () => Promise<void>;
+}
+
+/** Buyers reachable by push: WhatsApp phones and Telegram chats, never web:<session>. */
+function isDeliverablePeerJid(jid: string): boolean {
+  return isWhatsappPeerJid(jid) || isTelegramPeerJid(jid);
 }
 
 interface AgentTextTransport {
@@ -94,6 +99,13 @@ function payloadRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
+/** Every agent-facing kind carries a deliveryKey (see index.ts). */
+const AGENT_NOTIFICATION_KINDS: ReadonlySet<unknown> = new Set([
+  'agent_new_request',
+  'agent_reminder',
+  'agent_outcome_prompt',
+]);
+
 async function reserveAgentDelivery(
   deliveryKey: string,
   viewingId: string,
@@ -113,7 +125,7 @@ async function reserveAgentDelivery(
     const payload = payloadRecord(row.payload);
     const notification = payloadRecord(payload.notification);
     if (
-      notification.kind !== 'agent_new_request' ||
+      !AGENT_NOTIFICATION_KINDS.has(notification.kind) ||
       notification.viewingId !== viewingId
     ) {
       throw new Error('viewing notification outbox identity mismatch');
@@ -515,8 +527,8 @@ export function createViewingSenders(
         if (!target || target.mode === 'opted_out') return null;
         // Listing-chat threads stay on web:<session>. Confirmations must go
         // to the captured phone (lead JID), never a digit-stripped web token.
-        let peerJid = isWhatsappPeerJid(buyerJid) ? buyerJid : null;
-        if (!peerJid && isWhatsappPeerJid(target.convBuyerJid)) {
+        let peerJid = isDeliverablePeerJid(buyerJid) ? buyerJid : null;
+        if (!peerJid && isDeliverablePeerJid(target.convBuyerJid)) {
           peerJid = target.convBuyerJid;
         }
         if (!peerJid) {
@@ -525,7 +537,7 @@ export function createViewingSenders(
             .from(leads)
             .where(eq(leads.conversationId, conversationId))
             .limit(1);
-          if (lead && isWhatsappPeerJid(lead.buyerJid)) peerJid = lead.buyerJid;
+          if (lead && isDeliverablePeerJid(lead.buyerJid)) peerJid = lead.buyerJid;
         }
         if (!peerJid) return null;
 

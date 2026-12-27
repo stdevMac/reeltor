@@ -95,15 +95,11 @@ async function loadLiveCaptchaEnv(): Promise<Record<string, string | undefined>>
     process.env.TURNSTILE_SECRET_KEY?.trim() ||
     undefined;
 
-  // settings-store defaults CAPTCHA_PROVIDER to 'none'. Preserve env backward
-  // compatibility when TURNSTILE_SECRET_KEY is configured without an explicit
-  // CAPTCHA_PROVIDER override.
-  const rawLiveProvider = live.CAPTCHA_PROVIDER?.trim().toLowerCase();
-  const rawEnvProvider = process.env.CAPTCHA_PROVIDER?.trim().toLowerCase();
+  // Must be the same resolution getInstanceConfig() uses to pick the widget.
+  // When the two disagree the forms render no captcha while the server demands
+  // a token, and every public booking and chat is rejected.
   const effectiveProvider =
-    rawLiveProvider && rawLiveProvider !== 'none'
-      ? rawLiveProvider
-      : rawEnvProvider || (effectiveTurnstileSecret ? undefined : rawLiveProvider);
+    live.CAPTCHA_PROVIDER?.trim() || process.env.CAPTCHA_PROVIDER?.trim();
 
   return {
     ...process.env,
@@ -207,6 +203,7 @@ async function verifyCloudflareTurnstile(
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ secret, response: token }),
+      signal: AbortSignal.timeout(5000),
     });
     const data = (await res.json()) as { success?: boolean };
     return data.success === true;

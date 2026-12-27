@@ -35,6 +35,6 @@ export async function persistPhotoOrder(
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ photoIds }),
-  });
-  return res.ok;
+  }).catch(() => null);
+  return res?.ok ?? false;
 }

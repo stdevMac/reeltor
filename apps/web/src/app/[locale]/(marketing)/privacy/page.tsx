@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { APP_BADGE } from '@/components/app-chrome';
 import { Reveal } from '../_components/scroll-reveal';
@@ -63,7 +64,9 @@ export default async function PrivacyPage({
     getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
   ]);
   const brand = instance.productName || 'Realtor';
-  const supportEmail = instance.supportEmail ?? 'the instance administrator';
+  // The operator's own document replaces this one wherever it is linked from.
+  if (instance.legalPrivacyUrl) redirect(instance.legalPrivacyUrl);
+  const supportEmail = instance.supportEmail ?? tc('adminFallback');
 
   return (
     <main id="main-content" tabIndex={-1} className="relative focus-visible:outline-none">

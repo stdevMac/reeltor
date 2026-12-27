@@ -20,6 +20,12 @@ vi.mock("@/components/instance-provider", () => ({
   }),
 }));
 
+const search = vi.hoisted(() => ({ value: "" }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(search.value),
+  useRouter: () => ({ replace: vi.fn() }),
+}));
+
 import { MediaManager, type MediaManagerLabels } from "./media-manager";
 import type { Photo } from "./media-types";
 
@@ -30,6 +36,12 @@ const labels: MediaManagerLabels = {
   uploading: "Uploading...",
   importFromUrl: "Import from portal link",
   importFromUrlHint: "We pull the photos from the portal page.",
+  portalImport: {
+    importing: "Bringing photos",
+    failed: "Portal photos failed",
+    noPhotos: "No portal photos",
+    timeout: "Portal photos timed out",
+  },
   portalPaste: {
     title: "Paste a portal link",
     description: "Zonaprop, Bayut and more.",
@@ -88,6 +100,7 @@ const labels: MediaManagerLabels = {
   classify: "Classify",
   classifying: "Classifying...",
   classificationPending: "Classification pending",
+  classificationNeedsModel: "Pick the room yourself",
   classificationFailed: "Classification failed",
   classificationErrorRetryable: "The category could not be generated.",
   classificationErrorReview: "This result needs support review.",
@@ -469,5 +482,67 @@ describe("MediaManager", () => {
     await waitFor(() =>
       expect(screen.getByText("Visibility change failed")).toBeTruthy(),
     );
+  });
+
+  it("rolls back and explains a mutation when the connection drops", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "DELETE") throw new TypeError("Failed to fetch");
+        return json({ photos: [photo("p1", 0)] });
+      }),
+    );
+    render(
+      <MediaManager listingId="l1" labels={labels} initialPhotos={[photo("p1", 0)]} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Delete this photo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.getByText("Delete failed")).toBeTruthy());
+  });
+
+  it("disables generative presets when no image model can run", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ photos: [photo("p1", 0)] })));
+    render(
+      <MediaManager
+        listingId="l1"
+        labels={labels}
+        initialPhotos={[photo("p1", 0)]}
+        generativeEnabled={false}
+      />,
+    );
+    expect(
+      (screen.getByRole("button", { name: "Declutter" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it("attaches the portal gallery named by ?photoImportId and drops the param", async () => {
+    search.value = "tab=photos&photoImportId=imp-1";
+    window.history.replaceState(null, "", "/en/app/listings/l1?tab=photos&photoImportId=imp-1");
+    let attached = false;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/imp-1/status")) {
+        return Response.json({ status: "succeeded", photoStatus: "done" });
+      }
+      if (url.endsWith("/photos/attach-import")) {
+        attached = true;
+        return Response.json({ attached: 1 });
+      }
+      return json({ photos: attached ? [photo("p9", 0)] : [] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      render(<MediaManager listingId="l1" labels={labels} initialPhotos={[]} />);
+      await waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith(
+          "/api/listings/l1/photos/attach-import",
+          expect.objectContaining({ body: JSON.stringify({ importId: "imp-1" }) }),
+        ),
+      );
+      await waitFor(() => expect(window.location.search).toBe("?tab=photos"));
+      expect(screen.queryByText("No photos")).toBeNull();
+    } finally {
+      search.value = "";
+    }
   });
 });

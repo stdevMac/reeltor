@@ -11,6 +11,7 @@ import {
 
 export async function runViewingReminder(deps: {
   viewingId: string;
+  now?: Date;
 }): Promise<boolean> {
   return db.transaction(async (tx) => {
     const [v] = await tx
@@ -20,6 +21,9 @@ export async function runViewingReminder(deps: {
       .for('update')
       .limit(1);
     if (!v || v.status !== 'confirmed') return false;
+    // A worker that was down past the visit still drains the delayed job on
+    // boot; "reminder: your viewing is at 10:00" at 15:00 is worse than none.
+    if (v.startAt.getTime() <= (deps.now ?? new Date()).getTime()) return false;
     const [profile] = await tx
       .select({
         timezone: agentProfile.timezone,

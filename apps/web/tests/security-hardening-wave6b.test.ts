@@ -48,6 +48,7 @@ vi.mock('@reeltor/db', () => {
         where: vi.fn(() => ({ returning: vi.fn(async () => []) })),
       })),
     },
+    needsInitialSetup: vi.fn(async () => false),
     users: { __name: 'users', id: 'id', email: 'email', locale: 'locale' },
     accounts: { __name: 'accounts' },
     sessions: { __name: 'sessions' },
@@ -329,7 +330,8 @@ describe('Wave 6B Security Hardening regressions', () => {
       key: 'uploads/u1/photo.jpg',
       contentType: 'image/jpeg',
       maxBytes: 1024,
-      intentToken: 'unique-intent-token-1',
+      // Fresh per run: the claim lives in Redis and outlasts a quick rerun.
+      intentToken: `unique-intent-token-${crypto.randomUUID()}`,
     });
 
     const makeReq = () =>

@@ -36,10 +36,10 @@ export const MEDIA_SEND_STRINGS: Record<Locale, MediaSendStrings> = {
     noCredits:
       'Te quedaste sin créditos de respuestas de IA. Los compradores siguen llegando, pero no respondo solo hasta que recargues en Facturación.',
     voiceCapReached:
-      'Llegaste al limite diario de respuestas por voz. Sigo respondiendo por texto hasta manana.',
+      'Llegaste al límite diario de respuestas por voz. Sigo respondiendo por texto hasta mañana.',
     noteSaved: (note) => `Anotado en el lead: ${note}`,
     noteNoLead:
-      'Todavia no hay un lead creado para esa conversacion, asi que no guarde la nota.',
+      'Todavía no hay un lead creado para esa conversación, así que no guardé la nota.',
   },
   'pt-BR': {
     videoCaption: 'Aqui está o vídeo do imóvel 👇',
@@ -49,10 +49,10 @@ export const MEDIA_SEND_STRINGS: Record<Locale, MediaSendStrings> = {
     noCredits:
       'Você ficou sem créditos de respostas de IA. Os compradores ainda chegam, mas eu não respondo sozinho até recarregar em Cobrança.',
     voiceCapReached:
-      'Voce atingiu o limite diario de respostas por voz. Continuo respondendo por texto ate amanha.',
+      'Você atingiu o limite diário de respostas por voz. Continuo respondendo por texto até amanhã.',
     noteSaved: (note) => `Anotado no lead: ${note}`,
     noteNoLead:
-      'Ainda nao existe um lead para essa conversa, entao nao guardei a nota.',
+      'Ainda não existe um lead para essa conversa, então não guardei a nota.',
   },
   en: {
     videoCaption: "Here's the listing video 👇",

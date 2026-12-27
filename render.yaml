@@ -1,13 +1,16 @@
-# Render Blueprint for Realtor — 1-click deploy with ZERO external accounts.
+# Render Blueprint for Realtor.
 #
 # Topology:
 #   - reeltor-db      Managed PostgreSQL 16 (private network only)
 #   - reeltor-redis   Managed Render Key Value (Redis-compatible, private)
-#   - reeltor-minio   Private S3-compatible MinIO service with persistent disk
-#                     (web proxies uploads & media over Render's private network
-#                     via S3_PROXY_UPLOADS=true — no public MinIO domain or CORS!)
 #   - reeltor-web     Public Next.js 15 web service (runs DB migrations in preDeployCommand)
 #   - reeltor-worker  Background worker (FFmpeg Ken-Burns/AI video, scrapers, cron, messaging)
+#
+# Storage: Render services cannot share a disk, so media lives in an S3-compatible
+# bucket you own (Cloudflare R2, Backblaze B2, AWS S3, ...). Render asks for the
+# endpoint, bucket and keys when you create the Blueprint. The bucket can stay
+# private: uploads and media are proxied through reeltor-web, so it needs no
+# public domain and no CORS rules.
 #
 # After deploying, open https://<your-service>.onrender.com/setup to create
 # your admin account and configure optional AI, Email, Telegram, or WhatsApp keys.
@@ -27,26 +30,6 @@ services:
     maxmemoryPolicy: noeviction
     ipAllowList: []
 
-  - type: pserv
-    name: reeltor-minio
-    runtime: image
-    image:
-      url: docker.io/minio/minio:RELEASE.2025-02-28T09-55-16Z
-    plan: starter
-    numInstances: 1
-    dockerCommand: sh -c 'mkdir -p /data/reeltor && exec minio server /data --address :9000 --console-address :9001'
-    disk:
-      name: reeltor-minio-data
-      mountPath: /data
-      sizeGB: 10
-    envVars:
-      - key: MINIO_ROOT_USER
-        value: reeltor-app
-      - key: MINIO_ROOT_PASSWORD
-        generateValue: true
-      - key: MINIO_BROWSER
-        value: "off"
-
   - type: web
     name: reeltor-web
     runtime: image
@@ -58,7 +41,7 @@ services:
     numInstances: 1
     healthCheckPath: /api/health
     preDeployCommand: node --experimental-strip-types /app/db/src/migrate.ts up
-    dockerCommand: sh -c 'export S3_ENDPOINT="http://$MINIO_HOSTPORT" AUTH_URL="${AUTH_URL:-$APP_URL}" PUBLIC_URL="${PUBLIC_URL:-$APP_URL}" && exec node apps/web/server.js'
+    dockerCommand: sh -c 'export AUTH_URL="${AUTH_URL:-$APP_URL}" PUBLIC_URL="${PUBLIC_URL:-$APP_URL}" && exec node apps/web/server.js'
     envVars:
       - key: NODE_ENV
         value: production
@@ -80,6 +63,10 @@ services:
           type: keyvalue
           name: reeltor-redis
           property: connectionString
+      # Render's internal Key Value URL has no password; it is reachable only on
+      # the private network (ipAllowList above is empty).
+      - key: REDIS_ALLOW_PASSWORDLESS
+        value: "true"
       - key: AUTH_SECRET
         generateValue: true
       - key: MARKETING_RETENTION_HMAC_KEY
@@ -88,29 +75,20 @@ services:
         value: invite
       - key: STORAGE_DRIVER
         value: s3
+      - key: S3_ENDPOINT
+        sync: false
       - key: S3_BUCKET
-        value: reeltor
+        sync: false
       - key: S3_REGION
-        value: us-east-1
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
       - key: S3_FORCE_PATH_STYLE
         value: "true"
       - key: S3_PROXY_UPLOADS
         value: "true"
-      - key: MINIO_HOSTPORT
-        fromService:
-          type: pserv
-          name: reeltor-minio
-          property: hostport
-      - key: S3_ACCESS_KEY_ID
-        fromService:
-          type: pserv
-          name: reeltor-minio
-          envVarKey: MINIO_ROOT_USER
-      - key: S3_SECRET_ACCESS_KEY
-        fromService:
-          type: pserv
-          name: reeltor-minio
-          envVarKey: MINIO_ROOT_PASSWORD
       - key: EMAIL_PROVIDER
         value: log
       - key: CAPTCHA_PROVIDER
@@ -131,7 +109,6 @@ services:
       # x-release-please-end
     plan: starter
     numInstances: 1
-    dockerCommand: sh -c 'export S3_ENDPOINT="http://$MINIO_HOSTPORT" && exec node_modules/.bin/tsx src/index.ts'
     envVars:
       - key: NODE_ENV
         value: production
@@ -149,6 +126,10 @@ services:
           type: keyvalue
           name: reeltor-redis
           property: connectionString
+      # Render's internal Key Value URL has no password; it is reachable only on
+      # the private network (ipAllowList above is empty).
+      - key: REDIS_ALLOW_PASSWORDLESS
+        value: "true"
       - key: AUTH_SECRET
         fromService:
           type: web
@@ -156,29 +137,35 @@ services:
           envVarKey: AUTH_SECRET
       - key: STORAGE_DRIVER
         value: s3
+      - key: S3_ENDPOINT
+        fromService:
+          type: web
+          name: reeltor-web
+          envVarKey: S3_ENDPOINT
       - key: S3_BUCKET
-        value: reeltor
+        fromService:
+          type: web
+          name: reeltor-web
+          envVarKey: S3_BUCKET
       - key: S3_REGION
-        value: us-east-1
+        fromService:
+          type: web
+          name: reeltor-web
+          envVarKey: S3_REGION
+      - key: S3_ACCESS_KEY_ID
+        fromService:
+          type: web
+          name: reeltor-web
+          envVarKey: S3_ACCESS_KEY_ID
+      - key: S3_SECRET_ACCESS_KEY
+        fromService:
+          type: web
+          name: reeltor-web
+          envVarKey: S3_SECRET_ACCESS_KEY
       - key: S3_FORCE_PATH_STYLE
         value: "true"
       - key: S3_PROXY_UPLOADS
         value: "true"
-      - key: MINIO_HOSTPORT
-        fromService:
-          type: pserv
-          name: reeltor-minio
-          property: hostport
-      - key: S3_ACCESS_KEY_ID
-        fromService:
-          type: pserv
-          name: reeltor-minio
-          envVarKey: MINIO_ROOT_USER
-      - key: S3_SECRET_ACCESS_KEY
-        fromService:
-          type: pserv
-          name: reeltor-minio
-          envVarKey: MINIO_ROOT_PASSWORD
       - key: WORKER_CONCURRENCY
         value: "1"
       - key: MEDIA_CONCURRENCY

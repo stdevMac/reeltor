@@ -26,7 +26,7 @@ export function extractReplyToken(text: string): string | null {
   return m ? m[1]! : null;
 }
 
-const APPROVAL_RE = /^(ok|okay|dale|s[íi]|yes|listo|perfecto|👍|✅)[\s.!]*$/iu;
+const APPROVAL_RE = /^(ok|okay|dale|s[íi]|sim|yes|listo|perfecto|perfeito|👍|✅)[\s.!]*$/iu;
 /** True when the agent's reply is a bare approval of a parked draft (vs an
  *  edit/override). Whitespace + trailing punctuation tolerated. */
 export function isApprovalReply(text: string): boolean {

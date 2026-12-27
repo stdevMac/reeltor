@@ -103,7 +103,9 @@ describe('fallbackCreativeBrief', () => {
     expect(out.creative.angle).toBe('lifestyle_first');
     expect(out.creative.fontPreset).toBe('inter');
     expect(out.creative.headline).toContain('Palermo Soho');
-    expect(out.creative.subheadline).toContain('$350,000');
+    expect(out.creative.subheadline).toContain('120 m²');
+    expect(out.creative.subheadline).not.toContain('$350,000');
+    expect(out.creative.proofLine).toBe('$350,000');
     expect(out.creative.featureBadge).toContain('balcony');
     expect(out.meta).toEqual({ fallback: true });
   });
@@ -123,7 +125,8 @@ describe('fallbackCreativeBrief', () => {
   it('returns localized Spanish poster text', () => {
     const out = fallbackCreativeBrief({ ...base, lang: 'es-AR' });
     expect(out.creative.headline).toContain('Nuevo');
-    expect(out.creative.subheadline).toContain('Palermo Soho');
+    expect(out.creative.headline).toContain('Palermo Soho');
+    expect(out.creative.subheadline).toContain('dorm.');
   });
 });
 

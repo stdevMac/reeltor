@@ -43,6 +43,8 @@ export interface PendingInviteView {
   id: string;
   email: string;
   role: OrgRole;
+  /** Join-link secret: hand it to managers only. */
+  token: string;
 }
 
 export interface TeammateView {
@@ -205,6 +207,7 @@ export async function getTeamOverview(
     id: inv.id,
     email: inv.email,
     role: inv.role,
+    token: inv.token,
   }));
 
   return {

@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
-import { agentProfile, db, getSettings, whatsappSessions } from '@reeltor/db';
+import { db, getSettings, whatsappSessions } from '@reeltor/db';
 import {
   parseMetaWebhookPayload,
   verifyMetaSignature,
   verifyMetaWebhookChallenge,
   type InboundWireMessage,
 } from '@reeltor/messaging';
+import { resolvePrimaryAgentUserId } from '@/lib/primary-agent';
 import { waInboundBacklog, waInboundPublisher } from '@/lib/wa-inbound-redis';
 
 export const runtime = 'nodejs';
@@ -43,11 +44,7 @@ async function resolveTargetUserId(phoneNumberId: string): Promise<string | null
     'WA_META_PHONE_NUMBER_ID',
   ]);
   if (configuredPhoneId && configuredPhoneId === phoneNumberId) {
-    const [agent] = await db
-      .select({ userId: agentProfile.userId })
-      .from(agentProfile)
-      .limit(1);
-    return agent?.userId ?? null;
+    return resolvePrimaryAgentUserId();
   }
   return null;
 }

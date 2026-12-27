@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { X } from '@phosphor-icons/react';
 import { APP_EYEBROW } from '@/components/app-chrome';
@@ -25,14 +25,21 @@ interface PhotoUploadLabels {
 
 interface PhotoUploadProps {
   labels: PhotoUploadLabels;
+  /** Fires when uploads start and once the last one has settled. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
-export function PhotoUpload({ labels }: PhotoUploadProps) {
+export function PhotoUpload({ labels, onBusyChange }: PhotoUploadProps) {
   const [photos, setPhotos] = useState<UploadedPhoto[]>([]);
   const [uploading, setUploading] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const busy = uploading > 0;
+
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
 
   const upload = useCallback(
     async (files: File[]) => {

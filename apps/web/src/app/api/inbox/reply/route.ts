@@ -45,7 +45,7 @@ export function __setBeforeManualIntentForTests(
 
 const bodySchema = z
   .object({
-    conversationId: z.string().uuid(),
+    conversationId: z.string().guid(),
     text: z.string().min(1).max(5000).optional(),
     media: z
       .object({

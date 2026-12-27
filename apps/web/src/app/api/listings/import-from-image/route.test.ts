@@ -21,8 +21,10 @@ vi.mock('@reeltor/db', async (importOriginal) => ({
   classificationCapForWorkspace: () => 750,
 }));
 const extractListingFromImage = vi.fn();
+const isFlyerImportConfigured = vi.fn();
 vi.mock('@reeltor/storage-notify/listing-from-image', () => ({
   extractListingFromImage: (...a: unknown[]) => extractListingFromImage(...a),
+  isFlyerImportConfigured: () => isFlyerImportConfigured(),
   ACCEPTED_FLYER_MIME_TYPES: ['image/jpeg', 'image/png', 'image/webp'],
   MAX_FLYER_BYTES: 8 * 1024 * 1024,
   FlyerExtractionError: class FlyerExtractionError extends Error {
@@ -58,6 +60,7 @@ describe('POST /api/listings/import-from-image', () => {
       plan: 'solo',
       entitledPlan: 'solo',
     });
+    isFlyerImportConfigured.mockResolvedValue(true);
     importCapState.mockResolvedValue({ allowed: true, cap: 25, used: 1 });
     reserveClassifications.mockResolvedValue({ granted: 1, used: 1, cap: 750 });
     extractListingFromImage.mockResolvedValue({
@@ -92,6 +95,15 @@ describe('POST /api/listings/import-from-image', () => {
     const res = await POST(req());
     expect(res.status).toBe(429);
     await expect(res.json()).resolves.toMatchObject({ error: 'vision_budget_exhausted' });
+    expect(extractListingFromImage).not.toHaveBeenCalled();
+  });
+
+  it('says so, and spends nothing, when no vision model is configured', async () => {
+    isFlyerImportConfigured.mockResolvedValue(false);
+    const res = await POST(req());
+    expect(res.status).toBe(503);
+    await expect(res.json()).resolves.toEqual({ error: 'vision_not_configured' });
+    expect(reserveClassifications).not.toHaveBeenCalled();
     expect(extractListingFromImage).not.toHaveBeenCalled();
   });
 

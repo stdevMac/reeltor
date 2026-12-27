@@ -54,7 +54,6 @@ export const ROUTE_CLIENT_NAMESPACES = {
     'resumen',
     'share',
     'admin',
-    'opsAssistant',
     'ai',
     // Team workspace client components (MemberRow, InviteForm, JoinButton,
     // CreateTeamForm, ...) call useTranslations('team'). Guarded by the

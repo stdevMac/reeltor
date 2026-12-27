@@ -128,7 +128,7 @@ export function normalizeListingUrl(rawUrl: string): string {
   return u.toString();
 }
 
-const HREF_RE = /<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["']/gi;
+const HREF_RE = /<a\b[^<>]*?\bhref\s*=\s*["']([^"']+)["']/gi;
 
 export interface ExtractProfileListingUrlsInput {
   crawler: ProfileCrawler;

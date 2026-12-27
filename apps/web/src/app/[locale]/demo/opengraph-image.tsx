@@ -15,7 +15,7 @@ import { getInstanceConfig } from '@/lib/instance-config';
 // objects, so no presigning is involved.
 export const runtime = 'nodejs';
 export const revalidate = 3600;
-export const alt = 'Realtor live demo';
+export const alt = 'Live demo';
 export const size = OG_SIZE;
 export const contentType = 'image/png';
 
@@ -45,6 +45,7 @@ export default async function Image({
   return new ImageResponse(
     (
       <MarketingOgCard
+        brand={brand}
         eyebrow={og('demoEyebrow')}
         title={t('bannerTitle', { brand })}
         subtitle={t('bannerBody')}

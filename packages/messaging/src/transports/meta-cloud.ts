@@ -149,6 +149,9 @@ export function parseMetaWebhookPayload(
         if (!msg.from) continue;
         const fromDigits = msg.from.replace(/\D/g, '');
         if (!fromDigits) continue;
+        // Emoji reactions and "changed their number" notices are not questions:
+        // surfacing them as text made the assistant answer "[reaction message]".
+        if (msg.type === 'reaction' || msg.type === 'system') continue;
         const fromE164 = `+${fromDigits}`;
         const fromName = contactNames.get(msg.from) ?? null;
 

@@ -14,6 +14,11 @@ process.env.REDIS_URL ??= 'redis://localhost:6379';
 // undefined without `--localstorage-file`, shadowing happy-dom's Storage object.
 // Provide a clean in-memory Storage shim in DOM test environments when missing.
 if (typeof window !== 'undefined') {
+  // happy-dom's Web Animations stub rejects `finished` as an unhandled error on
+  // cancel; browsers mark that rejection as handled. Without `animate`, motion
+  // uses its JS driver, which is all these tests need.
+  delete (Element.prototype as { animate?: unknown }).animate;
+
   const makeMemoryStorage = (): Storage => {
     const store = new Map<string, string>();
     return {

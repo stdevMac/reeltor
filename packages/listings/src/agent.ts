@@ -67,7 +67,16 @@ export const ALLOWED_TIMEZONES = [
   'America/Chicago',
   'America/Denver',
   'America/Los_Angeles',
+  'America/Phoenix',
+  'America/Anchorage',
+  'Pacific/Honolulu',
+  'America/Tijuana',
+  'America/Cancun',
+  'America/Manaus',
   'Europe/Madrid',
+  'Atlantic/Canary',
+  'Europe/London',
+  'Asia/Dubai',
   'UTC',
 ] as const;
 

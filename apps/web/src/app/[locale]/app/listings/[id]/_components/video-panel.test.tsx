@@ -37,8 +37,6 @@ const labels = {
   createVideo: "Create video",
   generate: "Generate",
   generating: "Generating",
-  creditCost: "1 video credit",
-  creditsRemaining: "3 credits left",
   estimatedTime: "About 3 minutes",
   vibeLabel: "Vibe",
   vibeCinematic: "Cinematic",
@@ -84,7 +82,6 @@ describe("VideoPanel sample-listing guard", () => {
       <GuardedVideoPanel
         listingId="sample-listing"
         hasPhotos
-        creditBalance={3}
         videos={[]}
         labels={labels}
         generationDisabled
@@ -129,7 +126,6 @@ describe("VideoPanel language defaults", () => {
       <VideoPanel
         listingId="listing-1"
         hasPhotos
-        creditBalance={3}
         videos={[]}
         labels={labels}
       />,
@@ -185,7 +181,6 @@ describe("VideoPanel modal polish", () => {
       <VideoPanel
         listingId="listing-1"
         hasPhotos
-        creditBalance={3}
         videos={[]}
         labels={labels}
       />,
@@ -231,7 +226,6 @@ describe("VideoPanel modal polish", () => {
       <VideoPanel
         listingId="listing-1"
         hasPhotos
-        creditBalance={3}
         videos={[]}
         labels={labels}
       />,

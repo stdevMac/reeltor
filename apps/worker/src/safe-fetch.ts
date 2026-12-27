@@ -68,7 +68,10 @@ function isPrivateV4Int(n: number): boolean {
     inRangeV4(n, '169.254.0.0', 16) || // link-local incl. IMDS
     inRangeV4(n, '172.16.0.0', 12) || // RFC1918
     inRangeV4(n, '192.168.0.0', 16) || // RFC1918
-    inRangeV4(n, '100.64.0.0', 10) // CGNAT (shared address space)
+    inRangeV4(n, '100.64.0.0', 10) || // CGNAT (shared address space)
+    inRangeV4(n, '192.0.0.0', 24) || // IETF protocol assignments
+    inRangeV4(n, '198.18.0.0', 15) || // benchmarking
+    inRangeV4(n, '224.0.0.0', 3) // multicast + reserved + broadcast
   );
 }
 
@@ -170,13 +173,20 @@ export function isPrivateIp(ip: string): boolean {
         const v4 = v4FromHextets(hextets[6]!, hextets[7]!);
         return isPrivateV4Int(v4);
       }
+      // 6to4 2002::/16 carries its IPv4 in the second and third hextets.
+      if (hextets[0] === 0x2002) {
+        return isPrivateV4Int(v4FromHextets(hextets[1]!, hextets[2]!));
+      }
+      // ::, ::1 and the deprecated IPv4-compatible ::/96, in any spelling.
+      if (hextets.slice(0, 6).every((h) => h === 0)) return true;
     }
 
     if (lower === '::1' || lower === '::') return true; // loopback / unspecified
     // fc00::/7 (unique local) → first byte 0xfc or 0xfd.
     if (/^f[cd]/.test(lower)) return true;
-    // fe80::/10 (link-local).
-    if (/^fe[89ab]/.test(lower)) return true;
+    // fe80::/10 (link-local) and fec0::/10 (deprecated site-local).
+    if (/^fe[89a-f]/.test(lower)) return true;
+    if (/^ff/.test(lower)) return true; // multicast
     return false;
   }
 

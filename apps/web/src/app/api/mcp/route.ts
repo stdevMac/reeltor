@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { env } from '@/env';
 import { getInstanceConfig } from '@/lib/instance-config';
+import { checkRateLimit, clientIpFromHeaders } from '@/lib/rate-limit';
 import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
 import {
   isPublicAiDiscoveryEnabled,
@@ -75,6 +76,23 @@ export async function POST(req: Request) {
         error: { code: -32000, message: 'Public AI discovery is disabled on this instance.' },
       },
       { status: 404, headers: PUBLIC_DISCOVERY_CORS_HEADERS },
+    );
+  }
+
+  // Anonymous and database-backed (slot search included), with up to ten calls
+  // in one batch.
+  const rl = await checkRateLimit(
+    `public-mcp:${clientIpFromHeaders(req.headers)}`,
+    120,
+    60,
+  );
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Rate limit exceeded.' } },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(rl.retryAfter), ...PUBLIC_DISCOVERY_CORS_HEADERS },
+      },
     );
   }
 

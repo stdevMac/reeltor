@@ -11,6 +11,7 @@ import {
 } from '@reeltor/db';
 import {
   getStoredMatchListingsForLead,
+  rankLeadsForListing,
   rankListingsForLead,
 } from '../src/matching';
 
@@ -222,5 +223,55 @@ describe('rankListingsForLead / getStoredMatchListingsForLead — exclude sample
     expect(storedIds).toContain(active.id);
     expect(storedIds).not.toContain(sample.id);
     expect(storedIds).not.toContain(draft.id);
+  });
+});
+
+describe('rankLeadsForListing refreshes scores that fall out of the top N', () => {
+  it('does not leave a stale high score on a buyer who no longer matches', async () => {
+    const [u] = await db
+      .insert(users)
+      .values({ email: `${rnd()}@test.local` })
+      .returning();
+    try {
+      const [listing] = await db
+        .insert(listings)
+        .values({
+          userId: u!.id,
+          slug: `stale-${rnd()}`,
+          addressFull: 'Test 100',
+          priceCents: 100_000_00,
+          currency: 'USD',
+        })
+        .returning();
+      const seedLead = async (budgetMaxUsd: number) => {
+        const [row] = await db
+          .insert(leads)
+          .values({
+            userId: u!.id,
+            buyerJid: `54911${rnd().slice(0, 7)}@s.whatsapp.net`,
+            state: 'soft',
+            preferences: { budgetMinUsd: budgetMaxUsd * 0.8, budgetMaxUsd },
+          })
+          .returning();
+        return row!;
+      };
+      const cheap = await seedLead(110_000);
+      const rich = await seedLead(420_000);
+      await rankLeadsForListing(u!.id, listing!, { limit: 1 });
+      const ranked = await rankLeadsForListing(
+        u!.id,
+        { ...listing!, priceCents: 400_000_00 },
+        { limit: 1 },
+      );
+      expect(ranked.map((r) => r.lead.id)).toEqual([rich.id]);
+      const rows = await db
+        .select({ leadId: matchScores.leadId, score: matchScores.score })
+        .from(matchScores)
+        .where(eq(matchScores.listingId, listing!.id));
+      const by = new Map(rows.map((r) => [r.leadId, r.score]));
+      expect(by.get(cheap.id)!).toBeLessThan(by.get(rich.id)!);
+    } finally {
+      await db.delete(users).where(eq(users.id, u!.id));
+    }
   });
 });

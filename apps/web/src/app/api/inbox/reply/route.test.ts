@@ -4,7 +4,8 @@ const published: Array<{ channel: string; payload: string }> = [];
 const insertedMessages: Array<Record<string, unknown>> = [];
 
 vi.mock('ioredis', () => ({
-  default: vi.fn().mockImplementation(() => ({
+  default: vi.fn().mockImplementation(function () {
+    return {
     connect: vi.fn(async () => {}),
     publish: vi.fn(async (channel: string, payload: string) => {
       published.push({ channel, payload });
@@ -12,7 +13,8 @@ vi.mock('ioredis', () => ({
     }),
     get: vi.fn(async () => null),
     quit: vi.fn(async () => {}),
-  })),
+  };
+  }),
 }));
 
 vi.mock('@/lib/ensure-user', () => ({

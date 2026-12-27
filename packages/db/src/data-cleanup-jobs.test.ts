@@ -10,6 +10,7 @@ import {
   failCleanupJob,
   MAX_CLEANUP_ATTEMPTS,
   CLEANUP_BACKOFF_BASE_MS,
+  CLEANUP_LEASE_MS,
 } from './data-cleanup-jobs';
 
 async function seedUser() {
@@ -110,6 +111,23 @@ describe('data cleanup jobs', () => {
       })
     ).filter((j) => j.userIdSnapshot === u.id);
     expect(again).toHaveLength(0);
+  });
+
+  it('reclaims a job whose worker died once its lease runs out', async () => {
+    const u = await seedUser();
+    const now = new Date('2026-07-10T12:30:00.000Z');
+    await enqueue([
+      { userIdSnapshot: u.id, kind: 'r2_delete', payload: { keys: ['a'] }, availableAt: now },
+    ]);
+    const claimAt = (ms: number) =>
+      claimCleanupJobs({ limit: 5, workerId: 'w', now: new Date(now.getTime() + ms) });
+
+    expect(await claimAt(0)).toHaveLength(1);
+    expect(await claimAt(CLEANUP_LEASE_MS - 1000)).toHaveLength(0);
+    const [reclaimed] = await claimAt(CLEANUP_LEASE_MS);
+    expect(reclaimed).toMatchObject({ status: 'running', attempts: 2 });
+    await completeCleanupJob(reclaimed!.id);
+    expect(await claimAt(CLEANUP_LEASE_MS * 3)).toHaveLength(0);
   });
 
   it('concurrent claims never return the same job id (SKIP LOCKED)', async () => {

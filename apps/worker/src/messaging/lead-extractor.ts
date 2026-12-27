@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import {
   AssignedRecordCollisionError,
   actorRecordPredicate,
@@ -61,7 +61,8 @@ export const EXTRACT_EVERY_N = 3;
 
 export interface LeadExtractorOptions {
   userId: string;
-  llm: LlmClient;
+  /** Null when no model is configured: the buyer is still saved as a soft lead. */
+  llm: LlmClient | null;
   /** Override the cadence gate (default EXTRACT_EVERY_N=3; tests pass 1). */
   extractEveryN?: number;
 }
@@ -166,8 +167,11 @@ export class LeadExtractor {
       })
       .from(messages)
       .where(eq(messages.conversationId, conv.id))
-      .orderBy(asc(messages.createdAt))
+      // Newest first, then flipped: a long thread must not freeze extraction on
+      // its first HISTORY_LIMIT messages.
+      .orderBy(desc(messages.createdAt))
       .limit(HISTORY_LIMIT);
+    rows.reverse();
 
     const history: HistoryEntry[] = [];
     for (const r of rows) {
@@ -179,11 +183,17 @@ export class LeadExtractor {
     }
     if (history.length === 0) return null;
 
-    const result = await extractLeadPreferences({
-      history,
-      buyerLocale: toChatLocale(conv.buyerLocale),
-      llm: this.opts.llm,
-    });
+    const result = this.opts.llm
+      ? await extractLeadPreferences({
+          history,
+          buyerLocale: toChatLocale(conv.buyerLocale),
+          llm: this.opts.llm,
+        })
+      : {
+          preferences: {} satisfies LeadPreferences,
+          state: 'soft' as const,
+          qualificationReason: null,
+        };
 
     const upserted = await upsertLeadRow({
       userId: this.opts.userId,
@@ -200,7 +210,7 @@ export class LeadExtractor {
       qualificationReason: result.qualificationReason,
       locale: toExtractionLocale(conv.buyerLocale),
       signals: signalsFromPreferences(result.preferences),
-      extracted: true,
+      extracted: this.opts.llm !== null,
     };
   }
 }

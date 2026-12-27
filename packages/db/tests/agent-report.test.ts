@@ -36,7 +36,7 @@ describe('loadAgentReport', () => {
 
   it('splits leads by channel, converts to viewings and rates no-shows', async () => {
     const userId = await seedUser();
-    const mkConv = async (channel: string) => {
+    const mkConv = async (channel: string, source?: string) => {
       const [c] = await db
         .insert(conversations)
         .values({
@@ -48,12 +48,13 @@ describe('loadAgentReport', () => {
         })
         .returning();
       if (!c) throw new Error('conv seed failed');
-      await db.insert(leads).values({ userId, conversationId: c.id, buyerJid: c.buyerJid, createdAt: T0 });
+      await db.insert(leads).values({ userId, conversationId: c.id, buyerJid: c.buyerJid, preferences: source ? { source } : {}, createdAt: T0 });
       return c.id;
     };
     const waConv = await mkConv('whatsapp');
     await mkConv('whatsapp');
-    await mkConv('web');
+    // The public booking form keys its thread to a phone number.
+    await mkConv('whatsapp', 'viewing_request');
 
     await db.insert(messages).values({ conversationId: waConv, direction: 'in', bodyText: 'hola', createdAt: T0 });
     await db.insert(messages).values({
@@ -94,7 +95,9 @@ describe('loadAgentReport', () => {
       { source: 'web', leads: 1 },
     ]);
     expect(report.viewingsBooked).toBe(2);
-    expect(report.leadToViewingPct).toBe(67);
+    // One lead of three booked, twice.
+    expect(report.leadsWithViewing).toBe(1);
+    expect(report.leadToViewingPct).toBe(33);
     expect(report.viewingsWithOutcome).toBe(2);
     expect(report.noShowRatePct).toBe(50);
     expect(report.firstResponse.aiMedianSeconds).toBe(3);

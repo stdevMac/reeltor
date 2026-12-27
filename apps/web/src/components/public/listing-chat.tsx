@@ -18,6 +18,7 @@ import { TurnstileField } from '@/components/turnstile-widget';
 import { AltchaField } from '@/components/altcha-widget';
 import { useInstanceConfig } from '@/components/instance-provider';
 import { LISTING_MEDIA_BADGE } from '@/components/public/listing-chrome';
+import { allowsOptionalTracking } from '@/lib/consent';
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -55,15 +56,19 @@ interface ChatLabels {
   /** Button label that resets the Turnstile widget after a verification failure. */
   verificationRetry: string;
   captureTitle: string;
+  captureTitleNoWa?: string;
   captureBody: string;
   continueWa: string;
   error: string;
   typing: string;
   captureNamePlaceholder: string;
   capturePhonePlaceholder: string;
+  capturePhonePlaceholderNoWa?: string;
   captureSubmit: string;
+  captureSubmitNoWa?: string;
   captureInvalidPhone: string;
   captureKeepAsking: string;
+  quickPrompts?: readonly string[];
   aiEnhancedBadge?: string;
   /**
    * Label for the quiet "messages left this session" indicator. A template with
@@ -107,12 +112,19 @@ interface ListingChatProps {
   labels: ChatLabels;
 }
 
+interface OfferedSlot {
+  index: number;
+  startAt: string;
+  label: string;
+}
+
 interface ChatMessage {
   id?: string;
   who: 'buyer' | 'ai' | 'agent';
   text: string;
   photos?: ChatPhoto[];
   audioUrl?: string;
+  offeredSlots?: OfferedSlot[];
 }
 
 interface IncomingWebMessageDto {
@@ -176,6 +188,69 @@ interface ChatResponse {
   captureReason?: 'escalated' | 'limit';
   captured?: boolean;
   remaining?: number;
+  offeredSlots?: OfferedSlot[];
+}
+
+const TRACKING_WINDOW_MS = 60 * 60 * 1000; // 1h
+
+function fireListingBeacon(
+  listingId: string,
+  kind: 'contact_open' | 'wa_click',
+): void {
+  if (!allowsOptionalTracking()) return;
+  const storageKey = `reeltor:${kind}:${listingId}`;
+  const now = Date.now();
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (raw) {
+      const ts = Number.parseInt(raw, 10);
+      if (Number.isFinite(ts) && now - ts <= TRACKING_WINDOW_MS) {
+        return;
+      }
+    }
+    window.localStorage.setItem(storageKey, String(now));
+  } catch {
+    // private mode / blocked storage — fall through to best-effort beacon.
+  }
+  const url = `/api/listings/${listingId}/track`;
+  const body = JSON.stringify({ kind });
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      const blob = new Blob([body], { type: 'application/json' });
+      navigator.sendBeacon(url, blob);
+      return;
+    }
+  } catch {
+    // fall through
+  }
+  void fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    keepalive: true,
+  }).catch(() => {});
+}
+
+function defaultQuickPrompts(locale: string): readonly string[] {
+  if (locale.startsWith('es')) {
+    return [
+      '¿Sigue disponible esta propiedad?',
+      '¿Cuánto paga de expensas o gastos?',
+      '¿Puedo coordinar una visita?',
+    ];
+  }
+  if (locale.startsWith('pt')) {
+    return [
+      'Este imóvel ainda está disponível?',
+      'Qual é o valor de condomínio ou taxas?',
+      'Posso agendar uma visita?',
+    ];
+  }
+  return [
+    'Is this property still available?',
+    'Are there monthly fees or extra costs?',
+    'Can I schedule a viewing?',
+  ];
 }
 
 /**
@@ -184,6 +259,41 @@ interface ChatResponse {
  */
 function sessionKey(listingId: string): string {
   return `reeltor-chat-${listingId}`;
+}
+
+/** `crypto.randomUUID` exists only in secure contexts; a self-host opened over
+ *  plain http on a LAN address still has getRandomValues. The server accepts
+ *  nothing but a UUID. */
+function newSessionId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6]! & 0x0f) | 0x40;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const hex = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
+ * Add server messages to the local transcript. A bubble this tab already drew
+ * optimistically has no id yet: give it the server id instead of repeating it.
+ */
+function mergeServerMessages(
+  prev: ChatMessage[],
+  incoming: ChatMessage[],
+): ChatMessage[] {
+  let next = prev;
+  for (const msg of incoming) {
+    if (msg.id && next.some((m) => m.id === msg.id)) continue;
+    const local =
+      msg.who === 'agent'
+        ? -1
+        : next.findIndex((m) => !m.id && m.who === msg.who && m.text.trim() === msg.text);
+    next =
+      local >= 0
+        ? next.map((m, i) => (i === local ? { ...m, id: msg.id } : m))
+        : [...next, msg];
+  }
+  return next;
 }
 
 /** Staggered three-dot "the AI is typing" bubble, shown while a turn is in flight. */
@@ -258,10 +368,16 @@ export function ListingChat({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const greetingRef = useRef(labels.greeting);
+  greetingRef.current = labels.greeting;
+  const messagesLenRef = useRef(messages.length);
+  messagesLenRef.current = messages.length;
 
   // Lazily resolve (or mint) the sessionId. localStorage is unavailable on the
   // server; this only runs on open, by which point we are on the client.
-  function ensureSessionId(): string {
+  const ensureSessionId = useCallback((): string => {
     if (sessionIdRef.current) return sessionIdRef.current;
     let id: string | null = null;
     try {
@@ -270,10 +386,7 @@ export function ListingChat({
       // private mode / blocked storage — fall through to a fresh id.
     }
     if (!id) {
-      id =
-        typeof crypto !== 'undefined' && 'randomUUID' in crypto
-          ? crypto.randomUUID()
-          : `web-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      id = newSessionId();
       try {
         window.localStorage.setItem(sessionKey(listingId), id);
       } catch {
@@ -282,7 +395,7 @@ export function ListingChat({
     }
     sessionIdRef.current = id;
     return id;
-  }
+  }, [listingId]);
 
   const restoreFocusAfterClose = useCallback(() => {
     const restore = previouslyFocusedRef.current ?? triggerRef.current;
@@ -298,19 +411,40 @@ export function ListingChat({
     restoreFocusAfterClose();
   }, [restoreFocusAfterClose]);
 
+  const openDialog = useCallback(() => {
+    if (openRef.current) {
+      window.setTimeout(() => (inputRef.current ?? dialogRef.current)?.focus(), 0);
+      return;
+    }
+    previouslyFocusedRef.current =
+      (document.activeElement as HTMLElement | null) ?? triggerRef.current;
+    ensureSessionId();
+    if (messagesLenRef.current === 0) {
+      setMessages([{ who: 'ai', text: greetingRef.current }]);
+    }
+    if (!demo) {
+      fireListingBeacon(listingId, 'contact_open');
+    }
+    setOpen(true);
+  }, [demo, ensureSessionId, listingId]);
+
   function handleOpen() {
     if (!open) {
-      previouslyFocusedRef.current =
-        (document.activeElement as HTMLElement | null) ?? triggerRef.current;
-      ensureSessionId();
-      if (messages.length === 0) {
-        setMessages([{ who: 'ai', text: labels.greeting }]);
-      }
-      setOpen(true);
+      openDialog();
       return;
     }
     closeDialog();
   }
+
+  useEffect(() => {
+    const onOpenRequest = () => {
+      openDialog();
+    };
+    window.addEventListener('reeltor:open-listing-chat', onOpenRequest);
+    return () => {
+      window.removeEventListener('reeltor:open-listing-chat', onOpenRequest);
+    };
+  }, [openDialog]);
 
   // Focus lifecycle: move focus into the dialog composer on open.
   useEffect(() => {
@@ -413,8 +547,9 @@ export function ListingChat({
     setTurnstileNonce((n) => n + 1);
   }, []);
 
-  async function send() {
-    const text = input.trim();
+  async function sendMessage(overrideText?: string) {
+    const isOverride = typeof overrideText === 'string';
+    const text = (overrideText ?? input).trim();
     if (!text || sending) return;
     // Honor the reset command before any token/network gate — it's a local-only
     // action and must work even before the first Turnstile token arrives.
@@ -425,10 +560,17 @@ export function ListingChat({
     if (needsToken) return;
     const sessionId = ensureSessionId();
     setError(false);
-    setMessages((prev) => [...prev, { who: 'buyer', text }]);
+    const optimistic: ChatMessage = { who: 'buyer', text };
+    // Remove exactly this bubble on failure: an agent reply may have arrived
+    // after it, so "drop the last one" could delete the wrong message.
+    const dropOptimistic = () =>
+      setMessages((prev) => prev.filter((m) => m !== optimistic));
+    setMessages((prev) => [...prev, optimistic]);
     // Clear immediately so the composer is ready for the next question while
     // the reply is in flight; restored on error so a retry costs nothing.
-    setInput('');
+    if (!isOverride) {
+      setInput('');
+    }
     setSending(true);
 
     const isFirst = !firstSent;
@@ -459,7 +601,7 @@ export function ListingChat({
         setTurnstileNonce((n) => n + 1);
         setError(true);
         setInput(text);
-        setMessages((prev) => prev.slice(0, -1));
+        dropOptimistic();
         return;
       }
       if (!res.ok) throw new Error(`status ${res.status}`);
@@ -470,11 +612,29 @@ export function ListingChat({
       const photos = Array.isArray(data.photos)
         ? data.photos.filter((p) => p && typeof p.url === 'string' && typeof p.alt === 'string')
         : [];
-      if (data.reply || photos.length > 0) {
-        setMessages((prev) => [
-          ...prev,
-          { who: 'ai', text: data.reply ?? '', photos },
-        ]);
+      const offeredSlots = Array.isArray(data.offeredSlots)
+        ? data.offeredSlots.filter(
+            (s): s is OfferedSlot =>
+              Boolean(s) &&
+              typeof s.index === 'number' &&
+              typeof s.startAt === 'string' &&
+              typeof s.label === 'string',
+          )
+        : [];
+      if (data.reply || photos.length > 0 || offeredSlots.length > 0) {
+        const reply: ChatMessage = {
+          who: 'ai',
+          text: data.reply ?? '',
+          photos,
+          ...(offeredSlots.length > 0 ? { offeredSlots } : {}),
+        };
+        setMessages((prev) => {
+          // The live stream can deliver this same reply before the POST returns.
+          const last = prev[prev.length - 1];
+          return last?.id && last.who === 'ai' && last.text === reply.text.trim()
+            ? [...prev.slice(0, -1), { ...reply, id: last.id }]
+            : [...prev, reply];
+        });
         if (data.captured) setShowContinueWa(true);
         setRemaining(typeof data.remaining === 'number' ? data.remaining : null);
       }
@@ -490,7 +650,7 @@ export function ListingChat({
       // retry doesn't duplicate it.
       setError(true);
       setInput(text);
-      setMessages((prev) => prev.slice(0, -1));
+      dropOptimistic();
     } finally {
       setSending(false);
     }
@@ -498,7 +658,7 @@ export function ListingChat({
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    void send();
+    void sendMessage();
   }
 
   async function submitContact(e: React.FormEvent) {
@@ -524,6 +684,7 @@ export function ListingChat({
           listingSlug,
           name,
           phone,
+          locale,
           hp,
         }),
       });
@@ -586,22 +747,7 @@ export function ListingChat({
         if (msg) incoming.push(msg);
       }
       if (incoming.length === 0) return;
-      setMessages((prev) => {
-        const existingIds = new Set(prev.map((m) => m.id).filter(Boolean));
-        const deduped = incoming.filter((m) => {
-          if (m.id && existingIds.has(m.id)) return false;
-          // Avoid duplicating optimistic buyer/ai messages already in local state without server ids.
-          if (
-            !existingIds.size &&
-            prev.some((p) => !p.id && p.who === m.who && p.text === m.text)
-          ) {
-            return false;
-          }
-          return true;
-        });
-        if (deduped.length === 0) return prev;
-        return [...prev, ...deduped];
-      });
+      setMessages((prev) => mergeServerMessages(prev, incoming));
     };
 
     const appendLiveEvent = (dto: IncomingWebMessageDto) => {
@@ -614,16 +760,7 @@ export function ListingChat({
       if (!msg) return;
       // For live SSE events, always render manual agent replies (including media-only),
       // and hydrate prior buyer/AI turns on initial replay without duplicating local optimistic bubbles.
-      setMessages((prev) => {
-        if (msg.id && prev.some((m) => m.id === msg.id)) return prev;
-        if (
-          msg.who !== 'agent' &&
-          prev.some((m) => !m.id && m.who === msg.who && m.text === msg.text)
-        ) {
-          return prev;
-        }
-        return [...prev, msg];
-      });
+      setMessages((prev) => mergeServerMessages(prev, [msg]));
     };
 
     const startPolling = () => {
@@ -692,6 +829,28 @@ export function ListingChat({
   }, [messages, open, sending, captureReason, showContinueWa, remaining]);
 
   const showCapture = captureReason !== null;
+  const quickPrompts = (
+    labels.quickPrompts && labels.quickPrompts.length > 0
+      ? labels.quickPrompts
+      : defaultQuickPrompts(locale)
+  ).slice(0, 3);
+  const showQuickPrompts =
+    messages.length === 1 &&
+    messages[0]?.who === 'ai' &&
+    !sending &&
+    !showCapture;
+  const effectiveCaptureTitle =
+    !waUrl && !demo
+      ? (labels.captureTitleNoWa ?? labels.captureTitle)
+      : labels.captureTitle;
+  const effectiveCapturePhonePlaceholder =
+    !waUrl && !demo
+      ? (labels.capturePhonePlaceholderNoWa ?? labels.capturePhonePlaceholder)
+      : labels.capturePhonePlaceholder;
+  const effectiveCaptureSubmit =
+    !waUrl && !demo
+      ? (labels.captureSubmitNoWa ?? labels.captureSubmit)
+      : labels.captureSubmit;
   const bottomPaddingClass = avoidMobileBottomBar
     ? '[padding-bottom:calc(6rem+env(safe-area-inset-bottom))] md:[padding-bottom:calc(1rem+env(safe-area-inset-bottom))]'
     : '[padding-bottom:calc(1rem+env(safe-area-inset-bottom))]';
@@ -776,10 +935,10 @@ export function ListingChat({
                     <div
                       className={
                         m.who === 'buyer'
-                          ? 'rounded-2xl rounded-br-sm bg-sand-200 px-3.5 py-2 text-sm leading-snug text-neutral-950'
+                          ? 'rounded-2xl rounded-br-sm bg-sand-200 whitespace-pre-line break-words px-3.5 py-2 text-sm leading-snug text-neutral-950'
                           : m.who === 'agent'
-                            ? 'rounded-2xl rounded-bl-sm border border-sand-300/30 bg-sand-300/[0.08] px-3.5 py-2 text-sm leading-snug text-sand-50'
-                            : 'rounded-2xl rounded-bl-sm border border-white/[0.08] bg-surface-elevated px-3.5 py-2 text-sm leading-snug text-neutral-200'
+                            ? 'rounded-2xl rounded-bl-sm border border-sand-300/30 bg-sand-300/[0.08] whitespace-pre-line break-words px-3.5 py-2 text-sm leading-snug text-sand-50'
+                            : 'rounded-2xl rounded-bl-sm border border-white/[0.08] bg-surface-elevated whitespace-pre-line break-words px-3.5 py-2 text-sm leading-snug text-neutral-200'
                       }
                     >
                       {m.text}
@@ -817,9 +976,63 @@ export function ListingChat({
                       ))}
                     </div>
                   )}
+                  {m.who === 'ai' && m.offeredSlots && m.offeredSlots.length > 0 && (
+                    <div
+                      data-testid="chat-offered-slots"
+                      className="flex flex-wrap gap-1.5 pt-1"
+                    >
+                      {m.offeredSlots.map((slot) => {
+                        const isLatest = i === messages.length - 1;
+                        return (
+                          <button
+                            key={`${slot.index}-${slot.startAt}`}
+                            type="button"
+                            disabled={sending || !isLatest}
+                            onClick={() => {
+                              const choice = String(slot.index);
+                              if (needsToken) {
+                                setInput(choice);
+                                inputRef.current?.focus();
+                                return;
+                              }
+                              void sendMessage(choice);
+                            }}
+                            className="rounded-full border border-sand-300/30 bg-sand-300/[0.08] px-3 py-1.5 text-xs font-medium text-sand-100 transition-colors duration-150 ease-out hover:border-sand-300/60 hover:bg-sand-300/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {slot.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
+
+            {showQuickPrompts && (
+              <div
+                data-testid="chat-quick-prompts"
+                className="flex flex-wrap gap-1.5 pt-1"
+              >
+                {quickPrompts.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    onClick={() => {
+                      if (needsToken) {
+                        setInput(prompt);
+                        inputRef.current?.focus();
+                        return;
+                      }
+                      void sendMessage(prompt);
+                    }}
+                    className="rounded-full border border-white/[0.12] bg-surface-elevated px-3 py-1.5 text-left text-xs font-medium text-neutral-200 transition-colors duration-150 ease-out hover:border-sand-300/40 hover:bg-surface-hover hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {sending && <TypingDots label={labels.typing} />}
 
@@ -837,7 +1050,7 @@ export function ListingChat({
             {showCapture && (
               <div className="border-t border-white/[0.08] pt-4">
                 <div className="text-sm font-medium text-neutral-100">
-                  {labels.captureTitle}
+                  {effectiveCaptureTitle}
                 </div>
                 <div className="mt-1 text-xs leading-relaxed text-neutral-400">
                   {labels.captureBody}
@@ -856,7 +1069,7 @@ export function ListingChat({
                   </button>
                 )}
                 {!demo && !contactLeft && (
-                  <form onSubmit={submitContact} className="mt-3 space-y-2.5">
+                  <form method="post" onSubmit={submitContact} className="mt-3 space-y-2.5">
                     <div className="grid gap-1.5">
                       <label htmlFor="listing-chat-capture-name" className="text-xs font-medium text-neutral-300">
                         {labels.captureNamePlaceholder}
@@ -873,14 +1086,14 @@ export function ListingChat({
                     </div>
                     <div className="grid gap-1.5">
                       <label htmlFor="listing-chat-capture-phone" className="text-xs font-medium text-neutral-300">
-                        {labels.capturePhonePlaceholder}
+                        {effectiveCapturePhonePlaceholder}
                       </label>
                       <input
                         id="listing-chat-capture-phone"
                         type="tel"
                         value={capturePhone}
                         onChange={(e) => setCapturePhone(e.target.value)}
-                        placeholder={labels.capturePhonePlaceholder}
+                        placeholder={effectiveCapturePhonePlaceholder}
                         autoComplete="tel"
                         aria-invalid={captureInvalid}
                         aria-describedby={captureInvalid ? 'listing-chat-capture-phone-error' : undefined}
@@ -916,7 +1129,7 @@ export function ListingChat({
                       disabled={captureSending}
                       className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-sand-200 px-4 py-2.5 text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/60 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      {labels.captureSubmit}
+                      {effectiveCaptureSubmit}
                     </button>
                   </form>
                 )}
@@ -925,6 +1138,9 @@ export function ListingChat({
                     href={waHref}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => {
+                      if (!demo) fireListingBeacon(listingId, 'wa_click');
+                    }}
                     className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-white/[0.1] bg-surface-elevated px-4 py-2.5 text-sm font-medium text-neutral-100 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/60"
                   >
                     {labels.continueWa}
@@ -950,6 +1166,9 @@ export function ListingChat({
                 href={waHref}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => {
+                  if (!demo) fireListingBeacon(listingId, 'wa_click');
+                }}
                 className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-sand-200 px-4 py-2.5 text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/60"
               >
                 {labels.continueWa}
@@ -962,7 +1181,7 @@ export function ListingChat({
           </div>
 
           {!showCapture && (
-            <form onSubmit={onSubmit} className="border-t border-white/[0.08] p-3">
+            <form method="post" onSubmit={onSubmit} className="border-t border-white/[0.08] p-3">
               {captchaRequired && !firstSent && (
                 <div className="mb-2 space-y-1.5">
                   {effectiveCaptchaProvider === 'altcha' ? (

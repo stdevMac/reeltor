@@ -1,21 +1,20 @@
 /**
  * Demo showcase media fallbacks.
  *
- * Production demo listings are seeded with R2 keys from CATALOGUE_AR. When the
+ * Demo listings are seeded with media keys from CATALOGUE_AR. When the
  * DB loses photo/video rows (partial seed, prune, migration drift), the public
  * /demo surfaces would otherwise render text-only cards with no gallery or
  * video tour — a hard trust break for the flagship product demo.
  *
- * Media objects themselves live on the public R2 CDN (same keys the seeder
- * uploads). This module rebuilds browser-fetchable URLs from the catalogue
- * without requiring private R2 credentials, matching canonical-sample-media.
+ * The files ship in public/samples/demo and the storage layer serves them, so
+ * these URLs work on every install, whatever storage it uses.
  */
 import {
   CATALOGUE_AR,
   findDemoListingSeed,
   type MarketCatalogue,
 } from '@reeltor/db';
-import { DEFAULT_CANONICAL_SAMPLE_PUBLIC_BASE_URL } from '@/lib/canonical-sample-media';
+import { SAMPLE_MEDIA_BASE_URL } from '@/lib/canonical-sample-media';
 import type { ChatLocale } from '@reeltor/conversation';
 
 export type DemoCataloguePhoto = {
@@ -31,30 +30,9 @@ export type DemoCatalogueVideo = {
   language: ChatLocale;
 };
 
-function publicBaseUrl(
-  configuredBase: string | null | undefined =
-    process.env.S3_PUBLIC_BASE_URL ?? process.env.R2_PUBLIC_BASE_URL,
-): string {
-  const candidate = configuredBase?.trim();
-  if (!candidate) return DEFAULT_CANONICAL_SAMPLE_PUBLIC_BASE_URL;
-  try {
-    const base = new URL(candidate);
-    if (base.protocol !== 'http:' && base.protocol !== 'https:') {
-      return DEFAULT_CANONICAL_SAMPLE_PUBLIC_BASE_URL;
-    }
-    return base.toString().replace(/\/+$/, '');
-  } catch {
-    return DEFAULT_CANONICAL_SAMPLE_PUBLIC_BASE_URL;
-  }
-}
-
-/** Non-expiring public URL for a catalogue R2 key (no private credentials). */
-export function demoCataloguePublicUrl(
-  r2Key: string,
-  configuredBase?: string | null,
-): string {
-  const encoded = r2Key.split('/').map(encodeURIComponent).join('/');
-  return `${publicBaseUrl(configuredBase)}/${encoded}`;
+/** Non-expiring same-origin URL: the app serves catalogue media itself. */
+export function demoCataloguePublicUrl(r2Key: string): string {
+  return `${SAMPLE_MEDIA_BASE_URL}/${r2Key.split('/').map(encodeURIComponent).join('/')}`;
 }
 
 /** Catalogue photo keys for a demo listing slug, or empty when unknown. */
@@ -100,12 +78,11 @@ export function demoCatalogueVideo(
 export function demoCatalogueCoverUrl(
   listingSlug: string,
   catalogue: MarketCatalogue = CATALOGUE_AR,
-  configuredBase?: string | null,
 ): string | null {
   const photos = demoCataloguePhotos(listingSlug, catalogue);
   const first = photos[0];
   if (!first) return null;
-  return demoCataloguePublicUrl(first.r2Key, configuredBase);
+  return demoCataloguePublicUrl(first.r2Key);
 }
 
 /**

@@ -248,12 +248,13 @@ export function listingJsonLd(
   agent: AgentProfileForJsonLd,
   photoUrlsAbsolute: string[],
   urlAbsolute: string,
+  locale?: string,
 ): ListingJsonLd {
   // Name: use the safe public title — never addressFull (private field).
   // publicListingTitle follows: addressPublicPart → "<PropType> in <neighborhood>"
   // → neighborhood → prettified slug.  The full address is attached
   // separately under `address` only when the agent has made it public.
-  const name = publicListingTitle(listing);
+  const name = publicListingTitle(listing, locale);
 
   const subtype = listing.propertyType ? propertyTypeToSchema(listing.propertyType) : null;
   const type: ListingJsonLd['@type'] = subtype

@@ -12,7 +12,7 @@ import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
 import { loadAgentProfilePage } from '@/lib/public-page-loaders';
 import { AgentProfileView } from '@/components/public/agent-profile-view';
 import { RouteMessagesProvider } from '@/components/route-messages';
-import { buildLocaleAlternates, publicHostName } from '@/lib/public-url';
+import { buildLocaleAlternates, publicOrigin } from '@/lib/public-url';
 import { buildPublicOpenGraph, PUBLIC_ROBOTS } from '@/lib/seo-og';
 import {
   itemListJsonLd,
@@ -122,7 +122,7 @@ export default async function StorefrontRootPage({
   ]);
   const productBrand = instance.productName || 'Realtor';
   const orgBrand = instance.companyName || productBrand;
-  const hostOrigin = `https://${publicHostName()}`;
+  const hostOrigin = publicOrigin();
   const siteOrgJsonLd = (
     <>
       <script

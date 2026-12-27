@@ -309,7 +309,7 @@ describe('findOrCreateConversation', () => {
     expect(row?.buyerJid).toBe('5491100000066@s.whatsapp.net');
   });
 
-  it('re-keys a promoted web conversation when booking with that phone', async () => {
+  it('keeps a live web chat reachable when its buyer books by phone', async () => {
     const userId = await seedUser();
     const [webConv] = await db
       .insert(conversations)
@@ -343,7 +343,8 @@ describe('findOrCreateConversation', () => {
       .select()
       .from(conversations)
       .where(eq(conversations.id, webConv.id));
-    expect(row?.buyerJid).toBe('5491100000077@s.whatsapp.net');
-    expect(row?.channel).toBe('whatsapp');
+    expect(result.buyerJid).toBe('5491100000077@s.whatsapp.net');
+    expect(row?.buyerJid).toBe('web:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+    expect(row?.channel).toBe('web');
   });
 });

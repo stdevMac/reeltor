@@ -91,7 +91,7 @@ vi.mock('@reeltor/listings', () => ({
   publicListingTitle: (listing: { addressPublicPart: string | null; slug: string }) =>
     listing.addressPublicPart ?? listing.slug,
   getReadyVideoForListing: async () => null,
-  listPublicListingPhotos: async () => [],
+  listPublicListingPhotosById: async () => [],
   getMarketProfile: () => ({ areaUnit: 'sqft', code: 'US' }),
   resolveMarket: () => 'US',
   computePricePerArea: () => null,
@@ -112,6 +112,7 @@ vi.mock('@/lib/wa-deep-link', () => ({ buildWaUrl: () => 'https://wa.me/test' })
 vi.mock('@/lib/public-url', () => ({
   publicProfileUrlAbsolute: (slug: string) => `https://example.com/u/${slug}`,
   publicHostName: () => 'example.com',
+  publicOrigin: () => 'https://example.com',
   buildLocaleAlternates: (locale: string, path: string) => ({
     canonical: `https://example.com/${locale}${path}`,
   }),
@@ -183,10 +184,12 @@ describe('public listing chat labels', () => {
     });
     const chatElement = findElementByType(tree, ListingChatMock);
     const labels = chatElement?.props.labels as
-      | { remainingLabel?: string }
+      | { remainingLabel?: string; captureTitleNoWa?: string }
       | undefined;
 
     expect(labels?.remainingLabel).toBe('{count} questions left');
+    // Agents without WhatsApp must not ask the buyer for a WhatsApp number.
+    expect(labels?.captureTitleNoWa).toBe('publicListing.chat.captureTitleNoWa');
   });
 
   it('passes the remaining-count template from the shared listing detail view', async () => {
@@ -292,9 +295,11 @@ describe('public listing chat labels', () => {
 
     const chatElement = findElementByType(tree, ListingChatMock);
     const labels = chatElement?.props.labels as
-      | { remainingLabel?: string }
+      | { remainingLabel?: string; captureTitleNoWa?: string }
       | undefined;
 
     expect(labels?.remainingLabel).toBe('{count} questions left');
+    // Agents without WhatsApp must not ask the buyer for a WhatsApp number.
+    expect(labels?.captureTitleNoWa).toBe('publicListing.chat.captureTitleNoWa');
   });
 });

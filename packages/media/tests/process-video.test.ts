@@ -795,3 +795,23 @@ describe('processVideo — default $0 slideshow engine skips AI disclosure', () 
     }
   });
 });
+
+describe('processVideo — optional narration', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('still delivers the video when the TTS provider fails', async () => {
+    const { generateVoiceover } = await import('../src/voiceover');
+    const { assemble } = await import('../src/assemble');
+    vi.mocked(generateVoiceover).mockRejectedValueOnce(new Error('elevenlabs 503'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockVideoRow({ voiceover: true });
+
+    await expect(processVideo('vid-1')).resolves.toBeUndefined();
+
+    expect(vi.mocked(assemble).mock.calls[0]![0].voiceoverMp3).toBeUndefined();
+    expect(mockPersistVideoOutputs).toHaveBeenCalled();
+    error.mockRestore();
+  });
+});

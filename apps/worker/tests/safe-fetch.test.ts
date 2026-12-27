@@ -11,6 +11,20 @@ import {
 } from '../src/safe-fetch';
 
 describe('isPrivateIp', () => {
+  it.each([
+    '::7f00:1', // IPv4-compatible loopback
+    '0:0:0:0:0:0:0:1',
+    '2002:7f00:1::', // 6to4 loopback
+    '2002:a9fe:a9fe::1', // 6to4 metadata address
+    'ff02::1',
+    'fec0::1',
+    '224.0.0.1',
+    '255.255.255.255',
+    '198.18.0.1',
+  ])('refuses %s', (ip) => {
+    expect(isPrivateIp(ip)).toBe(true);
+  });
+
   it('flags loopback', () => {
     expect(isPrivateIp('127.0.0.1')).toBe(true);
     expect(isPrivateIp('127.255.255.254')).toBe(true);

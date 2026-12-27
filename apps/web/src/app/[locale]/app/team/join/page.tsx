@@ -24,6 +24,16 @@ import { formatLocalDate } from '@/lib/day-range';
 
 export const dynamic = 'force-dynamic';
 
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: 'nav' });
+  return { title: t('team') };
+}
+
 function roleLabelKey(role: OrgRole): 'roleManager' | 'roleAgent' | 'roleViewer' {
   if (role === 'manager') return 'roleManager';
   if (role === 'viewer') return 'roleViewer';

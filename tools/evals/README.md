@@ -6,7 +6,6 @@ buildPrompt → classifyResponse pipeline). See
 
 It also includes a compact promptfoo harness for marketing captions
 (`promptfoo-marketing.yaml`) and dual-chatbot assistant evals
-(`promptfoo-assistant.yaml` / `pnpm eval:assistant:live`) that exercise the
 real `@reeltor/agent` loop with intent-tagged cases in `cases/assistant/`.
 
 `promptfoo-messages-compare.yaml` is a non-CI bakeoff for the production
@@ -88,6 +87,4 @@ The sampler lives in `src/build-gate-cases.ts` and is deterministic (file order,
 - `EVAL_CASE_LIMIT=10 pnpm -F @reeltor/evals eval:messages:compare:live` — cheap smoke of the first 10 cases per model when promptfoo's sqlite native module is broken locally
 - `EVAL_PROVIDER_FILTER='luna|gemini' EVAL_CASE_FILTER='pets|hidden defect' EVAL_OUTPUT_PATH=messages-compare-targeted-results.json pnpm -F @reeltor/evals eval:messages:compare:live` — focused live canary without overwriting the full comparison artifact
 - `pnpm -F @reeltor/evals eval:marketing` — live marketing-caption eval run (needs OPENROUTER_API_KEY)
-- `pnpm -F @reeltor/evals eval:assistant:live` — live Sales/Ops assistant eval (needs OPENROUTER_API_KEY; use this if promptfoo sqlite fails on Node version mismatch)
-- `pnpm -F @reeltor/evals eval:assistant` — promptfoo wrapper (same cases; requires working better-sqlite3)
 - `pnpm -F @reeltor/evals eval:report` — per-class precision/recall + baseline gate

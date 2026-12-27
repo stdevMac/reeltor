@@ -116,3 +116,20 @@ describe('runOwnerReportSweep', () => {
     expect(await runOwnerReportSweep(d)).toEqual({ sent: 0, listings: 0, costUsd: 0 });
   });
 });
+
+describe('formatOwnerReportEmail escaping', () => {
+  it('escapes listing, agent and model text in the HTML body', () => {
+    const mail = formatOwnerReportEmail({
+      locale: 'en',
+      agentName: "R&D <b>Ana</b> $& $'",
+      reports: [
+        {
+          stats: { ...STATS, listingLabel: '<img src=x>' },
+          commentary: '<script>alert(1)</script>',
+        },
+      ],
+    });
+    expect(mail.bodyHtml).not.toMatch(/<(?:img|script|b>Ana)/i);
+    expect(mail.bodyHtml).toContain("R&amp;D &lt;b&gt;Ana&lt;/b&gt; $&amp; $'");
+  });
+});

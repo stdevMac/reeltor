@@ -9,7 +9,6 @@ import {
   resolveOpsPermissions,
   createOpsReadHandlers,
   getWorkflow,
-  budgetFailureResponse,
   defaultFailureResponse,
   localizeAgentResponse,
 } from '../src/index';
@@ -158,16 +157,8 @@ describe('ops RBAC helpers', () => {
   });
 });
 
-describe('budgetFailureResponse', () => {
-  it('localizes the demo CTA href', () => {
-    expect(budgetFailureResponse('es-AR').actions[0]?.href).toBe('/es-AR#demo');
-    expect(budgetFailureResponse('pt-BR').actions[0]?.href).toBe('/pt-BR#demo');
-  });
-
-  it('localizes visible budget and default failure copy', () => {
-    expect(budgetFailureResponse('es').actions[0]?.label).toBe('Reservar demo');
-    expect(budgetFailureResponse('es').actions[0]?.href).toBe('/es-AR#demo');
-    expect(budgetFailureResponse('pt-BR').follow_ups[0]).toBe('Quanto custa o Realtor?');
+describe('defaultFailureResponse', () => {
+  it('localizes the visible copy', () => {
     expect(defaultFailureResponse('es-AR').answer).toContain('problemas para responder');
   });
 });
@@ -180,28 +171,28 @@ describe('localizeAgentResponse', () => {
         steps: [],
         actions: [
           {
-            label: 'See pricing',
-            href: '/en/pricing',
+            label: 'Open Settings',
+            href: '/en/app/settings',
             kind: 'navigate',
             disabled: false,
             disabled_reason: null,
           },
           {
-            label: 'Book a demo',
-            href: '/en#demo',
+            label: 'Open Inbox',
+            href: '/en/app/inbox',
             kind: 'contact',
             disabled: false,
             disabled_reason: null,
           },
         ],
-        follow_ups: ['Compare to manual WhatsApp'],
+        follow_ups: ['What should I set up first?'],
       },
       'pt-BR',
     );
-    expect(out.actions[0]?.label).toBe('Ver preços');
-    expect(out.actions[0]?.href).toBe('/pt-BR/pricing');
-    expect(out.actions[1]?.label).toBe('Agendar demo');
-    expect(out.actions[1]?.href).toBe('/pt-BR#demo');
-    expect(out.follow_ups[0]).toBe('Comparar com WhatsApp manual');
+    expect(out.actions[0]?.label).toBe('Abrir Configurações');
+    expect(out.actions[0]?.href).toBe('/pt-BR/app/settings');
+    expect(out.actions[1]?.label).toBe('Abrir Inbox');
+    expect(out.actions[1]?.href).toBe('/pt-BR/app/inbox');
+    expect(out.follow_ups[0]).toBe('O que configuro primeiro?');
   });
 });

@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import {
   DeliveryUnknownError,
+  isTelegramPeerJid,
   jidToTelegramChatId,
   telegramChatIdToJid,
   type ConnectionHandler,
@@ -307,8 +308,12 @@ export class TelegramTransport implements MessagingTransport {
     body?: Record<string, unknown>,
     opts?: { signal?: AbortSignal; timeoutMs?: number },
   ): Promise<T> {
-    const signal =
-      opts?.signal ?? AbortSignal.timeout(opts?.timeoutMs ?? this.timeoutMs);
+    // Always bound the call: a half-open socket would otherwise hang the poll
+    // loop until the process restarts.
+    const timeout = AbortSignal.timeout(opts?.timeoutMs ?? this.timeoutMs);
+    const signal = opts?.signal
+      ? AbortSignal.any([opts.signal, timeout])
+      : timeout;
     let res: Response;
     try {
       res = await this.fetchImpl(this.endpoint(method), {
@@ -612,7 +617,7 @@ export class TelegramTransport implements MessagingTransport {
       this.pendingInbound = [];
       void (async () => {
         for (const wire of queued) await this.dispatchWire(wire);
-      })();
+      })().catch((err) => this.onError?.(err));
     }
   }
 
@@ -626,6 +631,11 @@ export class TelegramTransport implements MessagingTransport {
 
   async deliverInbound(wire: InboundWireMessage): Promise<boolean> {
     if (!this.connected || this.messageHandlers.length === 0) return false;
+    // A WhatsApp message waits for its own transport; answering it here would
+    // send to a phone number as if it were a Telegram chat.
+    if (wire.channel !== 'telegram' && !isTelegramPeerJid(wire.fromE164)) {
+      return false;
+    }
     await this.dispatchWire(wire);
     return true;
   }

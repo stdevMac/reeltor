@@ -7,7 +7,8 @@
  * report can never quote three different medians for the same week.
  *
  * Market-agnostic by construction: "source" is whatever `conversations.channel`
- * says. A future channel (a portal webhook, a CTWA ad click) shows up as its own
+ * says, except leads from the public booking form: their thread is keyed to a
+ * phone number (channel 'whatsapp') although they came from the web. A future channel (a portal webhook, a CTWA ad click) shows up as its own
  * row with no code change here and no market privileged over another.
  */
 import { and, count, desc, eq, gte, isNotNull, lt, sql } from 'drizzle-orm';
@@ -30,6 +31,8 @@ export interface AgentReport {
   leadsTotal: number;
   leadsBySource: LeadSourceCount[];
   viewingsBooked: number;
+  /** Leads with at least one viewing: a lead that books twice counts once. */
+  leadsWithViewing: number;
   /** Whole percent of leads that produced a viewing. Null when no leads. */
   leadToViewingPct: number | null;
   firstResponse: SpeedToLead;
@@ -67,16 +70,21 @@ export async function loadAgentReport(
     lt(leads.createdAt, opts.until),
   );
 
+  const source = sql<string>`CASE WHEN ${leads.preferences}->>'source' = 'viewing_request' THEN 'web' ELSE COALESCE(${conversations.channel}, 'direct') END`;
+
   const [bySource, viewingRows, outcomeRows, samples] = await Promise.all([
     db
       .select({
-        source: sql<string>`COALESCE(${conversations.channel}, 'direct')`,
+        source,
         leads: count(),
+        withViewing: sql<number>`count(*) FILTER (WHERE EXISTS (
+          SELECT 1 FROM ${viewings} WHERE ${viewings.conversationId} = ${leads.conversationId}
+        ))::int`,
       })
       .from(leads)
       .leftJoin(conversations, eq(conversations.id, leads.conversationId))
       .where(leadWindow)
-      .groupBy(sql`COALESCE(${conversations.channel}, 'direct')`)
+      .groupBy(source)
       .orderBy(desc(count())),
     db
       .select({ c: sql<number>`count(*)::int` })
@@ -106,6 +114,7 @@ export async function loadAgentReport(
   ]);
 
   const leadsTotal = bySource.reduce((sum, r) => sum + Number(r.leads), 0);
+  const leadsWithViewing = bySource.reduce((sum, r) => sum + r.withViewing, 0);
   const viewingsBooked = viewingRows[0]?.c ?? 0;
   const attended = outcomeRows[0]?.attended ?? 0;
   const noShows = outcomeRows[0]?.noShow ?? 0;
@@ -114,7 +123,8 @@ export async function loadAgentReport(
     leadsTotal,
     leadsBySource: bySource.map((r) => ({ source: r.source, leads: Number(r.leads) })),
     viewingsBooked,
-    leadToViewingPct: conversionPct(viewingsBooked, leadsTotal),
+    leadsWithViewing,
+    leadToViewingPct: conversionPct(leadsWithViewing, leadsTotal),
     firstResponse: summarizeSpeedToLead(samples),
     viewingsWithOutcome: attended + noShows,
     noShows,

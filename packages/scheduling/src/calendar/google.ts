@@ -242,6 +242,18 @@ export const googleCalendarProvider: GoogleProvider = {
       throw new Error(`google freeBusy failed (${res.status}): ${text}`);
     }
     const body = await res.json().catch(() => null);
+    // Google answers 200 with a per-calendar `errors` array when it could not
+    // read a calendar. Treating that as "no events" would wipe the cached busy
+    // blocks and open the agent's booked hours, so surface it as a failure.
+    const calendars = (body as { calendars?: Record<string, { errors?: Array<{ reason?: string }> }> } | null)
+      ?.calendars;
+    for (const cal of Object.values(calendars ?? {})) {
+      if (cal?.errors?.length) {
+        throw new Error(
+          `google freeBusy calendar error: ${cal.errors[0]?.reason ?? 'unknown'}`,
+        );
+      }
+    }
     return parseGoogleFreeBusy(body);
   },
 
@@ -259,17 +271,24 @@ export const googleCalendarProvider: GoogleProvider = {
       },
     };
     const existing = args.event.externalEventId;
-    const url = existing
-      ? `https://www.googleapis.com/calendar/v3/calendars/${calId}/events/${encodeURIComponent(existing)}`
-      : `https://www.googleapis.com/calendar/v3/calendars/${calId}/events`;
-    const res = await fetchImpl(url, {
-      method: existing ? 'PATCH' : 'POST',
-      headers: {
-        authorization: `Bearer ${args.tokens.accessToken}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(body),
-    });
+    const collectionUrl = `https://www.googleapis.com/calendar/v3/calendars/${calId}/events`;
+    const send = (url: string, method: 'PATCH' | 'POST') =>
+      fetchImpl(url, {
+        method,
+        headers: {
+          authorization: `Bearer ${args.tokens.accessToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+    let res = existing
+      ? await send(`${collectionUrl}/${encodeURIComponent(existing)}`, 'PATCH')
+      : await send(collectionUrl, 'POST');
+    // The agent deleted the event by hand (or it lived in a calendar they have
+    // since replaced): recreate it, or every later sync of this viewing fails.
+    if (existing && (res.status === 404 || res.status === 410)) {
+      res = await send(collectionUrl, 'POST');
+    }
     if (!res.ok) {
       const text = await res.text().catch(() => '');
       throw new Error(`google upsertEvent failed (${res.status}): ${text}`);

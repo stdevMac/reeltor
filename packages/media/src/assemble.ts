@@ -355,16 +355,19 @@ export function totalWithCard(bodyDuration: number): number {
  * caller should use `0:v` directly.
  *
  * When `beatTimestamps` are provided, each transition offset is snapped to the
- * nearest beat within `BEAT_SNAP_TOLERANCE` seconds for a music-synced feel. */
+ * nearest earlier beat within `BEAT_SNAP_TOLERANCE` seconds for a music-synced
+ * feel. A later beat is never used: by then the outgoing clip has too few frames
+ * left to cover the transition. `duration` is the real length of the chain, which
+ * a snap shortens, and is what the closing card and audio must be timed to. */
 export function buildXfadeChain(
   clipDurations: number[],
   beatTimestamps?: number[],
-): { finalLabel: string; segments: string[] } {
+): { finalLabel: string; segments: string[]; duration: number } {
   if (clipDurations.length === 0) {
     throw new Error('buildXfadeChain: no clips');
   }
   if (clipDurations.length === 1) {
-    return { finalLabel: '0:v', segments: [] };
+    return { finalLabel: '0:v', segments: [], duration: clipDurations[0]! };
   }
   const segments: string[] = [];
   let prevLabel = '0:v';
@@ -376,15 +379,20 @@ export function buildXfadeChain(
     // before the new clip is fully revealed.
     let offset = Math.max(0, cumulative - TRANSITION_SECONDS);
     if (beatTimestamps && beatTimestamps.length > 0) {
-      offset = snapToBeat(offset, beatTimestamps, BEAT_SNAP_TOLERANCE);
+      const latest = offset;
+      offset = snapToBeat(
+        offset,
+        beatTimestamps.filter((b) => b <= latest),
+        BEAT_SNAP_TOLERANCE,
+      );
     }
     segments.push(
       `[${prevLabel}][${i}:v]xfade=transition=${TRANSITION_NAME}:duration=${TRANSITION_SECONDS}:offset=${offset.toFixed(3)}[${out}]`,
     );
     prevLabel = out;
-    cumulative = cumulative + clipDurations[i]! - TRANSITION_SECONDS;
+    cumulative = offset + clipDurations[i]!;
   }
-  return { finalLabel: prevLabel, segments };
+  return { finalLabel: prevLabel, segments, duration: cumulative };
 }
 
 const ASPECTS: ClosingAspect[] = ['16:9', '9:16', '1:1'];
@@ -472,13 +480,11 @@ export async function assemble(inputs: AssembleInputs): Promise<AssembleOutputs>
       const clipDurations = await Promise.all(
         clips.map(async (p) => (await probeClip(p)).durationSeconds),
       );
-      const { finalLabel: label, segments: xfadeSegments } = buildXfadeChain(
-        clipDurations,
-        inputs.beatTimestamps,
-      );
-      const duration =
-        clipDurations.reduce((a, b) => a + b, 0) -
-        (clipDurations.length - 1) * TRANSITION_SECONDS;
+      const {
+        finalLabel: label,
+        segments: xfadeSegments,
+        duration,
+      } = buildXfadeChain(clipDurations, inputs.beatTimestamps);
 
       const overlayIdx = clips.length;
       const parts = [...xfadeSegments];

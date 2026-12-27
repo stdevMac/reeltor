@@ -193,9 +193,10 @@ Requirements: Node.js `>= 22`, `pnpm >= 9`, Docker (for PostgreSQL 16 + Redis 7)
 and local `ffmpeg` (optional, for video rendering).
 
 ```sh
-# 1. Start local Postgres 16 + Redis 7 (and optional Mailpit)
+# 1. Start local Postgres 16 + Redis 7 (and optional Mailpit).
+#    `docker compose up -d` without names also runs web + worker in containers.
 cp .env.example .env
-docker compose up -d
+docker compose up -d postgres redis mailpit
 
 # 2. Install workspace dependencies and run genesis migration
 pnpm install

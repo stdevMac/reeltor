@@ -118,7 +118,8 @@ export async function handlePublicMcpRequest(
   const origin = ctx.baseUrl.replace(/\/$/, '');
   const locale = ctx.locale ?? defaultLocale;
 
-  if (req.method === 'notifications/initialized' || req.method === 'notifications/cancelled') {
+  // JSON-RPC: a notification never gets a response, whatever its name.
+  if (req.method.startsWith('notifications/')) {
     return null;
   }
 

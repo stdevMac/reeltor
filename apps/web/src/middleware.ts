@@ -72,9 +72,9 @@ function isI18nManagedPath(pathname: string): boolean {
 function cspHeader(): string {
   return buildCspHeader({
     isDev: process.env.NODE_ENV === 'development',
-    r2Endpoint: process.env.S3_ENDPOINT ?? process.env.R2_ENDPOINT,
+    r2Endpoint: process.env.S3_ENDPOINT || process.env.R2_ENDPOINT,
     r2PublicBaseUrl:
-      process.env.S3_PUBLIC_BASE_URL ?? process.env.R2_PUBLIC_BASE_URL,
+      process.env.S3_PUBLIC_BASE_URL || process.env.R2_PUBLIC_BASE_URL,
   });
 }
 

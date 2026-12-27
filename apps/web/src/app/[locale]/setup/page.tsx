@@ -1,16 +1,25 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
-import { setRequestLocale } from 'next-intl/server';
-import { getSettings, isSettingsLocked, needsInitialSetup } from '@reeltor/db';
+import { getTranslations, setRequestLocale } from 'next-intl/server';
+import { getSetting, getSettings, isSettingsLocked, needsInitialSetup } from '@reeltor/db';
 import { SetupWizard } from './_components/setup-wizard';
 
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = {
-  title: 'Setup',
-  robots: { index: false, follow: false },
-  alternates: { canonical: null },
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: 'setup' });
+  const brand = (await getSetting('PRODUCT_NAME').catch(() => undefined)) ?? 'Realtor';
+  return {
+    title: { absolute: t('metaTitle', { brand }) },
+    robots: { index: false, follow: false },
+    alternates: { canonical: null },
+  };
+}
 
 export default async function SetupPage({
   params,

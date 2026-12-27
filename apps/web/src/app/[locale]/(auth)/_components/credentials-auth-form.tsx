@@ -54,7 +54,7 @@ export function CredentialsSignInForm({
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-3.5">
+    <form method="post" onSubmit={onSubmit} className="flex flex-col gap-3.5">
       {error && (
         <div
           role="alert"
@@ -80,9 +80,17 @@ export function CredentialsSignInForm({
         />
       </div>
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="cred-password" className="text-sm font-medium text-neutral-300">
-          {t('passwordLabel')}
-        </label>
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor="cred-password" className="text-sm font-medium text-neutral-300">
+            {t('passwordLabel')}
+          </label>
+          <Link
+            href={`/${locale}/forgot-password`}
+            className="text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100"
+          >
+            {t('forgotPasswordCta')}
+          </Link>
+        </div>
         <input
           id="cred-password"
           type="password"
@@ -111,16 +119,19 @@ export function CredentialsRegisterForm({
   callbackUrl,
   registrationMode,
   initialInviteCode = '',
+  teamInvite,
 }: {
   locale: string;
   callbackUrl: string;
   registrationMode: RegistrationMode;
   initialInviteCode?: string;
+  /** Set when the visitor followed a team join link: no invite code needed. */
+  teamInvite?: { token: string; email: string };
 }) {
   const router = useRouter();
   const t = useTranslations('auth');
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(teamInvite?.email ?? '');
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState(initialInviteCode);
   const [pending, setPending] = useState(false);
@@ -149,10 +160,9 @@ export function CredentialsRegisterForm({
   }
 
   const pwRules = checkPasswordRules(password);
-  const needsInvite = registrationMode === 'invite';
+  const needsInvite = registrationMode === 'invite' && !teamInvite;
 
-  function mapRegisterError(code?: string, message?: string): string {
-    if (message && !/^[a-z0-9_]+$/.test(message)) return message;
+  function mapRegisterError(code?: string): string {
     switch (code) {
       case 'email_already_registered':
         return t('credentials.errorEmailTaken');
@@ -163,6 +173,8 @@ export function CredentialsRegisterForm({
       case 'invalid_invite':
       case 'invite_invalid':
       case 'invite_expired':
+      case 'invite_used':
+      case 'invite_email_mismatch':
       case 'invite_required':
         return t('credentials.errorInvalidInvite');
       case 'registration_closed':
@@ -190,16 +202,18 @@ export function CredentialsRegisterForm({
           password,
           name: name.trim() || undefined,
           inviteCode: inviteCode.trim() || undefined,
+          teamInvite: teamInvite?.token,
           locale: normalizedLocale,
         }),
       });
 
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as {
-          error?: string;
-          message?: string;
-        };
-        setError(mapRegisterError(data.error, data.message));
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (data.error === 'setup_required') {
+          router.replace(`/${locale}/setup`);
+          return;
+        }
+        setError(mapRegisterError(data.error));
         setPending(false);
         return;
       }
@@ -224,7 +238,7 @@ export function CredentialsRegisterForm({
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-3.5">
+    <form method="post" onSubmit={onSubmit} className="flex flex-col gap-3.5">
       {needsInvite && (
         <div className="rounded-xl border border-sand-300/20 bg-sand-300/[0.05] px-3.5 py-2.5 text-xs text-sand-100">
           {t('inviteCodeHint')}
@@ -281,6 +295,7 @@ export function CredentialsRegisterForm({
         <input
           id="reg-email"
           type="email"
+          readOnly={Boolean(teamInvite)}
           name="email"
           required
           autoComplete="email"
@@ -328,6 +343,258 @@ export function CredentialsRegisterForm({
         className={`${APP_BTN_PRIMARY} mt-1 min-h-11 w-full`}
       >
         {pending ? t('creatingAccount') : t('passwordSignUpCta')}
+      </button>
+    </form>
+  );
+}
+
+export function ForgotPasswordForm({ locale }: { locale: string }) {
+  const t = useTranslations('auth');
+  const [email, setEmail] = useState('');
+  const [pending, setPending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setPending(true);
+    try {
+      const normalizedLocale =
+        locale === 'es-AR' || locale === 'pt-BR' || locale === 'en' ? locale : 'en';
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          locale: normalizedLocale,
+        }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(
+          data.error === 'rate_limited'
+            ? t('credentials.errorRateLimited')
+            : t('forgotPassword.errorGeneric'),
+        );
+        setPending(false);
+        return;
+      }
+      setSent(true);
+      setPending(false);
+    } catch {
+      setError(t('forgotPassword.errorNetwork'));
+      setPending(false);
+    }
+  }
+
+  if (sent) {
+    return (
+      <div className={`${APP_CARD} space-y-4`}>
+        <p className="text-sm leading-relaxed text-neutral-200">
+          {t('forgotPassword.sentBody')}
+        </p>
+        <Link
+          href={`/${locale}/sign-in`}
+          className={`${APP_BTN_PRIMARY} w-full`}
+        >
+          {t('credentials.backToSignIn')}
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <form method="post" onSubmit={onSubmit} className="flex flex-col gap-3.5">
+      {error && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-300/25 bg-rose-400/[0.08] px-4 py-3 text-sm leading-relaxed text-rose-100"
+        >
+          {error}
+        </div>
+      )}
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="forgot-email" className="text-sm font-medium text-neutral-300">
+          {t('emailLabel')}
+        </label>
+        <input
+          id="forgot-email"
+          type="email"
+          name="email"
+          required
+          autoComplete="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder={t('emailPlaceholder')}
+          className={`${APP_INPUT} py-2.5`}
+        />
+      </div>
+      <button
+        type="submit"
+        disabled={pending}
+        className={`${APP_BTN_PRIMARY} mt-1 min-h-11 w-full`}
+      >
+        {pending ? t('forgotPassword.sending') : t('forgotPassword.submit')}
+      </button>
+    </form>
+  );
+}
+
+export function ResetPasswordForm({
+  locale,
+  token,
+}: {
+  locale: string;
+  token: string;
+}) {
+  const t = useTranslations('auth');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [pending, setPending] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!token) {
+    return (
+      <div className={`${APP_CARD} space-y-4`}>
+        <p className="text-sm leading-relaxed text-rose-100">
+          {t('resetPassword.errorInvalidToken')}
+        </p>
+        <Link
+          href={`/${locale}/forgot-password`}
+          className={`${APP_BTN_PRIMARY} w-full`}
+        >
+          {t('resetPassword.requestNewLink')}
+        </Link>
+      </div>
+    );
+  }
+
+  if (done) {
+    return (
+      <div className={`${APP_CARD} space-y-4`}>
+        <p className="text-sm leading-relaxed text-emerald-200">
+          {t('resetPassword.successBody')}
+        </p>
+        <Link
+          href={`/${locale}/sign-in`}
+          className={`${APP_BTN_PRIMARY} w-full`}
+        >
+          {t('resetPassword.signInCta')}
+        </Link>
+      </div>
+    );
+  }
+
+  const pwRules = checkPasswordRules(password);
+  const mismatch = confirmPassword.length > 0 && password !== confirmPassword;
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (password !== confirmPassword) {
+      setError(t('resetPassword.errorMismatch'));
+      return;
+    }
+    setError(null);
+    setPending(true);
+    try {
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, password }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        switch (data.error) {
+          case 'weak_password':
+            setError(t('passwordPolicyHint'));
+            break;
+          case 'rate_limited':
+            setError(t('credentials.errorRateLimited'));
+            break;
+          case 'invalid_or_expired_token':
+            setError(t('resetPassword.errorInvalidToken'));
+            break;
+          default:
+            setError(t('resetPassword.errorGeneric'));
+        }
+        setPending(false);
+        return;
+      }
+      setDone(true);
+      setPending(false);
+    } catch {
+      setError(t('resetPassword.errorNetwork'));
+      setPending(false);
+    }
+  }
+
+  return (
+    <form method="post" onSubmit={onSubmit} className="flex flex-col gap-3.5">
+      {error && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-300/25 bg-rose-400/[0.08] px-4 py-3 text-sm leading-relaxed text-rose-100"
+        >
+          {error}
+        </div>
+      )}
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="reset-password" className="text-sm font-medium text-neutral-300">
+          {t('passwordLabel')}
+        </label>
+        <input
+          id="reset-password"
+          type="password"
+          name="password"
+          required
+          autoComplete="new-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder={t('newPasswordPlaceholder')}
+          className={`${APP_INPUT} py-2.5`}
+        />
+        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+          <span
+            className={`inline-flex items-center gap-1 ${pwRules.lenOk ? 'text-emerald-300' : 'text-neutral-400'}`}
+          >
+            {pwRules.lenOk ? <Check size={12} weight="bold" /> : <Circle size={10} />}
+            {t('credentials.ruleLength')}
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 ${pwRules.distinctOk ? 'text-emerald-300' : 'text-neutral-400'}`}
+          >
+            {pwRules.distinctOk ? <Check size={12} weight="bold" /> : <Circle size={10} />}
+            {t('credentials.ruleDistinct')}
+          </span>
+        </div>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="reset-confirm-password" className="text-sm font-medium text-neutral-300">
+          {t('confirmPasswordLabel')}
+        </label>
+        <input
+          id="reset-confirm-password"
+          type="password"
+          name="confirmPassword"
+          required
+          autoComplete="new-password"
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          placeholder={t('confirmPasswordPlaceholder')}
+          className={`${APP_INPUT} py-2.5`}
+        />
+        {mismatch && (
+          <p className="text-xs text-rose-300">{t('resetPassword.errorMismatch')}</p>
+        )}
+      </div>
+      <button
+        type="submit"
+        disabled={pending || !pwRules.allOk || password !== confirmPassword}
+        className={`${APP_BTN_PRIMARY} mt-1 min-h-11 w-full`}
+      >
+        {pending ? t('resetPassword.saving') : t('resetPassword.submit')}
       </button>
     </form>
   );

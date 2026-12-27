@@ -15,6 +15,7 @@ node_modules/
 
 # Local storage & dev fallback buckets
 .local-r2/
+.local-storage/
 data/storage/
 seed-assets/
 
@@ -39,6 +40,7 @@ seed-assets/
 !apps/web/public/**/*.jpg
 !apps/web/public/**/*.jpeg
 !apps/web/public/**/*.png
+!apps/web/public/samples/demo/**/*.mp4
 
 # Demo seed photos — override with DEMO_SEED_DIR
 packages/media/.demo-assets/

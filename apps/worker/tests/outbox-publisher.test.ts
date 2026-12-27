@@ -1093,3 +1093,21 @@ describe('startOutboxPublisher', () => {
     expect(runBatch.mock.calls.length).toBe(callsBeforeStop);
   });
 });
+
+describe('viewing notification email with an empty agent name', () => {
+  it('keeps the notification instead of poisoning the row', () => {
+    const parsed = parseViewingNotificationOutboxPayload({
+      notification: { kind: 'agent_new_request', userId: 'u-1', viewingId: 'v-1' },
+      email: {
+        to: 'agent@example.com',
+        agentDisplayName: '',
+        agentLocale: 'en',
+        buyerName: 'Ana',
+        whenText: 'Sat',
+        listingLabel: null,
+        inboxHref: 'https://example.com',
+      },
+    });
+    expect(parsed?.email?.agentDisplayName).toBe('there');
+  });
+});

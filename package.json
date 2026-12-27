@@ -12,7 +12,6 @@
     "db:push": "pnpm -F @reeltor/db db:push",
     "db:studio": "pnpm -F @reeltor/db db:studio",
     "db:generate": "pnpm -F @reeltor/db db:generate",
-    "smoke": "pnpm -F worker exec tsx ../../scripts/smoke.ts",
     "qa:a11y": "node scripts/accessibility-matrix.mjs",
     "qa:lighthouse": "node scripts/lighthouse-budget.mjs",
     "qa:budgets": "node --test scripts/a11y-budget.test.mjs scripts/qa-live-contract.test.mjs"
@@ -24,12 +23,34 @@
   "packageManager": "pnpm@9.6.0",
   "pnpm": {
     "overrides": {
-      "@auth/core": "0.41.2",
+      "@auth/core": "0.41.3",
       "drizzle-orm": "0.45.2",
-      "postcss": ">=8.5.10"
+      "postcss": "^8.5.23",
+      "sharp": "^0.35.6",
+      "ws": "^8.23.4",
+      "nanoid@3": "^3.3.18",
+      "fast-uri@3": "^3.1.9",
+      "brace-expansion@1": "^1.1.21",
+      "brace-expansion@5": "^5.0.12",
+      "browserslist": "^4.28.7",
+      "source-map-js": "^1.2.2",
+      "fast-xml-parser@5": "^5.12.1",
+      "semver@6": "^6.3.2",
+      "semver@7": "^7.8.6",
+      "terser@5": "^5.51.3",
+      "@babel/core@7": "^7.29.6",
+      "fflate@0.7": "^0.7.5",
+      "@opentelemetry/core@2": "^2.8.0",
+      "cross-spawn@7": "^7.1.1",
+      "js-yaml@4": "^4.3.2",
+      "postcss-selector-parser@6": "^6.1.6"
+    },
+    "patchedDependencies": {
+      "next@15.5.31": "patches/next@15.5.31.patch"
     }
   },
   "devDependencies": {
-    "ws": "^8.21.0"
+    "tsx": "^4.19.2",
+    "ws": "^8.23.4"
   }
 }

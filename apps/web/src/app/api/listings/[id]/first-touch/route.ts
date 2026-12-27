@@ -45,7 +45,7 @@ interface RouteContext {
 }
 
 const PostBody = z.object({
-  leadId: z.string().uuid(),
+  leadId: z.string().guid(),
   text: z.string().min(1).max(2000),
   /** Locale used by the page that initiated the request, for revalidation. */
   locale: z.string().min(2).max(8).optional(),

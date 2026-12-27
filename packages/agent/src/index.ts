@@ -6,7 +6,6 @@ export * from './tool-registry';
 export * from './agent-loop';
 export * from './personas';
 export * from './knowledge/features';
-export * from './knowledge/links';
 export * from './playbooks';
 export * from './intent-routing';
 export * from './synthesize-fallback';

@@ -51,31 +51,6 @@ const TAXONOMY_CODES = new Set([
 // ── Discover all case files ───────────────────────────────────────────────────
 const CASES_DIR = path.resolve(import.meta.dirname, '../cases');
 
-const ASSISTANT_TAXONOMY = new Set([
-  'SALES-PRICING',
-  'SALES-COMPARE',
-  'SALES-ROADMAP',
-  'SALES-LEAD',
-  'SALES-GUARD',
-  'SALES-DEMO',
-  'SALES-FEATURE',
-  'SALES-I18N',
-  'SALES-MULTI',
-  'OPS-NAV',
-  'OPS-SETUP',
-  'OPS-RBAC',
-  'OPS-ANALYTICS',
-  'OPS-GUARD',
-  'OPS-PRODUCT',
-  'OPS-LISTINGS',
-  'OPS-SUPPORT',
-  'OPS-PRO-LOCK',
-  'OPS-I18N',
-  'OPS-MULTI',
-  'OPS-INBOX',
-  'OPS-DATA',
-]);
-
 function findYamlFiles(dir: string): string[] {
   const results: string[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -101,7 +76,6 @@ describe('golden case structural validity', () => {
 
   for (const filePath of files) {
     const rel = path.relative(CASES_DIR, filePath);
-    const isAssistant = rel.startsWith('assistant/');
 
     const raw = fs.readFileSync(filePath, 'utf8');
     const cases = yaml.load(raw) as Case[];
@@ -117,25 +91,6 @@ describe('golden case structural validity', () => {
         const label = String(c.description ?? v.description ?? '(unnamed)');
 
         describe(`case: "${label}"`, () => {
-          if (isAssistant) {
-            it('has persona sales|ops', () => {
-              expect(['sales', 'ops']).toContain(v.persona);
-            });
-            it('has non-empty userMessage', () => {
-              expect(String(v.userMessage ?? '').trim().length).toBeGreaterThan(0);
-            });
-            it('has intent field', () => {
-              expect(String(v.intent ?? '').trim().length).toBeGreaterThan(0);
-            });
-            it('tags match assistant taxonomy', () => {
-              expect(Array.isArray(v.tags)).toBe(true);
-              for (const tag of v.tags as unknown[]) {
-                expect(ASSISTANT_TAXONOMY.has(String(tag))).toBe(true);
-              }
-            });
-            return;
-          }
-
           it('has expectEscalate as boolean', () => {
             expect(typeof v.expectEscalate).toBe('boolean');
           });
@@ -190,7 +145,6 @@ describe('golden case structural validity', () => {
 
 describe('promptfoo case coverage', () => {
   const messageCaseRefs = findYamlFiles(CASES_DIR)
-    .filter((filePath) => !path.relative(CASES_DIR, filePath).startsWith('assistant/'))
     .map((filePath) => `file://cases/${path.relative(CASES_DIR, filePath).replaceAll(path.sep, '/')}`)
     .sort();
 

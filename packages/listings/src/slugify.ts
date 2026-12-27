@@ -5,7 +5,8 @@ export function slugify(input: string): string {
     .replace(/[̀-ͯ]/g, '') // strip combining diacritics
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 64);
+    .slice(0, 64)
+    .replace(/-+$/, ''); // the cut can land right after a separator
 }
 
 export function nextDisambiguatedSlug(

@@ -97,7 +97,7 @@ export function AgentReportPanel({
           featured
           title={labels.conversionTitle}
           value={report.leadToViewingPct === null ? labels.noData : `${report.leadToViewingPct}%`}
-          hint={`${fmtInt(report.viewingsBooked, locale)} / ${fmtInt(report.leadsTotal, locale)}`}
+          hint={`${fmtInt(report.leadsWithViewing, locale)} / ${fmtInt(report.leadsTotal, locale)}`}
         />
         <Stat
           title={labels.responseTitle}

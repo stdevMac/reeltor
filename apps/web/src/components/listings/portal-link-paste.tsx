@@ -163,7 +163,7 @@ export function PortalLinkPaste({
           {labels.description}
         </p>
       )}
-      <form onSubmit={onSubmit} className="mt-4 flex flex-col gap-2 sm:flex-row">
+      <form method="post" onSubmit={onSubmit} className="mt-4 flex flex-col gap-2 sm:flex-row">
         <input
           type="url"
           name="importUrl"

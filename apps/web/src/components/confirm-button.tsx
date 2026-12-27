@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition, type ReactNode } from 'react';
+import { isRedirectError } from 'next/dist/client/components/redirect-error';
 import { useTranslations } from 'next-intl';
 import { useToast } from '@/components/toast';
 
@@ -62,7 +63,9 @@ export function ConfirmButton({
     startTransition(async () => {
       try {
         await onConfirm();
-      } catch {
+      } catch (err) {
+        // A server action that redirects rejects by design; that is success.
+        if (isRedirectError(err)) throw err;
         toast.error(errorLabel ?? tCommon('actionFailed'));
       }
     });

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockExpireHolds, mockInsertOutbox } = vi.hoisted(() => ({
+const { mockExpireHolds, mockInsertOutbox, owner } = vi.hoisted(() => ({
+  owner: { locale: 'en' } as { locale: string; email?: string },
   mockExpireHolds: vi.fn(),
   mockInsertOutbox: vi.fn(),
 }));
@@ -8,7 +9,7 @@ const { mockExpireHolds, mockInsertOutbox } = vi.hoisted(() => ({
 vi.mock('@reeltor/db', async () => {
   const actual = await vi.importActual<any>('@reeltor/db');
   const rowFor = (table: any) => {
-    if (table === actual.users) return [{ locale: 'en' }];
+    if (table === actual.users) return [owner];
     if (table === actual.conversations) return [{ buyerLocale: 'pt-BR' }];
     if (table === actual.listings) return [{ label: 'Palermo 1200' }];
     return [{ timezone: 'UTC' }];
@@ -119,5 +120,26 @@ describe('runViewingSweep', () => {
     await expect(runViewingSweep({ now: new Date() })).rejects.toThrow(
       'outbox unavailable',
     );
+  });
+});
+
+describe('runViewingSweep expiry email', () => {
+  it('uses the agent locale and a fallback buyer name', async () => {
+    vi.clearAllMocks();
+    mockInsertOutbox.mockResolvedValue(undefined);
+    owner.locale = 'es-AR';
+    owner.email = 'agente@example.com';
+    try {
+      mockExpireHolds.mockResolvedValueOnce([row('v1')]);
+      await runViewingSweep({ now: new Date() });
+    } finally {
+      owner.locale = 'en';
+      delete owner.email;
+    }
+    const email = mockInsertOutbox.mock.calls[0]![1].payload.email;
+    expect(email.whenText).toMatch(/jun/);
+    expect(email.whenText).toMatch(/5:00|17:00/);
+    expect(email.whenText).not.toMatch(/Jun|Mon|2026-06-08T/);
+    expect(email.buyerName).toBe('Un comprador');
   });
 });

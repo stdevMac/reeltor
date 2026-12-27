@@ -14,7 +14,6 @@ export default defineConfig({
     exclude: ['**/node_modules/**', '**/.next/**', '**/dist/**', '**/coverage/**'],
     pool: 'threads',
     maxWorkers: 1,
-    minWorkers: 1,
     maxConcurrency: 1,
     // Many DB-backed tests still use broad table cleanup. Keep files serial so
     // one file cannot delete another file's just-seeded user mid-transaction.
@@ -25,7 +24,10 @@ export default defineConfig({
     // the default 10s under a full suite; individual beforeAll third-args are
     // not always honored when the pool is saturated.
     hookTimeout: 120_000,
-    setupFiles: [resolve(here, 'tests/_setup.ts')],
+    setupFiles: [
+      resolve(here, 'tests/_setup.ts'),
+      resolve(here, 'tests/db-isolation.ts'),
+    ],
     globalSetup: [resolve(here, 'tests/global-setup.ts')],
   },
   resolve: {

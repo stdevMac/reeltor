@@ -99,3 +99,38 @@ describe('runMarketingReminderSweep', () => {
     expect(released).toEqual(['p1:claim-a']);
   });
 });
+
+describe('runMarketingReminderSweep batch isolation', () => {
+  it('still sends the rest of the claimed batch after one delivery fails', async () => {
+    const post = (id: string) => ({
+      id,
+      userId: 'u1',
+      userEmail: 'a@test.local',
+      userLocale: 'en',
+      caption: null,
+      template: 'just_listed',
+      scheduledAt: new Date('2026-07-01T11:30:00Z'),
+      reminderClaimToken: `claim-${id}`,
+    });
+    const sent: string[] = [];
+    const released: string[] = [];
+    await expect(
+      runMarketingReminderSweep({
+        now: () => new Date('2026-07-01T12:00:00Z'),
+        appUrl: 'https://example.com',
+        claimDuePosts: async () => [post('p1'), post('p2')],
+        markReminderSent: async () => undefined,
+        releaseReminderClaim: async (args) => {
+          released.push(args.postId);
+        },
+        sendReminder: async (args) => {
+          if (args.postId === 'p1') throw new Error('mailbox rejected');
+          sent.push(args.postId);
+          return { sent: true };
+        },
+      }),
+    ).rejects.toThrow('mailbox rejected');
+    expect(released).toEqual(['p1']);
+    expect(sent).toEqual(['p2']);
+  });
+});

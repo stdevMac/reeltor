@@ -32,6 +32,7 @@ export {
   getOwnedOrganization,
   countActiveMembers,
   inviteToOrganization,
+  findUsableInvitation,
   listPendingInvitations,
   acceptInvitation,
   acceptMostRecentPendingInvitationByEmail,

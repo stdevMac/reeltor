@@ -4,7 +4,9 @@ import { eq } from 'drizzle-orm';
 import {
   consumeRegistrationInvite,
   db,
+  findUsableInvitation,
   hashPassword,
+  needsInitialSetup,
   RegistrationInviteError,
   users,
   validatePasswordPolicy,
@@ -20,6 +22,8 @@ const registerBodySchema = z.object({
   password: z.string().min(1).max(1024),
   name: z.string().trim().min(1).max(120).optional(),
   inviteCode: z.string().trim().min(1).max(128).optional(),
+  /** Token of a team join link. Stands in for an invite code. */
+  teamInvite: z.string().trim().min(1).max(128).optional(),
   locale: z.enum(['en', 'es-AR', 'pt-BR']).optional(),
 });
 
@@ -73,16 +77,37 @@ export async function POST(req: Request) {
     );
   }
 
-  const { password, name, inviteCode, locale } = parsed.data;
+  const { password, name, inviteCode, teamInvite, locale } = parsed.data;
   const email = parsed.data.email.trim().toLowerCase();
 
-  if (mode === 'invite' && !inviteCode) {
+  // A team manager already vouched for this address by sending a join link, so
+  // the invitee needs no second code. Only the invited email may use it, and it
+  // never grants the admin role.
+  const invitedToTeam =
+    !inviteCode && teamInvite
+      ? (await findUsableInvitation(teamInvite))?.email === email
+      : false;
+
+  if (mode === 'invite' && !inviteCode && !invitedToTeam) {
     return NextResponse.json(
       {
         error: 'invite_required',
         message: 'A valid invite code is required to register.',
       },
       { status: 403 },
+    );
+  }
+
+  // The first user row closes /setup for good, so a member registering before
+  // the operator would leave the instance without an admin. An invite (created
+  // from the CLI) can still grant the admin role.
+  if (!inviteCode && (await needsInitialSetup())) {
+    return NextResponse.json(
+      {
+        error: 'setup_required',
+        message: 'This instance has not been set up yet.',
+      },
+      { status: 409 },
     );
   }
 
@@ -105,6 +130,14 @@ export async function POST(req: Request) {
         .where(eq(users.email, email))
         .limit(1);
       if (existing) {
+        // Without a valid invite the caller must not learn which emails have an
+        // account. The throw below rolls the consumption back.
+        if (mode === 'invite' && !invitedToTeam) {
+          await consumeRegistrationInvite(
+            { code: inviteCode ?? '', email, userId: existing.id },
+            tx,
+          );
+        }
         throw new EmailAlreadyRegisteredError();
       }
 
@@ -135,7 +168,7 @@ export async function POST(req: Request) {
         throw new Error('Failed to create user');
       }
 
-      if (mode === 'invite' || inviteCode) {
+      if (!invitedToTeam && (mode === 'invite' || inviteCode)) {
         const consumed = await consumeRegistrationInvite(
           {
             code: inviteCode ?? '',

@@ -34,7 +34,7 @@ interface RouteContext {
 
 const PostBody = z.object({
   r2Key: z.string().min(1).max(400),
-  intentToken: z.string().uuid().optional(),
+  intentToken: z.string().guid().optional(),
   caption: z.string().max(280).optional(),
   isPublic: z.boolean().optional(),
 });

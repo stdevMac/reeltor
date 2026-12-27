@@ -12,6 +12,7 @@ import { isAdmin as checkIsAdmin } from '@/lib/admin';
 import { getInstanceConfig } from '@/lib/instance-config';
 import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
 import { TestYourAiCoach } from './_components/test-your-ai-coach';
+import { CreateTeamBanner } from './_components/create-team-banner';
 import { SkylineBackdrop } from './_components/skyline-backdrop';
 import {
   DashboardQuickActions,
@@ -125,6 +126,7 @@ export default async function AppDashboardPage({
     submit: tListings('import.submit'),
     submitting: tListings('import.submitting'),
     manualCue: t('quickActions.quickCreate.manualCue'),
+    pasteTextCue: t('quickActions.quickCreate.pasteTextCue'),
     errors: {
       unsupportedSource: tListings('import.error.unsupportedSource', {
         portals: SUPPORTED_IMPORT_PORTALS_DISPLAY,
@@ -361,23 +363,16 @@ export default async function AppDashboardPage({
       </header>
 
       {showCreateTeamPrompt && (
-        <div
-          data-testid="create-team-prompt"
-          className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-sand-300/20 bg-surface px-5 py-4"
-        >
-          <div className="min-w-0">
-            <p className="font-medium text-neutral-100">{t('createTeamPrompt.title')}</p>
-            <p className="mt-1 max-w-[60ch] text-sm leading-relaxed text-neutral-400">
-              {t('createTeamPrompt.body')}
-            </p>
-          </div>
-          <Link
-            href={`/${locale}/app/team`}
-            className={`${SECONDARY_BTN} border-sand-300/35 text-sand-100 hover:border-sand-300/55`}
-          >
-            {t('createTeamPrompt.cta')}
-          </Link>
-        </div>
+        <CreateTeamBanner
+          userId={user.id}
+          teamHref={`/${locale}/app/team`}
+          labels={{
+            title: t('createTeamPrompt.title'),
+            body: t('createTeamPrompt.body'),
+            cta: t('createTeamPrompt.cta'),
+            dismiss: t('createTeamPrompt.dismiss'),
+          }}
+        />
       )}
 
       <div className="mt-6 space-y-4">
@@ -386,13 +381,18 @@ export default async function AppDashboardPage({
           locale={locale}
           workWhatsappReady={activation.workWhatsapp}
           hasActiveListing={data.metrics.activeListings > 0}
+          whatsappEnabled={whatsappEnabled}
+          storefrontHref={storefrontTestHref}
           labels={{
             title: t('testAi.title'),
             body: t('testAi.body'),
             step1: t('testAi.step1'),
+            step1WebChat: t('testAi.step1WebChat'),
             step2: t('testAi.step2'),
             step3: t('testAi.step3'),
+            step3WebChat: t('testAi.step3WebChat'),
             ctaWhatsapp: t('testAi.ctaWhatsapp'),
+            ctaWebChat: t('testAi.ctaWebChat'),
             ctaListing: t('testAi.ctaListing'),
             dismiss: t('testAi.dismiss'),
           }}
@@ -444,6 +444,7 @@ export default async function AppDashboardPage({
           <DashboardQuickActions
             locale={locale}
             whatsappPaired={activation.workWhatsapp}
+            whatsappEnabled={whatsappEnabled}
             recentListingId={recentListingId}
             publicProfileUrl={publicProfileUrl}
             recentListingHasPhotos={recentListingHasPhotos}
@@ -504,7 +505,9 @@ export default async function AppDashboardPage({
         <RecentConversations
           locale={locale}
           conversations={data.recent.conversations}
-          whatsappPaired={activation.workWhatsapp}
+          // Without a WhatsApp transport there is nothing to connect: offer the
+          // share link instead of a setup page that cannot finish.
+          whatsappPaired={activation.workWhatsapp || !whatsappEnabled}
           publicProfileUrl={publicProfileUrl}
           labels={{
             title: t('recentConversations'),

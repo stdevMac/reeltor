@@ -1,4 +1,4 @@
-<!-- Updated: 2026-11-27 | Token estimate: ~1500 | Genesis 0001_init.sql + OSS tables -->
+<!-- Updated: 2026-12-27 | Token estimate: ~1500 | Genesis 0001_init.sql + OSS tables -->
 
 # Data Model
 

@@ -239,7 +239,7 @@ export function RecentListings({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-neutral-50 transition-colors duration-150 ease-out group-hover:text-sand-100">
-                      {publicListingTitle(l)}
+                      {publicListingTitle(l, locale)}
                     </span>
                     <span className="mt-0.5 flex items-center gap-2 text-xs text-neutral-400">
                       {price !== '—' && (

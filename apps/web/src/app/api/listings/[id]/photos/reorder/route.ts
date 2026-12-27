@@ -20,7 +20,7 @@ interface RouteContext {
 }
 
 const PatchBody = z.object({
-  photoIds: z.array(z.string().uuid()).min(1).max(200),
+  photoIds: z.array(z.string().guid()).min(1).max(200),
 });
 
 /**

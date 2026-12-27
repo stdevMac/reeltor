@@ -69,6 +69,11 @@ S3_PROXY_UPLOADS=true
   private bucket, and reads stream through `GET /api/media/[...key]`. You need
   **zero public bucket domain** and **zero CORS configuration**.
 
+> **MinIO images:** the MinIO project withdrew its public Docker images
+> (`minio/minio`, `minio/mc`). To use the bundled `minio` Compose profile on a
+> new host, set `MINIO_IMAGE` and `MINIO_MC_IMAGE` to builds you trust. Any other
+> S3-compatible server works too, and local disk storage needs none of this.
+
 ### Direct Browser Uploads to Public R2 / S3 (`S3_PROXY_UPLOADS=false`)
 
 When using a public bucket (e.g. Cloudflare R2 with `S3_PUBLIC_BASE_URL`),

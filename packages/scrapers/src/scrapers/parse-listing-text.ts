@@ -47,11 +47,11 @@ function parseAmount(rawNumber: string, suffix?: string): number | undefined {
   let cleaned = rawNumber.trim().replace(/\s+/g, '');
   if (!cleaned) return undefined;
 
-  // Handle shorthand suffixes (e.g., 450k, 1.2M)
+  // Handle shorthand suffixes (e.g., 450k, 1.2M, 180 mil, 1,2 milhões)
   if (suffix) {
     const num = Number(cleaned.replace(/,/g, '.'));
     if (!Number.isFinite(num) || num <= 0) return undefined;
-    const mult = /^m$/i.test(suffix) ? 1_000_000 : 1_000;
+    const mult = /^(?:m|mi|million|mill[oó]n(?:es)?|milh(?:[ãa]o|[õo]es))$/i.test(suffix) ? 1_000_000 : 1_000;
     return Math.round(num * mult);
   }
 
@@ -68,30 +68,33 @@ function parseAmount(rawNumber: string, suffix?: string): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
+/** Magnitude after a price: k / M, or the spelled-out word in EN, ES and PT. */
+const MAGNITUDE =
+  '(?:\\s*(k|m|mi|mil|thousand|million|mill[oó]n(?:es)?|milh(?:[ãa]o|[õo]es))(?![\\p{L}\\d]))?';
+
 function extractPriceAndCurrency(
   text: string,
 ): { priceCents?: number; currency?: string } {
+  const amount = `([\\d.,]*\\d)${MAGNITUDE}`;
   const patterns: Array<{ re: RegExp; currency: string }> = [
-    { re: /\b(?:USD|US\$|U\$S)\s*([\d.,]+)\s*([kKmM])?\b/i, currency: 'USD' },
-    { re: /\bR\$\s*([\d.,]+)\s*([kKmM])?\b/i, currency: 'BRL' },
-    { re: /\bBRL\s*([\d.,]+)\s*([kKmM])?\b/i, currency: 'BRL' },
-    { re: /\bAED\s*([\d.,]+)\s*([kKmM])?\b/i, currency: 'AED' },
-    { re: /\b(?:EUR|€)\s*([\d.,]+)\s*([kKmM])?\b/i, currency: 'EUR' },
-    { re: /€\s*([\d.,]+)\s*([kKmM])?\b/i, currency: 'EUR' },
-    { re: /\b(?:GBP|£)\s*([\d.,]+)\s*([kKmM])?\b/i, currency: 'GBP' },
-    { re: /£\s*([\d.,]+)\s*([kKmM])?\b/i, currency: 'GBP' },
-    { re: /\bMXN\s*\$?\s*([\d.,]+)\s*([kKmM])?\b/i, currency: 'MXN' },
-    { re: /\bARS\s*\$?\s*([\d.,]+)\s*([kKmM])?\b/i, currency: 'ARS' },
-    { re: /\$\s*([\d.,]+)\s*([kKmM])?\s*(USD|ARS|MXN|BRL)?\b/i, currency: 'USD' },
+    { re: new RegExp(`\\b(?:USD|US\\$|U\\$S)\\s*${amount}`, 'iu'), currency: 'USD' },
+    { re: new RegExp(`\\bR\\$\\s*${amount}`, 'iu'), currency: 'BRL' },
+    { re: new RegExp(`\\bBRL\\s*${amount}`, 'iu'), currency: 'BRL' },
+    { re: new RegExp(`\\bAED\\s*${amount}`, 'iu'), currency: 'AED' },
+    { re: new RegExp(`(?:\\bEUR|€)\\s*${amount}`, 'iu'), currency: 'EUR' },
+    { re: new RegExp(`(?:\\bGBP|£)\\s*${amount}`, 'iu'), currency: 'GBP' },
+    { re: new RegExp(`\\bMXN\\s*\\$?\\s*${amount}`, 'iu'), currency: 'MXN' },
+    { re: new RegExp(`\\bARS\\s*\\$?\\s*${amount}`, 'iu'), currency: 'ARS' },
+    { re: new RegExp(`\\$\\s*${amount}\\s*(USD|ARS|MXN|BRL)?`, 'iu'), currency: 'USD' },
   ];
 
   for (const { re, currency } of patterns) {
     const m = text.match(re);
     if (!m?.[1]) continue;
-    const amount = parseAmount(m[1], m[2]);
-    if (amount != null) {
+    const value = parseAmount(m[1], m[2]);
+    if (value != null) {
       const resolvedCurrency = m[3]?.toUpperCase() || currency;
-      return { priceCents: Math.round(amount * 100), currency: resolvedCurrency };
+      return { priceCents: Math.round(value * 100), currency: resolvedCurrency };
     }
   }
   return {};

@@ -112,7 +112,7 @@ SQL
 
 others=$(other_connections "$PGDATABASE")
 if [ "${others:-0}" -ne 0 ]; then
-	die "$others active connection(s) to '$PGDATABASE'; run 'docker compose stop web worker' first"
+	die "$others active connection(s) to '$PGDATABASE'; run 'docker compose stop web worker' first (plus 'evolution' if you use the whatsapp-qr profile)"
 fi
 
 leftover=$(psql -X -At -d postgres -v ON_ERROR_STOP=1 -v olddb="$olddb" <<'SQL'

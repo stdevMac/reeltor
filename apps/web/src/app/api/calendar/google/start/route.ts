@@ -2,6 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getSettings } from '@reeltor/db';
 import { ensureUser } from '@/lib/ensure-user';
+import { assertNotViewer, ViewerReadOnlyError } from '@/lib/org-context';
 import { env } from '@/env';
 import { GOOGLE_CALENDAR_SCOPES } from '@reeltor/scheduling/calendar';
 
@@ -32,7 +33,11 @@ export async function GET() {
   let user: Awaited<ReturnType<typeof ensureUser>>;
   try {
     user = await ensureUser();
-  } catch {
+    await assertNotViewer();
+  } catch (err) {
+    if (err instanceof ViewerReadOnlyError) {
+      return new NextResponse('Forbidden', { status: 403 });
+    }
     return NextResponse.redirect(new URL('/sign-in', appUrl));
   }
 

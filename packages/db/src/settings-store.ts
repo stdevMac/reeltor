@@ -267,8 +267,15 @@ export function resolvePreviousSettingsEncryptionKey(
   envSource: Record<string, string | undefined> = process.env,
 ): string | null {
   const prev = envSource.APP_ENCRYPTION_KEY_PREVIOUS?.trim();
-  if (!prev || prev === 'placeholder') return null;
-  return normalizeKeyMaterial(prev);
+  if (prev && prev !== 'placeholder') return normalizeKeyMaterial(prev);
+  // APP_ENCRYPTION_KEY was added to an instance that had been encrypting with
+  // the AUTH_SECRET-derived key: keep reading what is already stored.
+  const explicit = envSource.APP_ENCRYPTION_KEY?.trim();
+  const authSecret = envSource.AUTH_SECRET?.trim();
+  if (explicit && explicit !== 'placeholder' && authSecret && authSecret !== 'placeholder') {
+    return resolveSettingsEncryptionKey({ AUTH_SECRET: authSecret });
+  }
+  return null;
 }
 
 /** True when GitOps env-only lock is active (SETTINGS_LOCK_ENV=true|1). */

@@ -91,7 +91,7 @@ jobs:
             exit 1
           fi
           # Default worker runner stage must not install chromium (only opt-in runner-chromium).
-          if sed -n '/^FROM .* AS runner$/,/^FROM runner AS runner-chromium$/p' apps/worker/Dockerfile | grep -Eq '\bchromium\b'; then
+          if sed -n '/^FROM .* AS runner$/,/^FROM runner AS runner-chromium$/{/^FROM /d;/^[[:space:]]*#/d;p;}' apps/worker/Dockerfile | grep -Eq '\bchromium\b'; then
             echo "::error::Default runner target in apps/worker/Dockerfile must not install chromium."
             exit 1
           fi

@@ -44,6 +44,9 @@ describe('TimezoneForm', () => {
   });
 
   it('uses one server timestamp for every timezone label across hydration', () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+      timeZone: 'America/New_York',
+    } as Intl.ResolvedDateTimeFormatOptions);
     const format = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
     const hydrationTimestamp = Date.parse('2026-03-08T06:59:59Z');
 
@@ -53,6 +56,7 @@ describe('TimezoneForm', () => {
     for (const call of format.mock.calls) {
       expect((call[0] as Date).getTime()).toBe(hydrationTimestamp);
     }
+    vi.restoreAllMocks();
   });
 
   it('shows a text pending state and then removes the UTC warning after success', async () => {

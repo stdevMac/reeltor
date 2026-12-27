@@ -15,6 +15,7 @@ import {
   workspaceOrgId,
   type AdReferral,
 } from '@reeltor/db';
+import { isTelegramPeerJid } from './transport';
 import { extractWebSessionRefFromText } from './listing-anchor';
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -661,6 +662,7 @@ export class DrizzleMessageRecorder implements MessageRecorder {
           userId: this.userId,
           orgId,
           buyerJid,
+          ...(isTelegramPeerJid(buyerJid) ? { channel: 'telegram' } : {}),
           listingId,
           mode: 'auto',
           lastMessageAt: now,

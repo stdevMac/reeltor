@@ -582,7 +582,7 @@ export async function executeBrowserRouteHop(
   } catch {
     return { action: 'abort', reason: 'failed' };
   } finally {
-    await dispatcher?.close().catch(() => {});
+    await dispatcher?.destroy().catch(() => {});
   }
 }
 
@@ -595,14 +595,42 @@ export async function fetchViaFirecrawl(
   const timeoutMs = opts.timeoutMs ?? 150_000;
   const { endpoint, body } = buildFirecrawlRequest(targetUrl, opts);
   const { controller, done } = await withAbort(timeoutMs);
-  let res: Response;
+  // The deadline covers the body too: headers can arrive while the body stalls.
   try {
-    res = await fetchImpl(endpoint, {
+    const res = await fetchImpl(endpoint, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+    if (!res.ok) {
+      const b = await readScrapeBodyBounded(res).catch(() => '');
+      throw new Error(
+        `web-unlocker: Firecrawl returned ${res.status}${b ? ` — ${b.slice(0, 200)}` : ''}`,
+      );
+    }
+    const raw = await readScrapeBodyBounded(res);
+    let json: {
+      success?: boolean;
+      error?: string;
+      data?: { rawHtml?: string; html?: string };
+    };
+    try {
+      json = JSON.parse(raw) as typeof json;
+    } catch {
+      throw new Error('web-unlocker: Firecrawl returned non-JSON body');
+    }
+    if (!json.success) {
+      throw new Error(`web-unlocker: Firecrawl scrape failed${json.error ? ` — ${json.error}` : ''}`);
+    }
+    const html = json.data?.rawHtml ?? json.data?.html;
+    if (!html) {
+      throw new Error('web-unlocker: Firecrawl returned no HTML');
+    }
+    if (Buffer.byteLength(html, 'utf8') > SCRAPE_MAX_BYTES) {
+      throw new Error(`web-unlocker: response exceeds max ${SCRAPE_MAX_BYTES} bytes`);
+    }
+    return html;
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
       throw new Error(`web-unlocker: Firecrawl timed out after ${timeoutMs}ms`);
@@ -611,34 +639,6 @@ export async function fetchViaFirecrawl(
   } finally {
     done();
   }
-  if (!res.ok) {
-    const b = await readScrapeBodyBounded(res).catch(() => '');
-    throw new Error(
-      `web-unlocker: Firecrawl returned ${res.status}${b ? ` — ${b.slice(0, 200)}` : ''}`,
-    );
-  }
-  const raw = await readScrapeBodyBounded(res);
-  let json: {
-    success?: boolean;
-    error?: string;
-    data?: { rawHtml?: string; html?: string };
-  };
-  try {
-    json = JSON.parse(raw) as typeof json;
-  } catch {
-    throw new Error('web-unlocker: Firecrawl returned non-JSON body');
-  }
-  if (!json.success) {
-    throw new Error(`web-unlocker: Firecrawl scrape failed${json.error ? ` — ${json.error}` : ''}`);
-  }
-  const html = json.data?.rawHtml ?? json.data?.html;
-  if (!html) {
-    throw new Error('web-unlocker: Firecrawl returned no HTML');
-  }
-  if (Buffer.byteLength(html, 'utf8') > SCRAPE_MAX_BYTES) {
-    throw new Error(`web-unlocker: response exceeds max ${SCRAPE_MAX_BYTES} bytes`);
-  }
-  return html;
 }
 
 export async function fetchViaScrapingBee(
@@ -649,11 +649,18 @@ export async function fetchViaScrapingBee(
 ): Promise<string> {
   const timeoutMs = opts.timeoutMs ?? 150_000;
   const { controller, done } = await withAbort(timeoutMs);
-  let res: Response;
+  // The deadline covers the body too: headers can arrive while the body stalls.
   try {
-    res = await fetchImpl(buildScrapingBeeUrl(targetUrl, apiKey, opts), {
+    const res = await fetchImpl(buildScrapingBeeUrl(targetUrl, apiKey, opts), {
       signal: controller.signal,
     });
+    if (!res.ok) {
+      const b = await readScrapeBodyBounded(res).catch(() => '');
+      throw new Error(
+        `web-unlocker: ScrapingBee returned ${res.status}${b ? ` — ${b.slice(0, 200)}` : ''}`,
+      );
+    }
+    return await readScrapeBodyBounded(res);
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
       throw new Error(`web-unlocker: ScrapingBee timed out after ${timeoutMs}ms`);
@@ -662,13 +669,6 @@ export async function fetchViaScrapingBee(
   } finally {
     done();
   }
-  if (!res.ok) {
-    const b = await readScrapeBodyBounded(res).catch(() => '');
-    throw new Error(
-      `web-unlocker: ScrapingBee returned ${res.status}${b ? ` — ${b.slice(0, 200)}` : ''}`,
-    );
-  }
-  return readScrapeBodyBounded(res);
 }
 
 async function fetchViaStealthPlaywright(url: string, opts: UnlockOpts): Promise<string> {
@@ -829,7 +829,9 @@ export async function fetchViaDirectHttp(
     const dispatcher =
       fetchImpl === fetch ? createPinnedDispatcher(expectedHost, pinnedIp) : undefined;
     const { controller, done } = await withAbort(timeoutMs);
-    let res: Response;
+    let html: string;
+    // destroy(), never close(): close() waits for the unread body of a redirect
+    // or error response, which hangs the import. The deadline spans the body.
     try {
       const init: RequestInit & { dispatcher?: Agent } = {
         method: 'GET',
@@ -848,40 +850,33 @@ export async function fetchViaDirectHttp(
         signal: controller.signal,
         ...(dispatcher ? { dispatcher } : {}),
       };
-      res = await fetchImpl(currentUrl, init);
+      const res = await fetchImpl(currentUrl, init);
+
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers?.get?.('location');
+        if (!location) {
+          throw new Error(`web-unlocker: direct HTTP redirect ${res.status} without Location`);
+        }
+        if (hop === DIRECT_MAX_REDIRECTS) {
+          throw new Error('web-unlocker: direct HTTP exceeded max redirects');
+        }
+        currentUrl = new URL(location, currentUrl).toString();
+        continue;
+      }
+
+      if (!res.ok) {
+        throw new Error(`web-unlocker: direct HTTP returned ${res.status}`);
+      }
+
+      html = await readScrapeBodyBounded(res, SCRAPE_MAX_BYTES);
     } catch (err) {
-      await dispatcher?.close().catch(() => {});
       if (err instanceof Error && err.name === 'AbortError') {
         throw new Error(`web-unlocker: direct HTTP timed out after ${timeoutMs}ms`);
       }
       throw err;
     } finally {
       done();
-    }
-
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers?.get?.('location');
-      await dispatcher?.close().catch(() => {});
-      if (!location) {
-        throw new Error(`web-unlocker: direct HTTP redirect ${res.status} without Location`);
-      }
-      if (hop === DIRECT_MAX_REDIRECTS) {
-        throw new Error('web-unlocker: direct HTTP exceeded max redirects');
-      }
-      currentUrl = new URL(location, currentUrl).toString();
-      continue;
-    }
-
-    if (!res.ok) {
-      await dispatcher?.close().catch(() => {});
-      throw new Error(`web-unlocker: direct HTTP returned ${res.status}`);
-    }
-
-    let html: string;
-    try {
-      html = await readScrapeBodyBounded(res, SCRAPE_MAX_BYTES);
-    } finally {
-      await dispatcher?.close().catch(() => {});
+      await dispatcher?.destroy().catch(() => {});
     }
     if (looksLikeDirectBotChallenge(html)) {
       throw new Error('web-unlocker: direct HTTP hit anti-bot challenge');

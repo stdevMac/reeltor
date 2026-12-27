@@ -47,7 +47,8 @@ function isAbortError(err: unknown): boolean {
   );
 }
 
-type StorageNotifySendEmail = (msg: {
+type StorageNotifySendEmail = (
+  msg: {
   to: string | string[];
   subject: string;
   html?: string;
@@ -59,7 +60,9 @@ type StorageNotifySendEmail = (msg: {
     content: string | Buffer;
     contentType?: string;
   }>;
-}) => Promise<unknown>;
+  },
+  opts?: { timeoutMs?: number },
+) => Promise<{ sent: boolean; skipped?: string }>;
 
 function resolveStorageNotifySendEmail(): StorageNotifySendEmail | null {
   const mod = storageNotify as Record<string, unknown>;
@@ -97,9 +100,9 @@ export async function sendWorkerEmail(
   // injected Resend test seams or stall on an unreachable test DB.
   const needsLive = !deps.fetchImpl && !deps.apiKey;
   const live = needsLive ? await readLiveEmailSettings() : {};
+  const explicitFrom = msg.from ?? deps.from;
   const from =
-    msg.from ??
-    deps.from ??
+    explicitFrom ??
     live.EMAIL_FROM ??
     process.env.EMAIL_FROM ??
     process.env.RESEND_FROM ??
@@ -110,16 +113,23 @@ export async function sendWorkerEmail(
   if (!deps.fetchImpl) {
     const sharedSend = resolveStorageNotifySendEmail();
     if (sharedSend) {
-      await sharedSend({
-        to: msg.to,
-        from,
-        subject: msg.subject,
-        html: msg.html,
-        text: msg.text,
-        idempotencyKey: msg.idempotencyKey,
-        attachments: msg.attachments,
-      });
-      return { sent: true };
+      // `from` is passed only when explicit: the transport resolves the live
+      // EMAIL_FROM itself, and a placeholder here would override it.
+      const result = await sharedSend(
+        {
+          to: msg.to,
+          ...(explicitFrom ? { from: explicitFrom } : {}),
+          subject: msg.subject,
+          html: msg.html,
+          text: msg.text,
+          idempotencyKey: msg.idempotencyKey,
+          attachments: msg.attachments,
+        },
+        { timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS },
+      );
+      return result.sent
+        ? { sent: true }
+        : { sent: false, detail: result.skipped ?? 'not_sent' };
     }
   }
 

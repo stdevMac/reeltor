@@ -22,10 +22,14 @@ export const EMAIL_H1_STYLE =
 /** Body paragraph. */
 export const EMAIL_P_STYLE = 'margin:0 0 16px;color:#444444;font-size:15px;line-height:1.55;';
 
-export function emailShell(inner: string): string {
+export function emailShell(inner: string, brand = 'Realtor'): string {
+  const wordmark = brand
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
   return `<div style="background:#F4F0E8;padding:32px 12px;font-family:${FONT_STACK};color:#1c1917;">
   <div style="max-width:560px;margin:0 auto;">
-    <div style="padding:0 6px 14px;font-family:Georgia,'Times New Roman',serif;font-size:20px;font-weight:700;color:#171003;">Realtor</div>
+    <div style="padding:0 6px 14px;font-family:Georgia,'Times New Roman',serif;font-size:20px;font-weight:700;color:#171003;">${wordmark}</div>
     <div style="background:#ffffff;border:1px solid #e9e2d3;border-radius:16px;padding:28px 28px 22px;">
 ${inner}
     </div>

@@ -1,4 +1,4 @@
-<!-- Updated: 2026-11-27 | Token estimate: ~1000 | Zero-account OSS dependencies -->
+<!-- Updated: 2026-12-27 | Token estimate: ~1000 | Zero-account OSS dependencies -->
 
 # Dependencies
 
@@ -7,7 +7,7 @@
 | Service | Purpose | Bootstrap Env Var |
 | --- | --- | --- |
 | **PostgreSQL 16** | Primary datastore (`btree_gist` + `pg_trgm` extensions) | `DATABASE_URL` |
-| **Redis 7** | 3 BullMQ queues, rate limits, `reeltor:settings:invalidated` pub/sub | `REDIS_URL` |
+| **Redis 7** | 3 BullMQ queues, rate limits, `reeltor:settings:invalidated` pub/sub | `REDIS_URL` (password or `rediss://` in production, or `REDIS_ALLOW_PASSWORDLESS=true` on a private network) |
 | **Auth / Crypto** | Session signing + HKDF fallback key for `instance_settings` | `AUTH_SECRET` (≥ 32 chars) |
 
 ## Optional Integrations (Configurable via `.env` or Settings UI)
@@ -53,3 +53,10 @@ Enforced by `bash scripts/licenses/check.sh` and `scripts/licenses/pnpm-licenses
 - **Container runtime**: `reeltor-web` and `reeltor-worker` run on
   `node:22-alpine`. `reeltor-worker` installs Alpine's `/usr/bin/ffmpeg` OS
   binary invoked strictly over a process boundary (`execFile`).
+
+## Patched dependencies
+
+- `patches/next@15.5.31.patch` backports [facebook/react#36134](https://github.com/facebook/react/pull/36134)
+  into the React bundled with Next 15. Without it, saving Settings or changing a
+  page's query string can hang or go blank. When bumping Next, keep the patch
+  until `apps/web/tests/server-form-actions.test.ts` passes without it.

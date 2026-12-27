@@ -663,4 +663,25 @@ describe('leads buyer-name, search tokens, filters, sort, pagination', () => {
     });
     expect(page.rows).toHaveLength(2);
   });
+
+  it('keeps the linked conversation when an import touches an existing lead', async () => {
+    const userId = await seedAgent();
+    const buyerJid = `54911${rnd()}@s.whatsapp.net`;
+    const conversationId = await seedConversation(userId, buyerJid, 'Ana');
+    await upsertLead({
+      userId,
+      conversationId,
+      buyerJid,
+      preferences: {},
+      state: 'soft',
+    });
+    const imported = await upsertLead({
+      userId,
+      conversationId: null,
+      buyerJid,
+      preferences: { source: 'import' },
+      state: 'soft',
+    });
+    expect(imported.conversationId).toBe(conversationId);
+  });
 });

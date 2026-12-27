@@ -3,7 +3,7 @@
  * Playwright + axe accessibility matrix for launch routes.
  *
  *   HOST=https://example.com node scripts/accessibility-matrix.mjs
- *   HOST=http://localhost:3000 pnpm -C saas run qa:a11y
+ *   HOST=http://localhost:3000 pnpm run qa:a11y
  *
  * Without HOST (or with QA_A11Y_DRY=1), validates the route matrix config and
  * records BLOCKED for live measurements — does not silently pass.
@@ -46,10 +46,14 @@ function toUrl(routePath) {
 
 async function runLive() {
   if (injectedFailure('import')) throw new Error('Injected import failure');
-  const { chromium } = await import('playwright');
-  const { default: AxeBuilder } = await import('@axe-core/playwright');
-
   if (injectedFailure('browser')) throw new Error('Injected browser failure');
+  const { chromium, AxeBuilder } = injectedFailure('audit')
+    ? {}
+    : {
+        chromium: (await import('playwright')).chromium,
+        AxeBuilder: (await import('@axe-core/playwright')).default,
+      };
+
   const browser = injectedFailure('audit')
     ? { close: async () => {} }
     : await chromium.launch({ headless: true });

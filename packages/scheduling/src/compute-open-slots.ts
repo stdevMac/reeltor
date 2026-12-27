@@ -72,6 +72,9 @@ export async function computeOpenSlots(
     opts.days ?? settings.horizonDays,
     settings.horizonDays,
   );
+  // A viewing that just ended still blocks its travel buffer, and requestViewing
+  // enforces that, so keep it in the busy set until the buffer has passed.
+  const busySince = new Date(now.getTime() - settings.bufferMin * 60_000);
   const zoneNow = DateTime.fromJSDate(now, { zone: tz });
 
   const [windows, busyRows, externalBusy, overrides] = await Promise.all([
@@ -93,7 +96,7 @@ export async function computeOpenSlots(
           // make Team bookings disappear (or allow the same human to overlap).
           eq(viewings.userId, userId),
           inArray(viewings.status, ['pending', 'confirmed']),
-          gte(viewings.endAt, now),
+          gte(viewings.endAt, busySince),
         ),
       ),
     // External busy time. Read from the CACHE table only: computeOpenSlots is
@@ -115,7 +118,7 @@ export async function computeOpenSlots(
       and(
         eq(calendarBusyBlocks.userId, userId),
         eq(agentCalendarConnections.readBusyEnabled, true),
-        gte(calendarBusyBlocks.endAt, now),
+        gte(calendarBusyBlocks.endAt, busySince),
       ),
     ),
     listOverrides(

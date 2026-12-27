@@ -81,6 +81,27 @@ function inRangeV4(ip: number, base: string, bits: number): boolean {
   return (ip & mask) === (b & mask);
 }
 
+/** Expand an IPv6 literal (already validated by isIP) into 8 16-bit groups. */
+function ipv6Groups(ip: string): number[] | null {
+  let addr = ip.toLowerCase();
+  const tail = addr.slice(addr.lastIndexOf(':') + 1);
+  if (tail.includes('.')) {
+    const v4 = ipv4ToInt(tail);
+    if (v4 === null) return null;
+    addr = `${addr.slice(0, -tail.length)}${(v4 >>> 16).toString(16)}:${(v4 & 0xffff).toString(16)}`;
+  }
+  const [head = '', rest] = addr.split('::');
+  const parse = (part: string) =>
+    part ? part.split(':').map((group) => parseInt(group, 16)) : [];
+  const left = parse(head);
+  const right = parse(rest ?? '');
+  const groups =
+    rest === undefined
+      ? left
+      : [...left, ...new Array<number>(8 - left.length - right.length).fill(0), ...right];
+  return groups.length === 8 && groups.every((g) => Number.isInteger(g)) ? groups : null;
+}
+
 export function isPrivateIp(ip: string): boolean {
   const v = isIP(ip);
   if (v === 4) {
@@ -93,18 +114,30 @@ export function isPrivateIp(ip: string): boolean {
       inRangeV4(n, '169.254.0.0', 16) ||
       inRangeV4(n, '172.16.0.0', 12) ||
       inRangeV4(n, '192.168.0.0', 16) ||
-      inRangeV4(n, '100.64.0.0', 10)
+      inRangeV4(n, '100.64.0.0', 10) ||
+      inRangeV4(n, '192.0.0.0', 24) ||
+      inRangeV4(n, '198.18.0.0', 15) ||
+      inRangeV4(n, '224.0.0.0', 3) // multicast + reserved
     );
   }
   if (v === 6) {
-    const lower = ip.toLowerCase();
-    if (lower === '::' || lower === '::1') return true;
-    if (lower.startsWith('fc') || lower.startsWith('fd')) return true; // ULA
-    if (lower.startsWith('fe80')) return true; // link-local
-    // IPv4-mapped
-    const mapped = lower.match(/^:ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPrivateIp(mapped[1]!);
-    return false;
+    if (ip.includes('%')) return true; // zone-scoped → link-local
+    const g = ipv6Groups(ip);
+    if (!g) return true;
+    const embeddedV4 = (hi: number, lo: number) =>
+      isPrivateIp(`${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`);
+    const leadingZeros = g.findIndex((group) => group !== 0);
+    // ::, ::1 and the deprecated IPv4-compatible ::/96
+    if (leadingZeros === -1 || leadingZeros >= 6) return true;
+    // IPv4-mapped ::ffff:a.b.c.d (URL normalizes it to ::ffff:HHHH:HHHH)
+    if (leadingZeros === 5 && g[5] === 0xffff) return embeddedV4(g[6]!, g[7]!);
+    if (g[0] === 0x64 && g[1] === 0xff9b) return embeddedV4(g[6]!, g[7]!); // NAT64
+    if (g[0] === 0x2002) return embeddedV4(g[1]!, g[2]!); // 6to4
+    return (
+      (g[0]! & 0xfe00) === 0xfc00 || // ULA
+      (g[0]! & 0xff80) === 0xfe80 || // link-local + site-local
+      (g[0]! & 0xff00) === 0xff00 // multicast
+    );
   }
   return true; // unknown form → refuse
 }
@@ -367,7 +400,9 @@ export async function downloadImage(
 
       // If the server advertised a concrete image type, it must agree with
       // magic bytes (guards against content-type / body mismatch).
-      const advertised = headerContentType(res);
+      const declaredType = headerContentType(res);
+      // `image/jpg` is not registered but common on portal CDNs.
+      const advertised = declaredType === 'image/jpg' ? 'image/jpeg' : declaredType;
       if (
         advertised.startsWith('image/') &&
         advertised !== 'image/*' &&

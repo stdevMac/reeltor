@@ -1,3 +1,5 @@
+import { jsonLdBlocks } from './html';
+
 /**
  * Extract a map pin from a page's schema.org `ld+json` blocks, when present.
  *
@@ -12,12 +14,10 @@
 export function extractLdJsonGeo(
   html: string,
 ): { lat: number; lng: number } | undefined {
-  for (const m of html.matchAll(
-    /<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g,
-  )) {
+  for (const block of jsonLdBlocks(html)) {
     let parsed: unknown;
     try {
-      parsed = JSON.parse(m[1]!.trim());
+      parsed = JSON.parse(block.trim());
     } catch {
       continue;
     }

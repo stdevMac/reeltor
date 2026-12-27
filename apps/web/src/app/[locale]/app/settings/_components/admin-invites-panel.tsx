@@ -109,7 +109,7 @@ export function AdminInvitesPanel({ locale }: { locale: string }) {
         </p>
       </div>
 
-      <form onSubmit={handleCreate} className="flex flex-wrap items-center gap-2.5">
+      <form method="post" onSubmit={handleCreate} className="flex flex-wrap items-center gap-2.5">
         <input
           type="email"
           value={email}

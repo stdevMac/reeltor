@@ -11,7 +11,7 @@
  */
 import pino from 'pino';
 import IORedis from 'ioredis';
-import { eq, getTableColumns } from 'drizzle-orm';
+import { asc, eq, getTableColumns } from 'drizzle-orm';
 import {
   agentProfile,
   db,
@@ -25,7 +25,6 @@ import {
   whatsappSessions,
 } from '@reeltor/db';
 import {
-  FakeLlmClient,
   isLocalBaseUrl,
   isOpenRouterBaseUrl,
   OpenAiCompatibleClient,
@@ -148,24 +147,24 @@ function pickAgentLocale(profileLanguages: string[]): Locale {
 function buildMessagingLlmFromResolved(
   resolved: ResolvedLlmConfig,
   log: pino.Logger,
-): { primary: LlmClient; escalation?: LlmClient } {
+): { primary: LlmClient | null; escalation?: LlmClient } {
   const configured =
     resolved.apiKey.length > 0 ||
     (resolved.baseUrl.length > 0 && isLocalBaseUrl(resolved.baseUrl));
   if (!configured) {
     log.info(
-      'No LLM provider configured for messaging; using fallback no-model client',
+      'No LLM provider configured for messaging; replies use the factual no-model fallback',
     );
-    return { primary: new FakeLlmClient() };
+    return { primary: null };
   }
 
   const openRouter = isOpenRouterBaseUrl(resolved.baseUrl);
   const primaryModel = resolved.model;
   const escalationModel = openRouter
-    ? process.env.OPENROUTER_ESCALATION_MODEL ?? 'google/gemini-2.5-pro'
+    ? process.env.OPENROUTER_ESCALATION_MODEL?.trim() || 'google/gemini-2.5-pro'
     : undefined;
   const fallbackModel = openRouter
-    ? process.env.OPENROUTER_FALLBACK_MODEL ?? 'google/gemini-2.5-flash-lite'
+    ? process.env.OPENROUTER_FALLBACK_MODEL?.trim() || 'google/gemini-2.5-flash-lite'
     : undefined;
 
   log.info(
@@ -197,14 +196,14 @@ function buildMessagingLlmFromResolved(
 }
 
 export function makeMessagingLlm(log: pino.Logger): {
-  primary: LlmClient;
+  primary: LlmClient | null;
   escalation?: LlmClient;
 } {
   return buildMessagingLlmFromResolved(resolveLlmConfig('chat'), log);
 }
 
 export async function makeMessagingLlmAsync(log: pino.Logger): Promise<{
-  primary: LlmClient;
+  primary: LlmClient | null;
   escalation?: LlmClient;
 }> {
   const resolved = await resolveLlmConfigAsync('chat');
@@ -637,13 +636,25 @@ interface ActiveSessionRuntime {
   stop: () => Promise<void>;
 }
 
+const AGENT_RETRY_MS = 60_000;
+const BOOT_RETRY_MS = 30_000;
+
+/** Undo setup in reverse order: listeners, then transports, then Redis. */
+async function runCleanups(fns: Array<() => Promise<void>>): Promise<void> {
+  for (const fn of fns.splice(0).reverse()) {
+    await fn().catch(() => {});
+  }
+}
+
 async function bootActiveMessaging(
   config: MessagingRuntimeConfig,
   deps: StartMessagingModuleDeps,
   log: pino.Logger,
+  /** Owned by the caller so a boot that throws halfway can still be undone. */
+  cleanupFns: Array<() => Promise<void>>,
 ): Promise<ActiveSessionRuntime> {
-  const cleanupFns: Array<() => Promise<void>> = [];
   const registerCleanup = (fn: () => Promise<void>) => cleanupFns.push(fn);
+  let stopping = false;
 
   const makeRedisClient = (label: string): IORedis => {
     const client = new IORedis(deps.redisUrl, { maxRetriesPerRequest: null });
@@ -658,13 +669,40 @@ async function bootActiveMessaging(
   const inboundSubRedis = makeRedisClient('inbound-sub');
   const patternSubRedis = makeRedisClient('pattern-sub');
 
+  const telegramSubRedis = makeRedisClient('telegram-sub');
+  registerCleanup(async () => {
+    await Promise.allSettled([
+      pubRedis.quit(),
+      subRedis.quit(),
+      inboundSubRedis.quit(),
+      telegramSubRedis.quit(),
+      patternSubRedis.quit(),
+    ]);
+  });
+
   const publisher = new WaControlPublisher(pubRedis);
   const subscriber = new WaControlSubscriber(subRedis);
   const inboundSubscriber = new WaInboundSubscriber(inboundSubRedis);
+  // Separate subscriber: handlers are keyed by user, so sharing one would let
+  // webhook-mode Telegram replace the same agent's WhatsApp handler.
+  const telegramSubscriber = new WaInboundSubscriber(telegramSubRedis);
 
   const liveTransports = new Map<string, MessagingTransport>();
   const sharedTelegramByToken = new Map<string, TelegramTransport>();
   let telegramInboundClaimed = false;
+  registerCleanup(async () => {
+    // Use close() on EvolutionTransport so SIGTERM and settings reloads NEVER
+    // log out the agent's paired WhatsApp phone.
+    await Promise.allSettled(
+      Array.from(liveTransports.values()).map((t) => closeTransportCleanly(t)),
+    );
+    liveTransports.clear();
+    await Promise.allSettled(
+      Array.from(sharedTelegramByToken.values()).map((tg) => tg.disconnect()),
+    );
+    sharedTelegramByToken.clear();
+  });
+  const agentsWithWaInbound = new Set<string>();
   const viewingSenders = new Map<string, ViewingSenders>();
   const waOutboundHandlers = new Map<
     string,
@@ -676,7 +714,7 @@ async function bootActiveMessaging(
 
   const { primary: llm, escalation: escalationLlm } = await makeMessagingLlmAsync(log);
 
-  let liveAppUrl = process.env.PUBLIC_URL ?? process.env.APP_URL ?? '';
+  let liveAppUrl = process.env.PUBLIC_URL?.trim() || process.env.APP_URL?.trim() || '';
   let livePrimaryAgent = process.env.PRIMARY_AGENT ?? '';
   try {
     if (typeof getSettings === 'function') {
@@ -726,18 +764,51 @@ async function bootActiveMessaging(
     if (!config.telegramEnabled || !config.telegramBotToken) return null;
     const existing = sharedTelegramByToken.get(config.telegramBotToken);
     if (existing) return existing;
-    const useWebhook = config.telegramMode === 'webhook';
+    const webhookUrl =
+      config.telegramWebhookUrl ?? `${publicOrigin}/api/telegram/webhook`;
+    // The web route rejects every update without a secret and Telegram only
+    // calls HTTPS, so an incomplete webhook setup polls instead of going deaf.
+    const useWebhook =
+      config.telegramMode === 'webhook' &&
+      Boolean(config.telegramWebhookSecret) &&
+      webhookUrl.startsWith('https://');
+    if (config.telegramMode === 'webhook' && !useWebhook) {
+      log.warn(
+        'TELEGRAM_MODE=webhook needs TELEGRAM_WEBHOOK_SECRET and a public https:// URL; polling instead',
+      );
+    }
     const telegram = new TelegramTransport({
       botToken: config.telegramBotToken,
       userId: agentUserId,
       mode: useWebhook ? 'webhook' : 'polling',
-      subscriber: useWebhook ? inboundSubscriber : undefined,
+      subscriber: useWebhook
+        ? {
+            onInbound: (uid, handler) =>
+              telegramSubscriber.onInbound(uid, async (wire) => {
+                if (wire.channel === 'telegram') {
+                  await handler(wire);
+                } else if (!agentsWithWaInbound.has(uid)) {
+                  // This subscription makes the publisher believe somebody took
+                  // the message; keep it for when WhatsApp is back.
+                  await inboundBacklog.push(uid, wire);
+                }
+              }),
+            offInbound: (uid) => telegramSubscriber.offInbound(uid),
+          }
+        : undefined,
       escalationChatId: config.telegramEscalationChatId,
       onError: (err) =>
         log.warn({ err: toLogSafeError(err) }, 'telegram polling error'),
     });
     await telegram.connect();
     sharedTelegramByToken.set(config.telegramBotToken, telegram);
+    if (useWebhook) {
+      await telegram
+        .setWebhook(webhookUrl, config.telegramWebhookSecret ?? undefined)
+        .catch((err) =>
+          log.error({ err: toLogSafeError(err) }, 'telegram setWebhook failed'),
+        );
+    }
     return telegram;
   }
 
@@ -832,7 +903,17 @@ async function bootActiveMessaging(
       }
     }
 
-    const sharedTelegram = await getOrStartSharedTelegram(agentUserId);
+    if (waTransport) agentsWithWaInbound.add(agentUserId);
+    let sharedTelegram: TelegramTransport | null;
+    try {
+      sharedTelegram = await getOrStartSharedTelegram(agentUserId);
+    } catch (err) {
+      // The caller retries the whole agent; do not leave a half-wired WhatsApp
+      // listener behind.
+      agentsWithWaInbound.delete(agentUserId);
+      if (waTransport) await closeTransportCleanly(waTransport);
+      throw err;
+    }
     let claimTelegramInbound = false;
     if (sharedTelegram && !telegramInboundClaimed) {
       if (!livePrimaryAgent || agentSlug === livePrimaryAgent) {
@@ -866,8 +947,16 @@ async function bootActiveMessaging(
       isDemo: users.isDemo,
     })
     .from(agentProfile)
-    .innerJoin(users, eq(agentProfile.userId, users.id));
+    .innerJoin(users, eq(agentProfile.userId, users.id))
+    .orderBy(asc(agentProfile.createdAt));
   type AgentRow = (typeof agents)[number];
+
+  // Same fallback as the web webhook: a slug that matches nobody (typo, renamed
+  // profile) must not leave the bot polling with no agent behind it.
+  if (livePrimaryAgent && !agents.some((a) => a.slug === livePrimaryAgent)) {
+    log.warn({ primaryAgent: livePrimaryAgent }, 'PRIMARY_AGENT matches no agent; using the oldest');
+    livePrimaryAgent = '';
+  }
 
   async function wireAgent(agent: AgentRow): Promise<void> {
     if (wiredAgents.has(agent.userId)) return;
@@ -1002,7 +1091,12 @@ async function bootActiveMessaging(
         publisher,
         startSession,
         onConnected: (workJid) => markWaConnected(agent.userId, workJid),
-        onDisconnected: (reason) => markWaDisconnected(agent.userId, reason),
+        onDisconnected: async (reason) => {
+          // Shutdown and settings reloads close transports too; the phone is
+          // still paired, so do not report it as disconnected.
+          if (stopping) return;
+          await markWaDisconnected(agent.userId, reason);
+        },
         getLiveTransport: () => liveTransport,
         onTransportCleared: () => {
           // Explicit user-initiated disconnect via POST /api/whatsapp/disconnect:
@@ -1093,16 +1187,45 @@ async function bootActiveMessaging(
       )
     : agents;
 
+  const failedAgents = new Map<string, AgentRow>();
   for (const agent of orderedAgents) {
     try {
       await wireAgent(agent);
     } catch (err) {
+      failedAgents.set(agent.userId, agent);
       log.error(
         { err: toLogSafeError(err), agentSlug: agent.slug, userId: agent.userId },
         'messaging agent wiring failed — continuing with others',
       );
     }
   }
+
+  // The Evolution sidecar often starts after the worker, and Telegram or Meta
+  // can be briefly unreachable at boot. Keep trying instead of staying silent
+  // until someone restarts the container.
+  let retryingAgents = false;
+  const agentRetryTimer = setInterval(async () => {
+    if (retryingAgents || failedAgents.size === 0) return;
+    retryingAgents = true;
+    try {
+      for (const [userId, agent] of failedAgents) {
+        if (stopping) return;
+        try {
+          await wireAgent(agent);
+          failedAgents.delete(userId);
+          log.info({ userId }, 'messaging agent wired after retry');
+        } catch (err) {
+          log.warn({ err: toLogSafeError(err), userId }, 'messaging agent retry failed');
+        }
+      }
+    } finally {
+      retryingAgents = false;
+    }
+  }, AGENT_RETRY_MS);
+  registerCleanup(async () => {
+    stopping = true;
+    clearInterval(agentRetryTimer);
+  });
 
   const agentMsgPattern = agentMessagePattern();
   const cmdPattern = commandsPattern();
@@ -1184,28 +1307,6 @@ async function bootActiveMessaging(
     clearInterval(hbTimer);
   });
 
-  registerCleanup(async () => {
-    // Use close() on EvolutionTransport so SIGTERM and settings reloads NEVER
-    // log out the agent's paired WhatsApp phone.
-    await Promise.allSettled(
-      Array.from(liveTransports.values()).map((t) => closeTransportCleanly(t)),
-    );
-    liveTransports.clear();
-    await Promise.allSettled(
-      Array.from(sharedTelegramByToken.values()).map((tg) => tg.disconnect()),
-    );
-    sharedTelegramByToken.clear();
-  });
-
-  registerCleanup(async () => {
-    await Promise.allSettled([
-      pubRedis.quit(),
-      subRedis.quit(),
-      inboundSubRedis.quit(),
-      patternSubRedis.quit(),
-    ]);
-  });
-
   const escalationTpl = resolveEscalationTemplate();
 
   return {
@@ -1267,11 +1368,7 @@ async function bootActiveMessaging(
           },
         },
       ),
-    stop: async () => {
-      for (const fn of cleanupFns) {
-        await fn().catch(() => {});
-      }
-    },
+    stop: () => runCleanups(cleanupFns),
   };
 }
 
@@ -1293,33 +1390,61 @@ export async function startMessagingModule(
 
   let active: ActiveSessionRuntime | null = null;
   let reloading: Promise<void> | null = null;
+  let reloadQueued = false;
+  let stopped = false;
+  let bootRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const reload = async (): Promise<void> => {
-    if (reloading) return reloading;
+  const reloadOnce = async (): Promise<void> => {
+    const cleanupFns: Array<() => Promise<void>> = [];
+    try {
+      const nextConfig = await loadEffectiveMessagingConfig();
+      if (active) {
+        const previous = active;
+        active = null;
+        await previous.stop();
+      }
+      if (stopped) return;
+      if (!nextConfig.externalMessagingEnabled) {
+        log.info(
+          { waTransport: nextConfig.waTransport, telegram: false },
+          'messaging module disabled (web chat works natively; waiting for settings updates)',
+        );
+        return;
+      }
+      log.info(
+        {
+          waTransport: nextConfig.waTransport,
+          telegram: nextConfig.telegramEnabled,
+        },
+        'starting embedded messaging module inside worker',
+      );
+      active = await bootActiveMessaging(nextConfig, deps, log, cleanupFns);
+    } catch (err) {
+      log.error({ err: toLogSafeError(err) }, 'messaging module boot/reload failed');
+      await runCleanups(cleanupFns);
+      if (!stopped) {
+        bootRetryTimer = setTimeout(() => void reload(), BOOT_RETRY_MS);
+      }
+    }
+  };
+
+  const reload = (): Promise<void> => {
+    if (bootRetryTimer) {
+      clearTimeout(bootRetryTimer);
+      bootRetryTimer = null;
+    }
+    // A change saved while a reload is running may have been read too early;
+    // run once more afterwards so the last save always wins.
+    if (reloading) {
+      reloadQueued = true;
+      return reloading;
+    }
     reloading = (async () => {
       try {
-        const nextConfig = await loadEffectiveMessagingConfig();
-        if (active) {
-          await active.stop();
-          active = null;
-        }
-        if (!nextConfig.externalMessagingEnabled) {
-          log.info(
-            { waTransport: nextConfig.waTransport, telegram: false },
-            'messaging module disabled (web chat works natively; waiting for settings updates)',
-          );
-          return;
-        }
-        log.info(
-          {
-            waTransport: nextConfig.waTransport,
-            telegram: nextConfig.telegramEnabled,
-          },
-          'starting embedded messaging module inside worker',
-        );
-        active = await bootActiveMessaging(nextConfig, deps, log);
-      } catch (err) {
-        log.error({ err: toLogSafeError(err) }, 'messaging module boot/reload failed');
+        do {
+          reloadQueued = false;
+          await reloadOnce();
+        } while (reloadQueued && !stopped);
       } finally {
         reloading = null;
       }
@@ -1370,10 +1495,16 @@ export async function startMessagingModule(
     },
     reload,
     stop: async () => {
+      stopped = true;
+      if (bootRetryTimer) {
+        clearTimeout(bootRetryTimer);
+        bootRetryTimer = null;
+      }
       if (settingsSub) {
         await settingsSub.quit().catch(() => {});
         settingsSub = null;
       }
+      if (reloading) await reloading;
       if (active) {
         await active.stop();
         active = null;

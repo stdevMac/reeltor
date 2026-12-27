@@ -154,6 +154,17 @@ async function ensureCompletionAudit(
   });
 }
 
+const AGENT_DELIVERY_KINDS: ReadonlySet<unknown> = new Set([
+  'agent_new_request',
+  'agent_reminder',
+  'agent_outcome_prompt',
+]);
+
+/** Notifications sent to the agent's own phone, which an operator can reconcile. */
+function isAgentDeliveryKind(kind: unknown): boolean {
+  return AGENT_DELIVERY_KINDS.has(kind);
+}
+
 export async function getViewingAgentDeliveryStatus(outboxId: string) {
   const [row] = await db.select({
     id: jobOutbox.id,
@@ -165,7 +176,7 @@ export async function getViewingAgentDeliveryStatus(outboxId: string) {
   if (!row) return { state: 'not_found' as const, outboxId };
   const payload = asMeta(row.payload);
   const notification = asMeta(payload.notification);
-  if (notification.kind !== 'agent_new_request') {
+  if (!isAgentDeliveryKind(notification.kind)) {
     return { state: 'not_agent_delivery' as const, outboxId };
   }
   const delivery = asMeta(payload.agentDelivery);
@@ -251,7 +262,7 @@ export async function reconcileViewingAgentDelivery(input: {
       ? delivery.claimToken
       : null;
     if (
-      notification.kind !== 'agent_new_request' ||
+      !isAgentDeliveryKind(notification.kind) ||
       !claimToken ||
       tokenReference(claimToken) !== input.leaseReference
     ) {
@@ -327,13 +338,15 @@ export async function reconcileViewingAgentDelivery(input: {
       return 'applied';
     }
 
-    const viewingId = String(notification.viewingId ?? '');
+    // Keep the row's own key (request, reminder, outcome prompt), so one kind
+    // never collides with another for the same viewing.
+    const baseKey = row.dedupeKey.replace(/_reconcile_\d+$/, '');
     const nextGeneration = Math.max(
       1,
       Number(delivery.attemptGeneration ?? 1) + 1,
     );
     await tx.update(jobOutbox).set({
-      dedupeKey: `viewing-request_${viewingId}_reconcile_${nextGeneration}`,
+      dedupeKey: `${baseKey}_reconcile_${nextGeneration}`,
       payload: {
         ...payload,
         agentDelivery: {

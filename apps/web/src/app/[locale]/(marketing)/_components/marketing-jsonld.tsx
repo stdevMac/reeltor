@@ -1,5 +1,5 @@
 import { serializeJsonLd, organizationJsonLd, websiteJsonLd } from '@/lib/structured-data';
-import { publicHostName } from '@/lib/public-url';
+import { publicOrigin } from '@/lib/public-url';
 import { getInstanceConfig } from '@/lib/instance-config';
 import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
 
@@ -13,7 +13,7 @@ import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
 // injected "</script>" in any field cannot break out of the element.
 export async function MarketingJsonLd(): Promise<React.JSX.Element> {
   const instance = await getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG);
-  const host = `https://${publicHostName()}`;
+  const host = publicOrigin();
   const brand = instance.companyName || instance.productName || 'Realtor';
   const orgJson = serializeJsonLd(
     organizationJsonLd(host, {

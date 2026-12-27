@@ -7,8 +7,9 @@ import {
   resolveCaptchaProvider,
   verifyCaptcha,
 } from './captcha';
+import { setSetting } from '@reeltor/db';
+import { getInstanceConfig } from './instance-config';
 import { __resetLocalReplayClaimsForTests } from './rate-limit';
-import { resolveTurnstileMode, verifyTurnstile } from './turnstile';
 import { GET as getChallenge } from '@/app/api/captcha/challenge/route';
 
 describe('optional CAPTCHA (none | altcha | turnstile)', () => {
@@ -47,11 +48,23 @@ describe('optional CAPTCHA (none | altcha | turnstile)', () => {
       turnstileSiteKey: null,
     });
     await expect(verifyCaptcha('')).resolves.toBe(true);
-    await expect(verifyTurnstile('')).resolves.toBe(true);
-    // Half-configured Turnstile never throws at boot
-    expect(resolveTurnstileMode('secret-only', undefined)).toBe('disabled');
-    expect(resolveTurnstileMode(undefined, 'site-only')).toBe('disabled');
-    expect(resolveTurnstileMode('s', 'k')).toBe('enabled');
+  });
+
+  it('agrees with the form config: an admin turning captcha off beats the env provider', async () => {
+    process.env.CAPTCHA_PROVIDER = 'altcha';
+    await setSetting('CAPTCHA_PROVIDER', 'none');
+    try {
+      expect((await getInstanceConfig()).captcha.provider).toBe('none');
+      await expect(verifyCaptcha('')).resolves.toBe(true);
+    } finally {
+      await setSetting('CAPTCHA_PROVIDER', null);
+    }
+  });
+
+  it('does not demand a token when only a Turnstile secret is set and forms show no widget', async () => {
+    process.env.TURNSTILE_SECRET_KEY = 'cf-secret';
+    expect((await getInstanceConfig()).captcha.provider).toBe('none');
+    await expect(verifyCaptcha('')).resolves.toBe(true);
   });
 
   it('generates and verifies HMAC-signed SHA-256 ALTCHA PoW challenges', async () => {

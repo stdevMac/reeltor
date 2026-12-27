@@ -47,12 +47,13 @@ export function isProtectedPath(pathname: string): boolean {
   //   - /track           view beacon
   //   - /slots (GET)     open viewing slots for the booking form
   //   - /viewings (POST) the anonymous buyer booking itself
+  //   - /viewing-request (POST) the no-open-slots fallback on the same form
   // These have no session cookie; gating them 307-redirects the fetch to
   // /sign-in and silently breaks the public booking flow. The route handlers
   // do their own per-listing validation + rate-limiting (they never trust the
   // session for authority).
   if (stripped.startsWith('/api/listings')) {
-    return !/^\/api\/listings\/[^/]+\/(?:track|slots|viewings)\/?$/.test(
+    return !/^\/api\/listings\/[^/]+\/(?:track|slots|viewings|viewing-request)\/?$/.test(
       stripped,
     );
   }

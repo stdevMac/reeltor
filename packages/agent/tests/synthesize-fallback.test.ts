@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { synthesizeFallback } from '../src/synthesize-fallback';
 
 describe('synthesizeFallback', () => {
-  it('returns billing owner guidance for explain_locked_feature', () => {
+  it('answers billing questions without sending anyone to a missing billing page', () => {
     const out = synthesizeFallback(
       [{ name: 'explain_locked_feature', arguments: { feature: 'billing' }, summary: 'ok', status: 'ok' }],
       [{ name: 'explain_locked_feature', summary: 'Billing is owner-only.' }],
@@ -10,7 +10,8 @@ describe('synthesizeFallback', () => {
       'en',
       "Why can't I access billing?",
     );
-    expect(out?.answer.toLowerCase()).toMatch(/owner|billing/);
+    expect(out?.answer.toLowerCase()).toMatch(/billing/);
+    expect(out?.actions[0]?.href).toBe('/en/app/settings');
   });
 
   it('returns whatsapp connect steps', () => {
@@ -23,6 +24,30 @@ describe('synthesizeFallback', () => {
     );
     expect(out?.answer.toLowerCase()).toContain('whatsapp');
     expect(out?.actions[0]?.href).toContain('/app/whatsapp');
+  });
+
+  it('never links to a removed page or names a removed vendor, in any language', () => {
+    for (const locale of ['en', 'es-AR', 'pt-BR']) {
+      for (const [tool, message] of [
+        ['explain_locked_feature', 'why is lead matching pro only?'],
+        ['search_operator_help', 'pricing'],
+        ['get_setup_status', 'setup'],
+        ['get_workflow', 'connect whatsapp'],
+      ] as const) {
+        const out = synthesizeFallback(
+          [{ name: tool, arguments: {}, summary: 'ok', status: 'ok' }],
+          [{ name: tool, summary: 'ok' }],
+          'ops',
+          locale,
+          message,
+        );
+        const text = JSON.stringify(out);
+        expect(text).not.toMatch(/kapso|\/app\/billing|\bPro\b|subscription|credits/i);
+        if (locale !== 'en') {
+          expect(text).not.toMatch(/Check your|Connect your|There are no paid/);
+        }
+      }
+    }
   });
 
   it('returns analytics handoff without inventing metrics', () => {

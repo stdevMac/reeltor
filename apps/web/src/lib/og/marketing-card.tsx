@@ -17,6 +17,8 @@ const MUTED = '#a8a29e';
 const ACCENT = '#E7CC8B';
 
 export interface MarketingOgCardProps {
+  /** Instance product name, drawn as the wordmark. */
+  brand: string;
   /** Small caps line above the title (e.g. "Live demo"). */
   eyebrow: string;
   title: string;
@@ -40,6 +42,7 @@ function titleSize(title: string, hasPhotos: boolean): number {
 }
 
 export function MarketingOgCard({
+  brand,
   eyebrow,
   title,
   subtitle,
@@ -90,7 +93,7 @@ export function MarketingOgCard({
               display: 'block',
             }}
           />
-          <span>REALTOR</span>
+          <span>{brand}</span>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column' }}>

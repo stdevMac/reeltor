@@ -128,7 +128,11 @@ export async function handleVideoTerminalFailure(
       const address =
         typeof meta.address === 'string' && meta.address
           ? meta.address
-          : 'your listing';
+          : owner.locale === 'es-AR'
+            ? 'tu propiedad'
+            : owner.locale === 'pt-BR'
+              ? 'seu imóvel'
+              : 'your listing';
       await notifyVideoFailed({
         to: owner.email,
         address,

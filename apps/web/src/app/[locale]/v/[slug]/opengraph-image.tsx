@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { agentProfile, db, listings, users, videos } from '@reeltor/db';
 import {
   isPublicListingVisible,
-  listPublicListingPhotos,
+  listPublicListingPhotosById,
   projectPublic,
   publicListingTitle,
 } from '@reeltor/listings';
@@ -20,11 +20,11 @@ import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
 
 export const runtime = 'nodejs';
 export const revalidate = 3600;
-export const alt = 'Realtor video tour';
+export const alt = 'Property video tour';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
-async function loadVideoOgData(slug: string) {
+async function loadVideoOgData(slug: string, locale: string) {
   const [video] = await db
     .select({
       userId: videos.userId,
@@ -63,16 +63,14 @@ async function loadVideoOgData(slug: string) {
     neighborhood: projected.neighborhood,
     propertyType: projected.propertyType,
     slug: projected.slug,
-  });
+  }, locale);
 
   let heroKey: string | null = null;
-  if (profile?.slug) {
-    try {
-      const photos = await listPublicListingPhotos(profile.slug, listing.slug);
-      heroKey = photos[0]?.r2Key ?? null;
-    } catch {
-      heroKey = null;
-    }
+  try {
+    const photos = await listPublicListingPhotosById(listing.id);
+    heroKey = photos[0]?.r2Key ?? null;
+  } catch {
+    heroKey = null;
   }
   const imageKey = heroKey ?? profile?.avatarR2Key ?? null;
 
@@ -94,7 +92,7 @@ export default async function Image({
   setRequestLocale(locale);
 
   const [data, instance] = await Promise.all([
-    loadVideoOgData(slug),
+    loadVideoOgData(slug, locale),
     getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
   ]);
   const brand = instance.companyName || instance.productName || 'Realtor';

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { db, agentProfile, users, whatsappSessions } from '@reeltor/db';
+import { db, agentProfile, users, whatsappSessions, invalidateSettingsCache } from '@reeltor/db';
 import { eq } from 'drizzle-orm';
 
 const ensured = vi.hoisted(() => ({ user: null as { id: string } | null }));
@@ -76,20 +76,65 @@ describe('runInterview (Task 6)', () => {
     expect(row!.city).toBe('Buenos Aires');
   });
 
-  it('rejects the first-run interview without a personal WhatsApp number', async () => {
-    const u = await seedUser();
-    const res = await runInterview({
-      displayName: 'Nora Silva',
-      focus: 'both',
-      city: 'Miami',
-      languages: ['en'],
-      personalWhatsappE164: '',
-      locale: 'en',
-    });
-    expect(res.ok).toBe(false);
-    expect(res.errorCode).toBe('invalid_phone');
-    const [row] = await db.select().from(agentProfile).where(eq(agentProfile.userId, u.id));
-    expect(row).toBeUndefined();
+  it('rejects the first-run interview without a personal WhatsApp number when WhatsApp is enabled', async () => {
+    const prev = process.env.WA_TRANSPORT;
+    process.env.WA_TRANSPORT = 'meta-cloud';
+    invalidateSettingsCache();
+    try {
+      const u = await seedUser();
+      const res = await runInterview({
+        displayName: 'Nora Silva',
+        focus: 'both',
+        city: 'Miami',
+        languages: ['en'],
+        personalWhatsappE164: '',
+        locale: 'en',
+      });
+      expect(res.ok).toBe(false);
+      expect(res.errorCode).toBe('invalid_phone');
+      const [row] = await db.select().from(agentProfile).where(eq(agentProfile.userId, u.id));
+      expect(row).toBeUndefined();
+    } finally {
+      if (prev === undefined) delete process.env.WA_TRANSPORT;
+      else process.env.WA_TRANSPORT = prev;
+      invalidateSettingsCache();
+    }
+  });
+
+  it('allows skipping the personal WhatsApp number when WhatsApp is disabled, while still validating non-empty numbers', async () => {
+    const prev = process.env.WA_TRANSPORT;
+    process.env.WA_TRANSPORT = 'disabled';
+    invalidateSettingsCache();
+    try {
+      const u = await seedUser();
+      const res = await runInterview({
+        displayName: 'Nora Silva',
+        focus: 'both',
+        city: 'Miami',
+        languages: ['en'],
+        personalWhatsappE164: '',
+        locale: 'en',
+      });
+      expect(res.ok).toBe(true);
+      const [row] = await db.select().from(agentProfile).where(eq(agentProfile.userId, u.id));
+      expect(row).toBeDefined();
+      expect(row!.personalWhatsappE164).toBeNull();
+
+      const bad = await runInterview({
+        displayName: 'Nora Silva',
+        focus: 'both',
+        city: 'Miami',
+        languages: ['en'],
+        personalWhatsappE164: '12345',
+        locale: 'en',
+      });
+      expect(bad.ok).toBe(false);
+      expect(bad.errorCode).toBe('invalid_phone');
+    } finally {
+      if (prev === undefined) delete process.env.WA_TRANSPORT;
+      else process.env.WA_TRANSPORT = prev;
+      invalidateSettingsCache();
+    }
   });
 
   it('rejects an empty name', async () => {

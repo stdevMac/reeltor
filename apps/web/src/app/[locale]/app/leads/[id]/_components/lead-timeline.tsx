@@ -22,7 +22,8 @@ export function LeadTimeline({
   events: LeadEventRow[];
   authorNames: Map<string, string>;
   labels: LeadTimelineLabels;
-  action: (formData: FormData) => Promise<void>;
+  /** Omit to show the timeline without the add-note form. */
+  action?: (formData: FormData) => Promise<void>;
   locale: string;
   timeZone?: string;
 }) {
@@ -31,6 +32,7 @@ export function LeadTimeline({
       <h3 className={`${APP_EYEBROW} text-sand-200`}>
         {labels.title}
       </h3>
+      {action && (
       <form action={action} className="mt-3">
         <textarea
           name="note"
@@ -48,6 +50,7 @@ export function LeadTimeline({
           </button>
         </div>
       </form>
+      )}
       {events.length === 0 ? (
         <p className="mt-4 text-sm text-neutral-400">{labels.empty}</p>
       ) : (

@@ -22,6 +22,7 @@ const LABELS = {
   submit: 'Import',
   submitting: 'Importing…',
   manualCue: 'or fill it in manually →',
+  pasteTextCue: 'Or paste listing text',
   errors: {
     unsupportedSource: 'Only Zonaprop and Bayut links are supported.',
     network: 'Could not reach the site.',
@@ -89,6 +90,15 @@ describe('DashboardQuickCreate', () => {
         LABELS.errors.unsupportedSource,
       ),
     );
+    const alertLinks = screen.getByRole('alert').querySelectorAll('a');
+    expect(alertLinks).toHaveLength(1);
+    expect(alertLinks[0]?.getAttribute('href')).toBe('/es-AR/app/listings/new?tab=text');
     expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it('renders a paste listing text link pointing to /listings/new?tab=text', () => {
+    renderBar();
+    const link = screen.getByRole('link', { name: LABELS.pasteTextCue });
+    expect(link.getAttribute('href')).toBe('/es-AR/app/listings/new?tab=text');
   });
 });

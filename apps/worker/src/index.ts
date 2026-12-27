@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import IORedis from 'ioredis';
 import {
   db,
+  getSetting,
   invalidateSettingsCache,
   markImportBatchFailed,
   markViewingRequestEmailDelivered,
@@ -49,6 +50,7 @@ import {
   createVideoTerminalSettlementProcessor,
   persistVideoTerminalSettlementIntent,
   reconcileFailedProcessVideoJobs,
+  reconcileFailedVideoTerminalSettlementJobs,
   resolveRetainedLegacyVideoAttemptToken,
   VIDEO_TERMINAL_SETTLEMENT_JOB_OPTIONS,
   VIDEO_TERMINAL_SETTLEMENT_QUEUE,
@@ -276,6 +278,18 @@ async function enqueueClassifyPhoto(
   });
 }
 
+// ── Brand name set in the UI ──────────────────────────────────────────────
+// Bot replies, digests and alerts read PRODUCT_NAME from the environment, so
+// mirror the live setting there (falling back to the value we booted with).
+const bootProductName = process.env.PRODUCT_NAME;
+async function applyLiveProductName(): Promise<void> {
+  const live = await getSetting('PRODUCT_NAME').catch(() => undefined);
+  const name = live?.trim() || bootProductName?.trim();
+  if (name) process.env.PRODUCT_NAME = name;
+  else delete process.env.PRODUCT_NAME;
+}
+await applyLiveProductName();
+
 // ── Embedded Messaging Module (folded wa-runner) ──────────────────────────
 const messaging = await startMessagingModule({
   redisUrl: REDIS_URL,
@@ -306,7 +320,7 @@ settingsSubRedis.on('error', (err) => {
 await subscribeSettingsInvalidation(settingsSubRedis, () => {
   invalidateSettingsCache();
   console.log('[worker] settings invalidated — cache cleared and reloading messaging');
-  void messaging.reload();
+  void applyLiveProductName().then(() => messaging.reload());
 }).catch((err) => {
   console.warn('[worker] failed to subscribe to settings invalidation:', err);
 });
@@ -314,6 +328,7 @@ await subscribeSettingsInvalidation(settingsSubRedis, () => {
 // ── 1. Media Worker (concurrency: 1) ──────────────────────────────────────
 const settleVideoTerminal = createVideoTerminalSettlementProcessor();
 const reconciledTerminalSourceJobs = new Set<string>();
+const redrivenSettlementJobs = new Set<string>();
 
 type ProcessVideoJobData = { videoId: string; attemptToken?: string };
 
@@ -822,6 +837,15 @@ async function reconcileTerminalFailures(): Promise<void> {
     const recovered = await reconcileFailedProcessVideoJobs(mediaQueue, {
       seen: reconciledTerminalSourceJobs,
     });
+    // A settlement that ran out of retries (say, Postgres was down for a few
+    // minutes) would otherwise leave its video "processing" forever.
+    const redriven = await reconcileFailedVideoTerminalSettlementJobs(
+      mediaQueue,
+      { seen: redrivenSettlementJobs },
+    );
+    if (redriven > 0) {
+      console.log(`[worker] redrove ${redriven} exhausted video settlement(s)`);
+    }
     if (recovered > 0) {
       console.log(`[worker] reconciled ${recovered} terminal video intent(s)`);
     }

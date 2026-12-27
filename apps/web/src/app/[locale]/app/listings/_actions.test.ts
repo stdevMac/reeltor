@@ -543,4 +543,84 @@ describe('listing area-unit conversion (H7)', () => {
     expect(params.get('m2')).toBe('74'); // 800 / 10.7639 → 74 m², NOT 800
     expect(params.get('m2Covered')).toBe('65'); // 700 → 65 m²
   });
+
+  it('passes isPublished=true when intent=publish and status=active', async () => {
+    const { createListingAction } = await import('./_actions');
+    const form = createForm('AR');
+    form.set('status', 'active');
+    form.set('intent', 'publish');
+    await createListingAction('es-AR', null, form);
+    expect(createListing).toHaveBeenCalledWith(
+      'u1',
+      expect.objectContaining({ status: 'active', isPublished: true }),
+    );
+  });
+
+  it('passes isPublished=false when intent=draft', async () => {
+    const { createListingAction } = await import('./_actions');
+    const form = createForm('AR');
+    form.set('status', 'active');
+    form.set('intent', 'draft');
+    await createListingAction('es-AR', null, form);
+    expect(createListing).toHaveBeenCalledWith(
+      'u1',
+      expect.objectContaining({ status: 'active', isPublished: false }),
+    );
+  });
+
+  it('does not set isPublished=true when intent=publish but status=draft', async () => {
+    const { createListingAction } = await import('./_actions');
+    const form = createForm('AR');
+    form.set('status', 'draft');
+    form.set('intent', 'publish');
+    await createListingAction('es-AR', null, form);
+    expect(createListing).toHaveBeenCalledWith(
+      'u1',
+      expect.objectContaining({ status: 'draft', isPublished: false }),
+    );
+  });
+
+  it('keeps the import and the typed fields on every bounce back to the form', async () => {
+    const { redirect } = await import('next/navigation');
+    const { createListingAction } = await import('./_actions');
+    const bounced = async (form: FormData) => {
+      vi.mocked(redirect).mockClear();
+      await createListingAction('en', 'imp-1', form);
+      const url = String(vi.mocked(redirect).mock.calls[0]![0]);
+      return new URLSearchParams(url.split('?')[1]);
+    };
+
+    const tooLong = createForm('AR');
+    tooLong.set('descriptionLong', 'x'.repeat(8001));
+    expect((await bounced(tooLong)).get('importId')).toBe('imp-1');
+
+    const noIntent = createForm('AR');
+    noIntent.append('photoKeys', 'uploads/u1/a.jpg');
+    const params = await bounced(noIntent);
+    expect(params.get('error')).toBe('upload_intent_required');
+    expect(params.get('importId')).toBe('imp-1');
+    expect(params.get('addressFull')).toBe('123 Main St');
+  });
+
+  it('refreshes the public storefront when a listing is created published', async () => {
+    const { revalidatePath } = await import('next/cache');
+    vi.mocked(revalidatePath).mockClear();
+    createListing.mockResolvedValueOnce({
+      id: MOCK_LISTING_ID,
+      orgId: null,
+      status: 'active',
+      isPublished: true,
+      slug: 'flat',
+      publicSlug: 'flat-abc',
+    });
+    const { createListingAction } = await import('./_actions');
+    const form = createForm('AR');
+    form.set('status', 'active');
+    form.set('intent', 'publish');
+    await createListingAction('en', null, form);
+    const paths = vi.mocked(revalidatePath).mock.calls.map(([path]) => path);
+    expect(paths).toEqual(
+      expect.arrayContaining(['/en/u/agent', '/es-AR/u/agent', '/pt-BR/p/flat-abc']),
+    );
+  });
 });

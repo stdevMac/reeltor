@@ -25,8 +25,6 @@ export default async function AdminLayout({
           overview: t('nav.overview'),
           users: t('nav.users'),
           ops: t('nav.ops'),
-          funnel: t('nav.funnel'),
-          attribution: t('nav.attribution'),
           audit: t('nav.audit'),
           backToApp: t('nav.backToApp'),
         }}

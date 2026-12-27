@@ -19,18 +19,20 @@ async function databaseNow(): Promise<Date> {
   return value instanceof Date ? value : new Date(String(value));
 }
 
-async function seedInFlight(options: { leaseExpiresAt?: Date } = {}) {
+async function seedInFlight(
+  options: { leaseExpiresAt?: Date; kind?: string; dedupePrefix?: string } = {},
+) {
   const viewingId = crypto.randomUUID();
   const claimToken = crypto.randomUUID();
   const now = await databaseNow();
   const [row] = await db.insert(jobOutbox).values({
     topic: 'viewing-notification',
-    dedupeKey: `viewing-request_${viewingId}`,
+    dedupeKey: `${options.dedupePrefix ?? 'viewing-request'}_${viewingId}`,
     status: 'published',
     availableAt: new Date(),
     payload: {
       notification: {
-        kind: 'agent_new_request',
+        kind: options.kind ?? 'agent_new_request',
         userId: crypto.randomUUID(),
         viewingId,
         buyerName: 'Private Buyer',
@@ -114,6 +116,24 @@ describe('viewing agent delivery operator reconciliation', () => {
     }, {
       now: () => new Date(now.getTime() - 24 * 60 * 60_000),
     })).resolves.toBe('applied');
+  });
+
+  it('reconciles agent reminders under their own dedupe key', async () => {
+    const seeded = await seedInFlight({
+      kind: 'agent_reminder',
+      dedupePrefix: 'viewing-reminder',
+    });
+    const status = await getViewingAgentDeliveryStatus(seeded.outboxId);
+    if (!status.leaseReference) throw new Error('missing lease reference');
+    await expect(reconcileViewingAgentDelivery({
+      outboxId: seeded.outboxId,
+      leaseReference: status.leaseReference,
+      reason: 'Provider logs confirm that no request was received.',
+      outcome: { status: 'not_sent' },
+    })).resolves.toBe('applied');
+    const [row] = await db.select().from(jobOutbox)
+      .where(eq(jobOutbox.id, seeded.outboxId));
+    expect(row?.dedupeKey).toBe(`viewing-reminder_${seeded.viewingId}_reconcile_2`);
   });
 
   it('makes a confirmed no-call retryable once and rejects a conflicting outcome', async () => {

@@ -253,9 +253,7 @@ export function makeDefaultWaHealthAlarmDeps(
         },
         {
           redis,
-          fetchImpl: fetch,
           recipients: opsAlertRecipients(),
-          apiKey: process.env.RESEND_API_KEY,
         },
       );
     },

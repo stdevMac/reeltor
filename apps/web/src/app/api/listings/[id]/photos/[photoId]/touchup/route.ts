@@ -37,6 +37,7 @@ const RL_LIMIT = 30;
 const RL_WINDOW_S = 60;
 
 const VALID_PRESETS: TouchupPreset[] = [
+  'auto_enhance',
   'declutter',
   'sky_replace',
   'virtual_stage',
@@ -136,10 +137,14 @@ export const POST = withAuth(async (
     preset?: string;
     customPrompt?: string;
   };
-  const preset =
-    body.preset && VALID_PRESETS.includes(body.preset as TouchupPreset)
-      ? (body.preset as TouchupPreset)
-      : 'declutter';
+  // An unknown preset must not silently become a generative edit.
+  if (
+    body.preset !== undefined &&
+    !VALID_PRESETS.includes(body.preset as TouchupPreset)
+  ) {
+    return NextResponse.json({ error: 'invalid_preset' }, { status: 400 });
+  }
+  const preset = (body.preset as TouchupPreset | undefined) ?? 'declutter';
 
   if (typeof body.customPrompt === 'string') {
     const guard = validateCustomPrompt(body.customPrompt);
@@ -265,17 +270,20 @@ export const POST = withAuth(async (
               throw new Error('photo removed before touch-up key persistence');
             }
             await afterExternalWriteForTests?.(tx);
-            await recordMediaAiDisclosure(tx, {
-              userId: currentListing.userId,
-              orgId: currentListing.orgId,
-              subjectKind: 'listing_photo',
-              subjectId: photo.id,
-              originalR2Key: photo.r2Key,
-              alteredR2Key: candidateKey,
-              provider: 'openrouter',
-              model: TOUCHUP_MODEL_ID,
-              technique: body.customPrompt ? `${preset}+custom` : preset,
-            });
+            // The local Sharp auto-enhance is not an AI edit: no disclosure.
+            if (result.generative) {
+              await recordMediaAiDisclosure(tx, {
+                userId: currentListing.userId,
+                orgId: currentListing.orgId,
+                subjectKind: 'listing_photo',
+                subjectId: photo.id,
+                originalR2Key: photo.r2Key,
+                alteredR2Key: candidateKey,
+                provider: 'openrouter',
+                model: result.model ?? TOUCHUP_MODEL_ID,
+                technique: body.customPrompt ? `${preset}+custom` : preset,
+              });
+            }
           } catch (persistError) {
             await compensateTouchupCandidate(
               currentListing.userId,

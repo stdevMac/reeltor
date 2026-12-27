@@ -14,6 +14,13 @@ export function localeToLang(locale: string | null | undefined): Lang {
   return 'en';
 }
 
+/** Overlay price text for a listing with no published price. */
+export const PRICE_ON_REQUEST: Record<Lang, string> = {
+  en: 'Price on request',
+  es: 'Precio a consultar',
+  pt: 'Preço sob consulta',
+};
+
 interface Phrases {
   welcome: (addr: string) => string;
   bedsBaths: (beds: number, baths: number) => string;
@@ -166,7 +173,12 @@ export function buildScriptFor(meta: ListingMeta, lang: Lang): string {
   // TTS never mistakes a grouping separator for a decimal point.
   if (meta.sqft) parts.push(p.sqft(String(meta.sqft)));
   else if (meta.sqm) parts.push(p.sqm(String(meta.sqm)));
-  parts.push(p.offered(meta.price));
+  // "En venta por Precio a consultar" is not a sentence: say it on its own.
+  parts.push(
+    Object.values(PRICE_ON_REQUEST).includes(meta.price)
+      ? `${PRICE_ON_REQUEST[lang]}.`
+      : p.offered(meta.price),
+  );
   parts.push(p.cta);
   return parts.join(' ');
 }

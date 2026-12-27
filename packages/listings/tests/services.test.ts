@@ -191,6 +191,17 @@ describe('listings services', () => {
   });
 
   describe('createListing', () => {
+    it('accepts a title with no Latin characters', async () => {
+      const { userId } = await seedAgent();
+      const a = await createListing(userId, { title: 'شقة في دبي', addressFull: 'x' });
+      const b = await createListing(userId, { title: 'فيلا', addressFull: 'y' });
+      expect(a.slug).toBe('listing');
+      expect(b.slug).toBe('listing-2');
+      await expect(
+        createListing(userId, { title: '!!!', addressFull: 'z' }),
+      ).rejects.toThrow(/slug/);
+    });
+
     it('cannot commit a stale Personal root after Team creation wins the transition race', async () => {
       const { userId } = await seedAgent();
       const barrier = await installListingInsertBarrier(userId);

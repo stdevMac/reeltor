@@ -4,7 +4,6 @@ export default defineConfig({
   test: {
     environment: 'node',
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
     // A couple of DB-backed worker tests intentionally reset process.env and
     // @reeltor/db's global client cache before dynamic imports. With file-level
     // parallelism those globals race across files; singleFork only guarantees

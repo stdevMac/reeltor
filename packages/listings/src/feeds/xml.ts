@@ -4,8 +4,11 @@
  * escaping rules auditable in one short file.
  */
 
-/** XML 1.0 forbids most C0 controls outright; tab/LF/CR are the exceptions. */
-const ILLEGAL_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g;
+/**
+ * XML 1.0 forbids most C0 controls outright (tab/LF/CR are the exceptions),
+ * plus U+FFFE and U+FFFF. One of them makes the whole feed unparseable.
+ */
+const ILLEGAL_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
 
 export function escapeXml(value: string): string {
   return value

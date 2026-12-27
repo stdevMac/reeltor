@@ -4,11 +4,13 @@ const redisStore = new Map<string, string>();
 let pgHealthy = true;
 
 vi.mock('ioredis', () => ({
-  default: vi.fn().mockImplementation(() => ({
+  default: vi.fn().mockImplementation(function () {
+    return {
     connect: vi.fn(async () => {}),
     get: vi.fn(async (key: string) => redisStore.get(key) ?? null),
     quit: vi.fn(async () => {}),
-  })),
+  };
+  }),
 }));
 
 vi.mock('@reeltor/db', () => ({

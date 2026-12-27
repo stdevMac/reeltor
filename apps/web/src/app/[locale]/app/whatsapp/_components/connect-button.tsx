@@ -12,6 +12,7 @@ export function ConnectButton({
   errorLabel,
   configLabel,
   rateLimitedLabel,
+  numberInUseLabel,
   contactHref,
   contactSupportLabel,
   variant = 'primary',
@@ -25,6 +26,8 @@ export function ConnectButton({
   /** Shown when the server reports an operator misconfig (missing Meta/Evolution settings). */
   configLabel: string;
   rateLimitedLabel: string;
+  /** Another agent on this instance already holds the configured number. */
+  numberInUseLabel: string;
   /** Contact mailto surfaced under the config error. */
   contactHref: string;
   /** Label for the contact link shown beneath configLabel. */
@@ -36,7 +39,7 @@ export function ConnectButton({
   const [pending, setPending] = useState(false);
   const [connectedMessage, setConnectedMessage] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<
-    'rate_limited' | 'config' | 'generic' | null
+    'rate_limited' | 'config' | 'number_in_use' | 'generic' | null
   >(null);
 
   async function onClick() {
@@ -62,7 +65,11 @@ export function ConnectButton({
         error?: string;
       };
       if (!res.ok) {
-        setErrorKind(json.error === 'config' ? 'config' : 'generic');
+        setErrorKind(
+          json.error === 'config' || json.error === 'number_in_use'
+            ? json.error
+            : 'generic',
+        );
         setPending(false);
         return;
       }
@@ -124,6 +131,9 @@ export function ConnectButton({
             {contactSupportLabel}
           </a>
         </div>
+      )}
+      {errorKind === 'number_in_use' && (
+        <p role="alert" className="text-sm text-rose-300">{numberInUseLabel}</p>
       )}
       {errorKind === 'generic' && (
         <p role="alert" className="text-sm text-rose-300">{errorLabel}</p>

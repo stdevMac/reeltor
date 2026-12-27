@@ -126,6 +126,33 @@ describe('extractListingFromImage', () => {
     ).rejects.toBeInstanceOf(FlyerExtractionError);
   });
 
+  it('uses the instance LLM settings when no OpenRouter key exists', async () => {
+    delete process.env.OPENROUTER_API_KEY;
+    vi.stubGlobal('__reeltorGetSettings__', async () => ({
+      LLM_BASE_URL: 'http://ollama:11434/v1',
+      LLM_VISION_MODEL: 'qwen2.5vl',
+    }));
+    const fetchImpl = mockOpenRouter('{"address":"Rua X 1"}');
+    const { extractListingFromImage, isFlyerImportConfigured } = await import(
+      '../src/listing-from-image'
+    );
+    await expect(isFlyerImportConfigured()).resolves.toBe(true);
+    await extractListingFromImage({ bytes, mimeType: 'image/png', fetchImpl });
+    const [url, init] = fetchImpl.mock.calls[0]! as [string, RequestInit];
+    expect(url).toBe('http://ollama:11434/v1/chat/completions');
+    expect(JSON.parse(init.body as string).model).toBe('qwen2.5vl');
+    expect(init.headers).not.toHaveProperty('authorization');
+  });
+
+  it('maps a non-JSON 200 body to a typed error', async () => {
+    process.env.OPENROUTER_API_KEY = 'test-key';
+    const fetchImpl = vi.fn(async () => new Response('<html>gateway</html>'));
+    const { extractListingFromImage } = await import('../src/listing-from-image');
+    await expect(
+      extractListingFromImage({ bytes, mimeType: 'image/png', fetchImpl }),
+    ).rejects.toMatchObject({ code: 'openrouter_invalid_response' });
+  });
+
   it('throws when no OpenRouter key is configured', async () => {
     delete process.env.OPENROUTER_API_KEY;
     const { extractListingFromImage } = await import('../src/listing-from-image');

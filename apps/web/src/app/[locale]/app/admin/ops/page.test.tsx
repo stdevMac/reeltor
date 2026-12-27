@@ -87,4 +87,11 @@ describe('AdminOpsPage', () => {
     expect(html).toContain('/en/app/admin/users/user-1');
     expect(html).toContain('/en/app/admin/users/user-3');
   });
+
+  it('offers retry only for failed videos: the API rejects any other status', async () => {
+    const html = await renderPage();
+    expect(html).toContain('retry video-1');
+    expect(html).not.toContain('retry video-2');
+    expect(html).not.toMatch(/refund/i);
+  });
 });

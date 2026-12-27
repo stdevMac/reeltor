@@ -47,7 +47,7 @@ export async function generateMetadata({
   const localized = listing ? applyDemoListingLocaleCopy(listing, locale) : null;
   const title = localized
     ? [
-        publicListingTitle(localized),
+        publicListingTitle(localized, locale),
         localized.priceCents !== null
           ? formatPrice(localized.priceCents, localized.currency, locale)
           : null,

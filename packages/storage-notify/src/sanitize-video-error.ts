@@ -11,10 +11,10 @@ export type VideoErrorBucket =
   | 'unknown';
 
 const PATTERNS: Array<{ test: RegExp; key: VideoErrorBucket }> = [
-  { test: /429|quota|rate.?limit/i, key: 'capacity' },
-  { test: /R2|upload|PUT|storage|S3/i, key: 'upload' },
+  { test: /\b429\b|quota|rate.?limit/i, key: 'capacity' },
+  { test: /\b(?:R2|S3|PUT)\b|upload|storage/i, key: 'upload' },
   { test: /ffmpeg|assemble|encode|mux/i, key: 'assemble' },
-  { test: /timeout|ETIMEDOUT|ECONNRESET/i, key: 'timeout' },
+  { test: /timeout|timed out|ETIMEDOUT|ECONNRESET/i, key: 'timeout' },
 ];
 
 export function sanitizeVideoError(raw: string): VideoErrorBucket {

@@ -37,7 +37,6 @@ export {
   PORTAL_BRANDING_SECONDS,
 } from './brand-overlay';
 export { assemble, probeClip } from './assemble';
-export { renderReferralBadge, buildReferralQrBuffer } from './referral-badge';
 export {
   renderFlyer,
   FLYER_TEMPLATE,

@@ -12,9 +12,11 @@ import {
 import type { Lang } from './voiceover-i18n';
 import { loadOverlayFonts } from './fonts';
 import { clipBrandNameForRender } from './brand-name';
+import { renderableText } from './render-text';
 
 function initial(name: string): string {
-  return name.trim().charAt(0).toUpperCase();
+  // Code points, not UTF-16 units, so a name can never yield half a character.
+  return ([...name][0] ?? '').toUpperCase();
 }
 
 export interface ClosingCardOptions {
@@ -34,6 +36,7 @@ export async function renderClosingCardPng(
   const { width, height } = ASPECT_DIMENSIONS[aspect];
   const accent = card.primaryColor ?? style.accent;
   const portraitish = height >= width;
+  const displayName = renderableText(card.displayName);
 
   let avatarPng: Buffer | undefined;
   if (card.avatarPng) {
@@ -43,7 +46,7 @@ export async function renderClosingCardPng(
 
   const contactParts: string[] = [];
   if (card.phone) contactParts.push(card.phone);
-  contactParts.push(card.email);
+  if (card.email) contactParts.push(card.email);
   const contactLine = contactParts.join('  ·  ');
 
   const avatarNode: any = avatarPng
@@ -75,7 +78,7 @@ export async function renderClosingCardPng(
             fontWeight: 700,
             color: '#12121c',
           },
-          children: initial(card.displayName),
+          children: initial(displayName),
         },
       };
 
@@ -93,12 +96,14 @@ export async function renderClosingCardPng(
           lineHeight: 1.1,
           textAlign: 'center',
         },
-        children: card.displayName,
+        children: displayName,
       },
     },
   ];
 
-  const brandName = clipBrandNameForRender(card.brandName);
+  const brandName = clipBrandNameForRender(
+    card.brandName && renderableText(card.brandName),
+  );
   if (brandName) {
     children.push({
       type: 'div',

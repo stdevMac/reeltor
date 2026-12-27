@@ -107,4 +107,35 @@ describe('campaign copy', () => {
     );
     expect(out.meta).toEqual({ fallback: true });
   });
+
+  it('does not repeat the place or price the fallback creative already states', () => {
+    const creative = {
+      ...input.variant.creative,
+      headline: 'Nuevo en Palermo Soho',
+      subheadline: 'Palermo Soho · 3 dorm. · $350,000',
+    };
+    const out = fallbackCampaignCopy({
+      ...input,
+      lang: 'es-MX',
+      variant: { ...input.variant, creative },
+    });
+    expect(out.caption).toBe('Nuevo en Palermo Soho · $350,000. Agenda una visita conmigo.');
+    expect(out.copyPack.description).toBe(
+      'Nuevo en Palermo Soho. Palermo Soho · 3 dorm. · $350,000.',
+    );
+    expect(out.copyPack.emailTeaser).toContain('¿quieres ver los detalles?');
+  });
+
+  it('never leaks an English placeholder when the listing has no public place', () => {
+    const out = fallbackCampaignCopy({
+      ...input,
+      lang: 'es-AR',
+      addressPublic: undefined,
+      variant: {
+        ...input.variant,
+        creative: { ...input.variant.creative, headline: 'Nueva propiedad' },
+      },
+    });
+    expect(out.caption).toBe('Nueva propiedad · $350,000. Escribime para saber más.');
+  });
 });

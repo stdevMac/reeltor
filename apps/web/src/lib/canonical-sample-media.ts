@@ -1,4 +1,4 @@
-/** Immutable, production-backed media used by every guided sample surface. */
+/** Bundled media (public/samples/demo) used by every guided sample surface. */
 export const CANONICAL_SAMPLE_SLUG = 'demo-palermo-soho-loft' as const;
 
 const CANONICAL_SAMPLE_PREFIX = `seed/demo/ar/${CANONICAL_SAMPLE_SLUG}` as const;
@@ -22,7 +22,7 @@ export type CanonicalSampleMediaKey =
   | (typeof CANONICAL_SAMPLE_PHOTO_KEYS)[number]
   | (typeof CANONICAL_SAMPLE_VIDEO_KEYS)[CanonicalSampleLocale];
 
-export const DEFAULT_CANONICAL_SAMPLE_PUBLIC_BASE_URL = '/api/media';
+export const SAMPLE_MEDIA_BASE_URL = '/api/media';
 
 export const CANONICAL_SAMPLE_LOCALE_MAP = {
   'es-AR': 'es',
@@ -101,26 +101,9 @@ export function canonicalSampleCopy(locale: string | null | undefined): Canonica
   return CANONICAL_SAMPLE_COPY_BY_LOCALE[canonicalSampleLocale(locale)];
 }
 
-/** Build a non-expiring URL without touching private storage credentials. */
-export function canonicalSamplePublicUrl(
-  key: CanonicalSampleMediaKey,
-  configuredBase: string | null | undefined =
-    process.env.S3_PUBLIC_BASE_URL ?? process.env.R2_PUBLIC_BASE_URL,
-): string {
-  const encodedKey = key.split('/').map(encodeURIComponent).join('/');
-  const candidate = configuredBase?.trim();
-  if (!candidate) {
-    return `${DEFAULT_CANONICAL_SAMPLE_PUBLIC_BASE_URL}/${encodedKey}`;
-  }
-  try {
-    const base = new URL(candidate);
-    if (base.protocol !== 'http:' && base.protocol !== 'https:') {
-      return `${DEFAULT_CANONICAL_SAMPLE_PUBLIC_BASE_URL}/${encodedKey}`;
-    }
-    return `${base.toString().replace(/\/+$/, '')}/${encodedKey}`;
-  } catch {
-    return `${DEFAULT_CANONICAL_SAMPLE_PUBLIC_BASE_URL}/${encodedKey}`;
-  }
+/** Non-expiring same-origin URL: the app serves these files itself. */
+export function canonicalSamplePublicUrl(key: CanonicalSampleMediaKey): string {
+  return `${SAMPLE_MEDIA_BASE_URL}/${key}`;
 }
 
 export function canonicalSampleVideoUrl(locale: string | null | undefined): string {

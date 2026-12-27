@@ -20,6 +20,7 @@ export interface FlyerImportLabels {
     budgetExhausted: string;
     failed: string;
     viewerReadOnly: string;
+    notConfigured: string;
   };
 }
 
@@ -28,6 +29,7 @@ const ERRORS: Record<string, keyof FlyerImportLabels['errors']> = {
   image_too_large: 'tooLarge',
   vision_budget_exhausted: 'budgetExhausted',
   viewer_read_only: 'viewerReadOnly',
+  vision_not_configured: 'notConfigured',
 };
 
 export function ImportFromFlyer({
@@ -81,7 +83,6 @@ export function ImportFromFlyer({
         ref={inputRef}
         type="file"
         accept="image/jpeg,image/png,image/webp"
-        capture="environment"
         className="sr-only"
         aria-label={labels.submit}
         tabIndex={-1}

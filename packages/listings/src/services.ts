@@ -81,6 +81,7 @@ export interface ListingDraft {
   lat?: number | null;
   lng?: number | null;
   acceptsViewings?: boolean;
+  isPublished?: boolean;
 }
 
 export interface PublicListing {
@@ -164,7 +165,11 @@ export async function createListing(
   userId: string,
   draft: ListingDraft,
 ): Promise<Listing> {
-  const baseSlug = draft.slug ? slugify(draft.slug) : slugify(draft.title);
+  // A title with no Latin letters or digits ("شقة في دبي") slugifies to nothing;
+  // it is still a valid title, so fall back to a generic, disambiguated base.
+  const baseSlug = draft.slug
+    ? slugify(draft.slug)
+    : slugify(draft.title) || (/[\p{L}\p{N}]/u.test(draft.title) ? 'listing' : '');
   if (baseSlug.length === 0) {
     throw new Error('Could not derive a slug from the title');
   }
@@ -211,6 +216,8 @@ export async function createListing(
           .where(eq(schedulingSettings.userId, userId))
           .limit(1);
 
+        const status = draft.status ?? 'active';
+        const publishNow = Boolean(draft.isPublished && status === 'active');
         const values: NewListing = {
           userId,
           orgId: workspaceOrgId(scope),
@@ -219,7 +226,9 @@ export async function createListing(
           // Default Active so inventory is immediately usable by the WhatsApp AI
           // (listing-anchor only surfaces status='active'). Callers can still pass
           // 'draft' for work-in-progress. Matches the web create form default.
-          status: draft.status ?? 'active',
+          status,
+          isPublished: publishNow,
+          publishedAt: publishNow ? new Date() : null,
           addressFull: draft.addressFull,
           addressPublicPart: draft.addressPublicPart ?? null,
           priceCents: draft.priceCents ?? null,

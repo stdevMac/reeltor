@@ -53,3 +53,26 @@ describe('buildViewingIcs', () => {
     expect(ics).toContain('SEQUENCE:1');
   });
 });
+
+describe('ics edge cases', () => {
+  it('folds by UTF-8 octets without splitting an emoji', () => {
+    const line = `SUMMARY:${'á🏡'.repeat(40)}`;
+    const folded = foldIcsLine(line);
+    const lines = folded.split('\r\n');
+    for (const l of lines) {
+      expect(Buffer.byteLength(l, 'utf8')).toBeLessThanOrEqual(75);
+      expect(Buffer.from(l, 'utf8').toString('utf8')).toBe(l);
+    }
+    expect(lines.map((l, i) => (i === 0 ? l : l.slice(1))).join('')).toBe(line);
+  });
+
+  it('escapes a lone carriage return so it cannot start a new property', () => {
+    expect(icsEscape('a\rb')).toBe('a\\nb');
+  });
+
+  it('writes URL as a URI, without TEXT escaping', () => {
+    const url = 'https://example.com/i?ids=1,2;x=3';
+    const ics = buildViewingIcs({ ...base, url });
+    expect(ics.replace(/\r\n /g, '')).toContain(`URL:${url}\r\n`);
+  });
+});

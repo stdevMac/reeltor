@@ -24,8 +24,23 @@ export class KnownProviderFailure extends Error {
   }
 }
 
+/** The connection never opened, so the provider cannot have done anything. */
+const NEVER_CONNECTED_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
+
+function neverReachedProvider(error: unknown): boolean {
+  let current = error as { code?: unknown; cause?: unknown } | null | undefined;
+  for (let depth = 0; current && typeof current === 'object' && depth < 5; depth += 1) {
+    if (typeof current.code === 'string' && NEVER_CONNECTED_CODES.has(current.code)) {
+      return true;
+    }
+    current = current.cause as typeof current;
+  }
+  return false;
+}
+
 export function classifyProviderFailure(error: unknown): ProviderFailureDisposition {
   if (error instanceof KnownProviderFailure) return 'known_failure';
+  if (neverReachedProvider(error)) return 'known_failure';
   const value = error as { statusCode?: unknown; status?: unknown; message?: unknown };
   const status =
     typeof value?.statusCode === 'number'
@@ -40,6 +55,8 @@ export function classifyProviderFailure(error: unknown): ProviderFailureDisposit
   if (/\b(?:→|status(?: code)?[:=]?)\s*4\d\d\b/i.test(message) && !/\b408\b/.test(message)) {
     return 'known_failure';
   }
+  // Thrown by our own clients before any request leaves the process.
+  if (/\bis not configured\b/i.test(message)) return 'known_failure';
   return 'outcome_unknown';
 }
 

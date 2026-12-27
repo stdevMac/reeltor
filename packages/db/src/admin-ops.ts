@@ -94,6 +94,9 @@ export interface WaInboundFreshnessRow {
 export async function queryWhatsappInboundFreshness(
   limit = 200,
 ): Promise<WaInboundFreshnessRow[]> {
+  // whatsapp_sessions.user_id is spelled out below because drizzle renders
+  // ${whatsappSessions.userId} unqualified here, which would bind to c.user_id
+  // and give every session the newest inbound message of the whole instance.
   const rows = await db
     .select({
       userId: whatsappSessions.userId,
@@ -104,7 +107,7 @@ export async function queryWhatsappInboundFreshness(
         SELECT max(m.created_at)
         FROM ${messages} m
         JOIN ${conversations} c ON c.id = m.conversation_id
-        WHERE c.user_id = ${whatsappSessions.userId}
+        WHERE c.user_id = whatsapp_sessions.user_id
           AND m.direction = 'in'
       )`,
     })

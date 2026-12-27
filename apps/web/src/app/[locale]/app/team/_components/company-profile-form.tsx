@@ -94,6 +94,7 @@ export function CompanyProfileForm({
 
   return (
     <form
+        method="post"
       // maxLength is a UTF-16 ceiling (160), not the 80 code-point bound.
       // Code-point / format policy is enforced in submit() and on the server.
       noValidate

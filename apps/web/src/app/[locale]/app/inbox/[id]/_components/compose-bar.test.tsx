@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ComposeBar, type ComposeBarLabels } from './compose-bar';
 
@@ -72,5 +72,67 @@ describe('ComposeBar', () => {
       screen.getByRole('textbox', { name: labels.placeholder }),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: labels.send })).toBeTruthy();
+  });
+
+  describe('voice notes', () => {
+    const stopTrack = vi.fn();
+    class FakeRecorder {
+      state = 'inactive';
+      mimeType = 'audio/webm;codecs=opus';
+      ondataavailable: ((ev: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      constructor(public stream: MediaStream) {}
+      start() {
+        this.state = 'recording';
+      }
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable?.({ data: new Blob(['x']) });
+        this.onstop?.();
+      }
+    }
+
+    function setup() {
+      stopTrack.mockReset();
+      const fetchMock = vi.fn(async () => new Response(null, { status: 400 }));
+      vi.stubGlobal('fetch', fetchMock);
+      vi.stubGlobal('MediaRecorder', FakeRecorder);
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: {
+          getUserMedia: async () => ({ getTracks: () => [{ stop: stopTrack }] }),
+        },
+      });
+      const view = render(
+        <ComposeBar
+          conversationId="conv_1"
+          isPaired
+          isOptedOut={false}
+          locale="en"
+          labels={labels}
+        />,
+      );
+      return { fetchMock, view };
+    }
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('uploads with the bare MIME type the allowlist accepts', async () => {
+      const { fetchMock } = setup();
+      fireEvent.click(screen.getByRole('button', { name: labels.record }));
+      fireEvent.click(await screen.findByRole('button', { name: labels.stopRecording }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];
+      expect(JSON.parse(String(init.body)).contentType).toBe('audio/webm');
+    });
+
+    it('releases the microphone without uploading when unmounted mid-take', async () => {
+      const { fetchMock, view } = setup();
+      fireEvent.click(screen.getByRole('button', { name: labels.record }));
+      await screen.findByRole('button', { name: labels.stopRecording });
+      view.unmount();
+      expect(stopTrack).toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 });

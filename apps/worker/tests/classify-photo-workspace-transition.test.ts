@@ -269,7 +269,7 @@ describe('classify-photo Personal to Team reconciliation', () => {
     });
   });
 
-  it('fences a backed-off generation from a manual retry generation and ignores stale settlement', async () => {
+  it('settles an unconfigured generation, fences it from a manual retry generation, and ignores stale settlement', async () => {
     const [user] = await dbm.db
       .insert(dbm.users)
       .values({ email: `${unique('classify-generation')}@test.local` })
@@ -304,33 +304,28 @@ describe('classify-photo Personal to Team reconciliation', () => {
         'provider request cannot begin without local configuration',
       ),
     );
-    await expect(processClassifyPhoto(generationOne)).rejects.toThrow(
-      'classification_configuration_unavailable',
-    );
-    const [afterBackoff] = await dbm.db
-      .select({
-        status: dbm.listingPhotos.classificationStatus,
-        generation: dbm.listingPhotos.classificationGeneration,
-      })
-      .from(dbm.listingPhotos)
-      .where(eq(dbm.listingPhotos.id, photo.id));
-    expect(afterBackoff).toEqual({ status: 'pending', generation: 1 });
-
     let terminalToken = '';
-    classifyPhoto.mockRejectedValueOnce(
-      new MockPhotoClassificationError(
-        'missing_openrouter_key',
-        'provider request cannot begin without local configuration',
-      ),
-    );
     await expect(
       processClassifyPhoto(generationOne, {
-        isFinalAttempt: true,
         onClaim: async (token) => {
           terminalToken = token;
         },
       }),
-    ).rejects.toThrow('classification_configuration_unavailable');
+    ).resolves.toMatchObject({
+      ok: false,
+      error: 'classification_configuration_unavailable',
+    });
+    const [settled] = await dbm.db
+      .select({
+        status: dbm.listingPhotos.classificationStatus,
+        error: dbm.listingPhotos.classificationError,
+      })
+      .from(dbm.listingPhotos)
+      .where(eq(dbm.listingPhotos.id, photo.id));
+    expect(settled).toEqual({
+      status: 'failed',
+      error: 'classification_configuration_unavailable',
+    });
     await dbm.db
       .update(dbm.listingPhotos)
       .set({

@@ -14,16 +14,22 @@ export interface ProfileGateInput {
   personalWhatsappE164?: string | null;
 }
 
+export interface ProfileGateOptions {
+  whatsappEnabled?: boolean;
+}
+
 const PERSONAL_WA_RE = /^\+[1-9][0-9]{6,14}$/;
 
 export function isProfileComplete(
   p: ProfileGateInput | null | undefined,
+  opts?: ProfileGateOptions,
 ): boolean {
   if (!p) return false;
+  const whatsappEnabled = opts?.whatsappEnabled ?? true;
   return Boolean(
     p.slug &&
       (p.displayName?.trim().length ?? 0) >= 2 &&
       (p.languages?.length ?? 0) >= 1 &&
-      PERSONAL_WA_RE.test(p.personalWhatsappE164?.trim() ?? ''),
+      (!whatsappEnabled || PERSONAL_WA_RE.test(p.personalWhatsappE164?.trim() ?? '')),
   );
 }

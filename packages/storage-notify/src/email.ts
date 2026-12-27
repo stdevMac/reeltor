@@ -147,12 +147,24 @@ export function resolveEmailProvider(
   return 'log';
 }
 
+/**
+ * Links an operator must be able to read off the log transport, or nobody can
+ * finish signing in, resetting a password or joining a team without SMTP.
+ */
+const ACTION_LINK_PARTS = [
+  '/api/auth/callback/',
+  '/reset-password?token=',
+  '/app/team/join?token=',
+];
+
 function extractMagicLinkUrl(message: EmailMessage): string | undefined {
   const haystack = `${message.text ?? ''}\n${message.html ?? ''}`;
-  const authMatch = /https?:\/\/[^\s"'<>]+\/api\/auth\/callback\/[^\s"'<>]+/i.exec(
-    haystack,
-  );
-  if (authMatch) return authMatch[0].replace(/&amp;/g, '&');
+  // htmlToText renders links as "label (url)", hence the parenthesis.
+  const links = haystack.split(/[\s"'<>(]/).filter((word) => /^https?:\/\//i.test(word));
+  for (const part of ACTION_LINK_PARTS) {
+    const link = links.find((word) => word.toLowerCase().includes(part));
+    if (link) return link.replaceAll('&amp;', '&').replace(/[).,;]{1,4}$/, '');
+  }
   return undefined;
 }
 
@@ -217,12 +229,10 @@ function getSmtpTransporter(
     ?.trim()
     .toLowerCase();
   const port = rawPort ? Number(rawPort) : rawSecure === 'true' ? 465 : 587;
-  const secure =
-    rawSecure === 'true' || rawSecure === '1'
-      ? true
-      : rawSecure === 'false' || rawSecure === '0'
-        ? false
-        : port === 465;
+  // Port 465 is implicit TLS by definition. SMTP_SECURE defaults to 'false' in
+  // the settings catalog and in compose, and a plaintext socket to 465 hangs
+  // until the greeting timeout, so the port wins over that default.
+  const secure = port === 465 || rawSecure === 'true' || rawSecure === '1';
   const user = (overrides?.SMTP_USER ?? process.env.SMTP_USER ?? env.SMTP_USER)?.trim();
   const pass = overrides?.SMTP_PASS ?? process.env.SMTP_PASS ?? env.SMTP_PASS;
 

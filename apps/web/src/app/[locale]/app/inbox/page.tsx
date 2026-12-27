@@ -139,6 +139,14 @@ export function previewLine(
   return `· ${body}`;
 }
 
+export function channelLabelKey(
+  channel: string,
+): 'channel.web' | 'channel.telegram' | 'channel.whatsapp' {
+  if (channel === 'web') return 'channel.web';
+  if (channel === 'telegram') return 'channel.telegram';
+  return 'channel.whatsapp';
+}
+
 const MODE_CLS: Record<ConversationMode, string> = {
   auto: 'border-sand-300/40 bg-sand-300/[0.06] text-sand-100',
   escalated: 'border-sand-300/55 bg-sand-300/[0.12] text-sand-50',
@@ -178,6 +186,13 @@ export default async function InboxPage({
     getInstanceConfig().catch(() => null),
   ]);
   const brand = instance?.productName || 'Realtor';
+  // With no WhatsApp transport configured the setup page is a dead end, so the
+  // empty state only teaches the steps that work on this instance.
+  const whatsappEnabled =
+    instance != null && instance.capabilities.messaging.whatsapp !== 'disabled';
+  const emptySteps = whatsappEnabled
+    ? (['emptyStep1', 'emptyStep2', 'emptyStep3'] as const)
+    : (['emptyStep2', 'emptyStep3'] as const);
   const user = await ensureUser();
   // Guard: only seed the demo thread if the user has NOT explicitly cleared it.
   // clearDemoThreadAction sets a 1-year cookie; reading it here prevents the
@@ -398,24 +413,14 @@ export default async function InboxPage({
             {t('emptyBody')}
           </p>
           <ol className="mt-7 space-y-3 text-sm text-neutral-300">
-            <li className="flex gap-3">
-              <span className="mt-0.5 font-mono text-xs tabular-nums text-sand-200/80">
-                01
-              </span>
-              <span>{t('emptyStep1')}</span>
-            </li>
-            <li className="flex gap-3">
-              <span className="mt-0.5 font-mono text-xs tabular-nums text-sand-200/80">
-                02
-              </span>
-              <span>{t('emptyStep2')}</span>
-            </li>
-            <li className="flex gap-3">
-              <span className="mt-0.5 font-mono text-xs tabular-nums text-sand-200/80">
-                03
-              </span>
-              <span>{t('emptyStep3')}</span>
-            </li>
+            {emptySteps.map((key, i) => (
+              <li key={key} className="flex gap-3">
+                <span className="mt-0.5 font-mono text-xs tabular-nums text-sand-200/80">
+                  {String(i + 1).padStart(2, '0')}
+                </span>
+                <span>{t(key)}</span>
+              </li>
+            ))}
           </ol>
           {profile?.slug && (
             <div className="mt-7 inline-flex items-center gap-2 rounded-lg border border-sand-300/30 bg-sand-300/[0.06] px-4 py-2 font-mono text-xs text-sand-100">
@@ -442,15 +447,17 @@ export default async function InboxPage({
             </div>
           )}
           <div className="mt-7 flex flex-wrap gap-2">
-            <Link
-              href={`/${locale}/app/whatsapp`}
-              className={APP_BTN_PRIMARY}
-            >
-              {workPhone ? t('emptyCtaWhatsappConnected') : t('emptyCtaWhatsapp')}
-            </Link>
+            {whatsappEnabled && (
+              <Link
+                href={`/${locale}/app/whatsapp`}
+                className={APP_BTN_PRIMARY}
+              >
+                {workPhone ? t('emptyCtaWhatsappConnected') : t('emptyCtaWhatsapp')}
+              </Link>
+            )}
             <Link
               href={`/${locale}/app/listings/new`}
-              className={APP_BTN_SECONDARY}
+              className={whatsappEnabled ? APP_BTN_SECONDARY : APP_BTN_PRIMARY}
             >
               {t('emptyCtaListing')}
             </Link>
@@ -524,7 +531,7 @@ export default async function InboxPage({
                               : 'border-white/[0.08] bg-surface-elevated text-neutral-300')
                           }
                         >
-                          {t(`channel.${c.channel === 'web' ? 'web' : 'whatsapp'}` as 'channel.web')}
+                          {t(channelLabelKey(c.channel))}
                         </span>
                         <span className={rowStyle.name}>{buyerLabel}</span>
                         {c.aiCreditCount > 0 && (
@@ -544,7 +551,7 @@ export default async function InboxPage({
                     </div>
                     <div className="mt-1.5 space-y-1 sm:flex sm:items-baseline sm:justify-between sm:gap-3 sm:space-y-0">
                       <span className={rowStyle.preview}>
-                        {previewLine(c, t)}
+                        {previewLine(c, t, brand)}
                       </span>
                       {c.listingTitle && (
                         <span className="block truncate text-xs text-neutral-400 sm:shrink-0">

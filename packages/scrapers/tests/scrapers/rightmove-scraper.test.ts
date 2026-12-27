@@ -134,4 +134,34 @@ describe('RightmoveScraper', () => {
       'https://media.rightmove.co.uk/good.jpg',
     ]);
   });
+
+  function pageModel(arr: unknown[]): string {
+    return `<script>window.PAGE_MODEL = ${JSON.stringify({ data: JSON.stringify(arr) })}</script>`;
+  }
+
+  it('marks lettings as rentals and keeps the pence of a charge', () => {
+    const result = RightmoveScraper.parseHtml(
+      pageModel([
+        { propertyData: 1 },
+        {
+          propertySubType: 'Flat',
+          transactionType: 'LET',
+          prices: { primaryPrice: '£2,500 pcm' },
+          annualServiceCharge: '£1,234.56',
+          address: { displayAddress: 'Test St' },
+        },
+      ]),
+    );
+    expect(result.operationType).toBe('rent');
+    expect(result.title).toBe('Flat to rent');
+    expect(result.priceCents).toBe(250_000);
+    expect(result.fees?.[0]?.amountCents).toBe(123_456);
+  });
+
+  it('survives a self-referencing PAGE_MODEL', () => {
+    const result = RightmoveScraper.parseHtml(
+      pageModel([{ propertyData: 1 }, { address: 2, images: [] }, { displayAddress: 3, self: 2 }, 'Loop St']),
+    );
+    expect(result.address).toBe('Loop St');
+  });
 });

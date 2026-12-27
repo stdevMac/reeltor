@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Select, selectCls } from '@/components/select';
+import { closestTimezone } from '@/lib/closest-timezone';
 import { tzLabel } from '@/lib/tz-label';
 import { saveTimezoneAction } from '../_actions';
 import { APP_BTN_SECONDARY, APP_EYEBROW } from '@/components/app-chrome';
@@ -35,7 +36,8 @@ export function TimezoneForm(props: {
   useEffect(() => {
     try {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (tz && tz !== 'UTC' && props.timezones.includes(tz)) setDetected(tz);
+      const match = tz && closestTimezone(tz, props.timezones);
+      if (match && match !== 'UTC') setDetected(match);
     } catch {
       // Older engines without resolvedOptions().timeZone — keep the manual path.
     }

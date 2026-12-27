@@ -6,7 +6,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import yaml from 'js-yaml';
-import { OpenRouterClient } from '../../conversation/src/llm-client';
+import { OpenRouterClient } from '../../../packages/conversation/src/llm-client';
 import { assertMessageCase } from './message-assertions';
 import { runCase, type CaseVars } from './provider';
 

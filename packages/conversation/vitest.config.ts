@@ -5,7 +5,6 @@ export default defineConfig({
     setupFiles: ['./tests/setup.ts'],
     environment: 'node',
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
     testTimeout: 10_000,
   },
 });

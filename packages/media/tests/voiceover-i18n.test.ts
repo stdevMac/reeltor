@@ -7,6 +7,7 @@ import {
   stripDigitGrouping,
   SUPPORTED_LANGUAGES,
 } from '../src/voiceover-i18n';
+import { ingestFromUpload } from '../src/ingest/from-upload';
 import type { ListingMeta } from '../src/types';
 
 const meta: ListingMeta = {
@@ -203,5 +204,19 @@ describe('stripDigitGrouping', () => {
   });
   it('preserves a genuine 2-digit decimal', () => {
     expect(stripDigitGrouping('USD 12,5')).toBe('USD 12,5');
+  });
+});
+
+describe('listings without a price', () => {
+  it.each([
+    ['en', 'Price on request', /Offered at/],
+    ['es', 'Precio a consultar', /En venta por/],
+    ['pt', 'Preço sob consulta', /À venda por/],
+  ] as const)('shows and narrates a localized fallback in %s', async (lang, price, offered) => {
+    const { listingMeta } = await ingestFromUpload(['k'], { address: 'X', price: '' }, lang);
+    expect(listingMeta.price).toBe(price);
+    const script = buildScriptFor(listingMeta, lang);
+    expect(script).toContain(`${price}.`);
+    expect(script).not.toMatch(offered);
   });
 });

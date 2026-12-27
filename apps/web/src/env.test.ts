@@ -130,6 +130,18 @@ describe('assertRedisUrlTrustedForProduction (S1)', () => {
     ).not.toThrow();
   });
 
+  it('accepts a passwordless remote host only with the explicit opt-in', async () => {
+    const { assertRedisUrlTrustedForProduction } = await import('./env');
+    vi.stubEnv('REDIS_ALLOW_PASSWORDLESS', 'yes');
+    expect(() =>
+      assertRedisUrlTrustedForProduction('redis://red-private:6379'),
+    ).toThrow(/authentication or TLS/i);
+    vi.stubEnv('REDIS_ALLOW_PASSWORDLESS', 'true');
+    expect(() =>
+      assertRedisUrlTrustedForProduction('redis://red-private:6379'),
+    ).not.toThrow();
+  });
+
   it('throws at production boot for passwordless remote REDIS_URL', async () => {
     vi.resetModules();
     stubAll({ ...MINIMAL_PROD_ENV, REDIS_URL: 'redis://10.0.0.5:6379' });
@@ -251,6 +263,26 @@ describe('env AUTH_SECRET length & placeholder guard (M8)', () => {
     stubAll({ ...MINIMAL_PROD_ENV, AUTH_SECRET: 'too-short' });
 
     await expect(import('./env')).rejects.toThrow(/AUTH_SECRET/);
+  });
+
+  it('never prints a rejected secret: /api/health serves this message publicly', async () => {
+    vi.resetModules();
+    stubAll({
+      ...MINIMAL_PROD_ENV,
+      AUTH_SECRET: 'too-short',
+      MARKETING_RETENTION_HMAC_KEY: 'short-hmac',
+      OPS_ASSISTANT_PER_USER_DAILY_SPEND_CAP_USD: 'not-a-number',
+    });
+
+    const error = await import('./env').then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(error?.message).toMatch(/AUTH_SECRET/);
+    expect(error?.message).not.toContain('too-short');
+    expect(error?.message).not.toContain('short-hmac');
+    // Non-secret values are still echoed to make the fix obvious.
+    expect(error?.message).toContain('not-a-number');
   });
 
   it('throws when AUTH_SECRET is placeholder in production runtime', async () => {

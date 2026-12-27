@@ -97,3 +97,30 @@ describe('viewing request email calendar attachment', () => {
     expect(JSON.parse(fetchImpl.mock.calls[0]![1].body).attachments).toBeUndefined();
   });
 });
+
+describe('viewing cancelled email', () => {
+  it('escapes the anonymous buyer name in the body and localizes the calendar entry', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true });
+    await deliverViewingRequestEmail(
+      {
+        ...payload,
+        agentLocale: 'es-AR',
+        buyerName: '<a href="https://evil.example">Ana</a>',
+        calendar: {
+          viewingId: 'v1',
+          startAtIso: '2026-07-30T18:00:00Z',
+          endAtIso: '2026-07-30T18:30:00Z',
+          method: 'CANCEL',
+        },
+      },
+      'k-cancel',
+      { fetchImpl, apiKey: 'k' },
+    );
+    const body = JSON.parse(fetchImpl.mock.calls[0]![1].body);
+    expect(body.html).not.toContain('<a href="https://evil.example">');
+    expect(body.html).toContain('&lt;a href=');
+    const ics = Buffer.from(body.attachments[0].content, 'base64').toString();
+    expect(ics).toContain('SUMMARY:Visita: 123 Main');
+    expect(ics).not.toContain('SUMMARY:Viewing');
+  });
+});

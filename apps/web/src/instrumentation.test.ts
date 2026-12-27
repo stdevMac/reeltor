@@ -1,55 +1,64 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const startRefreshLoop = vi.hoisted(() => vi.fn());
-const stripeClient = vi.hoisted(() => ({ prices: { retrieve: vi.fn() } }));
+const bootstrapFirstAdmin = vi.hoisted(() => vi.fn());
+const ensureSettingsPubSubWired = vi.hoisted(() => vi.fn());
 
-vi.mock('@/lib/stripe-price-readiness', () => ({
-  startSeatPriceReadinessRefreshLoop: startRefreshLoop,
-}));
-vi.mock('@/lib/stripe', () => ({ stripe: stripeClient }));
+vi.mock('@reeltor/db', () => ({ bootstrapFirstAdmin }));
+vi.mock('@/lib/instance-config', () => ({ ensureSettingsPubSubWired }));
 
-describe('server instrumentation seat-price readiness wiring', () => {
+describe('server instrumentation first-admin bootstrap', () => {
   const originalRuntime = process.env.NEXT_RUNTIME;
-  const originalStripeKey = process.env.STRIPE_SECRET_KEY;
-  const originalSentryDsn = process.env.SENTRY_DSN_WEB;
+  const originalPhase = process.env.NEXT_PHASE;
 
   beforeEach(() => {
     vi.resetModules();
-    startRefreshLoop.mockClear();
+    vi.doMock('@/env', () => ({ env: {} }));
+    bootstrapFirstAdmin.mockReset().mockResolvedValue({ status: 'skipped' });
+    ensureSettingsPubSubWired.mockReset();
     process.env.SENTRY_DSN_WEB = '';
+    delete process.env.NEXT_PHASE;
   });
 
   afterEach(() => {
     if (originalRuntime === undefined) delete process.env.NEXT_RUNTIME;
     else process.env.NEXT_RUNTIME = originalRuntime;
-    if (originalStripeKey === undefined) delete process.env.STRIPE_SECRET_KEY;
-    else process.env.STRIPE_SECRET_KEY = originalStripeKey;
-    if (originalSentryDsn === undefined) delete process.env.SENTRY_DSN_WEB;
-    else process.env.SENTRY_DSN_WEB = originalSentryDsn;
+    if (originalPhase === undefined) delete process.env.NEXT_PHASE;
+    else process.env.NEXT_PHASE = originalPhase;
+    vi.doUnmock('@/env');
   });
 
-  it('starts the provider warm/refresh lifecycle on a Node production boot', async () => {
+  it('bootstraps the first admin and wires settings invalidation on a Node boot', async () => {
     process.env.NEXT_RUNTIME = 'nodejs';
-    process.env.STRIPE_SECRET_KEY = 'sk_live_real_test_fixture';
     const { register } = await import('./instrumentation');
 
     await register();
 
-    expect(startRefreshLoop).toHaveBeenCalledTimes(1);
-    expect(startRefreshLoop).toHaveBeenCalledWith(stripeClient);
+    expect(bootstrapFirstAdmin).toHaveBeenCalledTimes(1);
+    expect(ensureSettingsPubSubWired).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps booting when the database is not reachable yet', async () => {
+    process.env.NEXT_RUNTIME = 'nodejs';
+    bootstrapFirstAdmin.mockRejectedValue(new Error('ECONNREFUSED'));
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { register } = await import('./instrumentation');
+
+    await expect(register()).resolves.toBeUndefined();
+    expect(ensureSettingsPubSubWired).toHaveBeenCalledTimes(1);
+    errorLog.mockRestore();
   });
 
   it.each([
-    ['placeholder key', 'nodejs', 'sk_test_placeholder'],
-    ['Edge runtime', 'edge', 'sk_live_real_test_fixture'],
-  ])('does not start the lifecycle for %s', async (_label, runtime, key) => {
+    ['the Edge runtime', 'edge', undefined],
+    ['next build', 'nodejs', 'phase-production-build'],
+  ])('does not touch the database during %s', async (_label, runtime, phase) => {
     process.env.NEXT_RUNTIME = runtime;
-    process.env.STRIPE_SECRET_KEY = key;
+    if (phase) process.env.NEXT_PHASE = phase;
     const { register } = await import('./instrumentation');
 
     await register();
 
-    expect(startRefreshLoop).not.toHaveBeenCalled();
+    expect(bootstrapFirstAdmin).not.toHaveBeenCalled();
   });
 });
 
@@ -76,7 +85,7 @@ describe('server instrumentation boots the env guards', () => {
   it('surfaces an env guard failure at boot on the Node runtime', async () => {
     process.env.NEXT_RUNTIME = 'nodejs';
     vi.doMock('@/env', () => {
-      throw new Error('STRIPE_PORTAL_CONFIGURATION_ID must be set in production.');
+      throw new Error('AUTH_SECRET must be set in production.');
     });
 
     const { register } = await import('./instrumentation');

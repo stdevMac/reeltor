@@ -39,6 +39,8 @@ export interface BuildFlyerInputArgs {
   price?: string;
   addressPublic?: string;
   stats?: { beds?: number; baths?: number; m2?: number };
+  /** Unit the listing's market uses; the stats stay in m². */
+  areaUnit?: FlyerInput['areaUnit'];
   description?: string;
   agentName?: string;
   agentPhone?: string;
@@ -57,6 +59,7 @@ export function buildFlyerPosterInput(args: BuildFlyerInputArgs): FlyerInput {
     price: args.price,
     addressPublic: args.addressPublic,
     stats: args.stats,
+    areaUnit: args.areaUnit,
     description: truncate(args.description, DESCRIPTION_MAX),
     agentName: args.agentName,
     agentPhone: args.agentPhone,

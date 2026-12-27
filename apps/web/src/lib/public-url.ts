@@ -20,6 +20,12 @@ export function publicHostName(): string {
   }
 }
 
+/** Absolute origin for public links. Plain-http installs keep `http://`. */
+export function publicOrigin(): string {
+  const scheme = /^http:\/\//i.test(env.APP_URL ?? '') ? 'http' : 'https';
+  return `${scheme}://${publicHostName()}`;
+}
+
 export function publicProfileUrlDisplay(slug: string): string {
   return `${publicHostName()}/u/${slug}`;
 }
@@ -61,9 +67,8 @@ export function buildLocaleAlternates(
   canonical: string;
   languages: Record<string, string>;
 } {
-  const host = publicHostName();
-  const urlFor = (locale: string) =>
-    `https://${host}/${locale}${pathAfterLocale}`;
+  const origin = publicOrigin();
+  const urlFor = (locale: string) => `${origin}/${locale}${pathAfterLocale}`;
   const languages: Record<string, string> = {};
   for (const locale of locales) {
     languages[locale] = urlFor(locale);
@@ -89,7 +94,7 @@ export function publicListingUrlAbsolute(
   try {
     return new URL(`/${locale}/p/${slug}`, env.APP_URL).toString();
   } catch {
-    return `https://${publicHostName()}/${locale}/p/${slug}`;
+    return `${publicOrigin()}/${locale}/p/${slug}`;
   }
 }
 
@@ -101,6 +106,6 @@ export function referralUrlAbsolute(code: string): string {
     url.searchParams.set('ref', code);
     return url.toString();
   } catch {
-    return `https://${publicHostName()}/?ref=${code}`;
+    return `${publicOrigin()}/?ref=${code}`;
   }
 }

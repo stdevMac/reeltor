@@ -95,18 +95,17 @@ export function evaluateOpsRules(s: OpsSnapshot): OpsAlertArgs[] {
     });
   }
 
-  // 3. Backups.
+  // 3. Backups. A null heartbeat means no backup job reports here (the default
+  // self-hosted stack has none), so only a heartbeat that went stale alerts.
   const maxBackupAgeMs = numberEnv('OPS_ALERT_BACKUP_MAX_AGE_HOURS', 30) * 3_600_000;
   const backupAge = ageMs(s.now, s.backupHeartbeat?.at ?? null);
-  if (backupAge == null || backupAge > maxBackupAgeMs) {
+  if (backupAge != null && backupAge > maxBackupAgeMs) {
     out.push({
       rule: 'backup_stale',
       severity: 'critical',
       subject: 'postgres',
       detail:
-        backupAge == null
-          ? 'no verified backup heartbeat: the backups container has not completed a cycle'
-          : `newest verified backup is ${hours(backupAge)} old (threshold ${hours(maxBackupAgeMs)})`,
+        `newest verified backup is ${hours(backupAge)} old (threshold ${hours(maxBackupAgeMs)})`,
     });
   } else if (s.backupHeartbeat && !s.backupHeartbeat.offsite) {
     out.push({
@@ -151,15 +150,13 @@ export function evaluateOpsRules(s: OpsSnapshot): OpsAlertArgs[] {
   for (const session of s.whatsappSessions) {
     if (!session.connected) continue;
     const inboundAge = ageMs(s.now, session.lastInboundAt);
-    if (inboundAge == null || inboundAge > stallMs) {
+    // Never having received a message is normal for a newly paired number.
+    if (inboundAge != null && inboundAge > stallMs) {
       out.push({
         rule: 'whatsapp_inbound_stall',
         severity: 'warning',
         subject: session.userId,
-        detail:
-          inboundAge == null
-            ? 'a connected WhatsApp number has never received an inbound. Check the Kapso webhook registration.'
-            : `a connected WhatsApp number has received no inbound for ${hours(inboundAge)}. Kapso auto-pauses a webhook after a short burst of 5xx; check and re-register.`,
+        detail: `a connected WhatsApp number has received no inbound for ${hours(inboundAge)}. Check the webhook registration with the WhatsApp provider.`,
       });
     }
   }

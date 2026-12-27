@@ -29,6 +29,13 @@ export const CLEANUP_BACKOFF_BASE_MS = 30_000;
 /** Cap so long-failed jobs still re-surface within an hour. */
 export const CLEANUP_BACKOFF_MAX_MS = 60 * 60 * 1000;
 
+/**
+ * How long a claimed job may stay `running`. A worker that dies mid-sweep never
+ * reports back, and without a lease the erased user's files would never be
+ * deleted. While running, `availableAt` holds the lease deadline.
+ */
+export const CLEANUP_LEASE_MS = 15 * 60 * 1000;
+
 export interface NewCleanupJob {
   userIdSnapshot: string;
   kind: CleanupKind;
@@ -73,8 +80,9 @@ export async function enqueueCleanupJobs(
 }
 
 /**
- * Atomically claim up to `limit` due pending jobs via FOR UPDATE SKIP LOCKED.
- * Each claim sets status=running and increments attempts.
+ * Atomically claim up to `limit` due jobs via FOR UPDATE SKIP LOCKED: pending
+ * ones, and running ones whose lease ran out.
+ * Each claim sets status=running, starts a lease and increments attempts.
  *
  * `workerId` is accepted for observability / future claimed_by storage; it is
  * not persisted on the row today.
@@ -94,7 +102,7 @@ export async function claimCleanupJobs(args: {
       .from(dataCleanupJobs)
       .where(
         and(
-          eq(dataCleanupJobs.status, 'pending'),
+          inArray(dataCleanupJobs.status, ['pending', 'running']),
           lte(dataCleanupJobs.availableAt, args.now),
         ),
       )
@@ -109,6 +117,7 @@ export async function claimCleanupJobs(args: {
       .update(dataCleanupJobs)
       .set({
         status: 'running',
+        availableAt: new Date(args.now.getTime() + CLEANUP_LEASE_MS),
         attempts: sql`${dataCleanupJobs.attempts} + 1`,
       })
       .where(inArray(dataCleanupJobs.id, ids))

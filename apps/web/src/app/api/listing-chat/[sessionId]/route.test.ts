@@ -3,14 +3,16 @@ import { describe, expect, it, vi } from 'vitest';
 let onMessageCb: ((ch: string, raw: string) => void) | null = null;
 
 vi.mock('ioredis', () => ({
-  default: vi.fn().mockImplementation(() => ({
+  default: vi.fn().mockImplementation(function () {
+    return {
     connect: vi.fn(async () => {}),
     subscribe: vi.fn(async () => 1),
     on: vi.fn((event: string, cb: (ch: string, raw: string) => void) => {
       if (event === 'message') onMessageCb = cb;
     }),
     quit: vi.fn(async () => {}),
-  })),
+  };
+  }),
 }));
 
 vi.mock('@/env', () => ({
@@ -120,5 +122,44 @@ describe('GET /api/listing-chat/[sessionId]', () => {
     abort.abort();
     expect(collected).toContain('event: connected');
     expect(collected).toContain('Live agent reply!');
+  });
+
+  it('replays a reply saved while the Redis subscription was being set up', async () => {
+    const late = { ...MSG_2, id: '88888888-8888-4888-8888-888888888888', bodyText: 'Late reply' };
+    const { db } = await import('@reeltor/db');
+    const real = vi.mocked(db.select).getMockImplementation()!;
+    let pages = 0;
+    vi.mocked(db.select).mockImplementation(((cols: Record<string, unknown>) =>
+      'bodyText' in cols
+        ? {
+            from: () => ({
+              where: () => ({
+                orderBy: () => ({
+                  limit: async () => (pages++ === 0 ? [MSG_1, MSG_2] : [late]),
+                }),
+              }),
+            }),
+          }
+        : (real as (c: unknown) => unknown)(cols)) as never);
+    const abort = new AbortController();
+    try {
+      const { GET } = await import('./route');
+      const res = await GET(
+        new Request(`http://localhost/api/listing-chat/${SESSION_ID}`, {
+          headers: { Accept: 'text/event-stream' },
+          signal: abort.signal,
+        }),
+        { params: Promise.resolve({ sessionId: SESSION_ID }) },
+      );
+      const reader = res.body!.getReader();
+      let collected = '';
+      for (let i = 0; i < 4; i++) {
+        collected += new TextDecoder().decode((await reader.read()).value);
+      }
+      expect(collected).toContain('Late reply');
+    } finally {
+      abort.abort();
+      vi.mocked(db.select).mockImplementation(real);
+    }
   });
 });

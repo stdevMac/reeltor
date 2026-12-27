@@ -18,6 +18,7 @@ vi.mock('@reeltor/db', () => ({
   },
   // users is imported by tests/_setup.ts afterAll teardown via dynamic import;
   // without this stub the singleFork teardown throws "No 'users' export defined".
+  getSettings: async () => ({}),
   users: { email: 'users.email' },
   agentProfile: { slug: 'agentProfile.slug', updatedAt: 'agentProfile.updatedAt' },
   listings: {
@@ -58,10 +59,10 @@ describe('robots', () => {
 });
 
 describe('llms.txt', () => {
-  it('returns text/plain with product links', async () => {
+  it('returns markdown with product links', async () => {
     const { GET } = await import('../src/app/llms.txt/route');
     const res = await GET(new Request('https://example.com/llms.txt') as any);
-    expect(res.headers.get('content-type')).toMatch(/text\/plain/);
+    expect(res.headers.get('content-type')).toMatch(/text\/markdown/);
     const body = await res.text();
     expect(body).toContain('# Realtor');
   });
@@ -87,7 +88,10 @@ describe('sitemap entries', () => {
       ],
       videoRows: [{ slug: 'vid9', updatedAt: new Date('2026-06-03'), listingStatus: 'active', listingIsPublished: true, listingIsSample: false, listingIsDemo: false }],
     });
-    expect(entries.some((e) => e.url.includes('/u/jane/listings/sunny-2br'))).toBe(true);
+    expect(entries.some((e) => e.url.endsWith('/u/jane'))).toBe(true);
+    // Only the canonical /p/ URL ships; the /u/.../listings/ alias would split
+    // crawl budget and ranking signals.
+    expect(entries.some((e) => e.url.includes('/u/jane/listings/sunny-2br'))).toBe(false);
     expect(entries.some((e) => e.url.includes('/p/ab12cd'))).toBe(true);
     expect(entries.some((e) => e.url.includes('/v/vid9'))).toBe(true);
     const p = entries.find((e) => e.url.includes('/p/ab12cd'));
@@ -193,7 +197,7 @@ describe('sitemap invariants (Step 4 — 3.3)', () => {
     });
     const urls = entries.map((e) => e.url);
     for (const status of publishableStatuses) {
-      expect(urls.some((u) => u.includes(`listing-${status}`)), `status=${status} should be included`).toBe(true);
+      expect(urls.some((u) => u.endsWith(`/p/pub-${status}`)), `status=${status} should be included`).toBe(true);
     }
   });
 
@@ -356,7 +360,7 @@ describe('sitemap invariants (Step 4 — 3.3)', () => {
     const urls = entries.map((e) => e.url);
 
     // The good listing must appear.
-    expect(urls.some((u) => u.includes('good-active'))).toBe(true);
+    expect(urls.some((u) => u.endsWith('/p/good-pub'))).toBe(true);
 
     // None of the excluded listings must appear anywhere in URLs.
     expect(urls.some((u) => u.includes('bad-draft') || u.includes('draft-pub'))).toBe(false);

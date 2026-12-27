@@ -64,6 +64,7 @@ export function AmenitiesInput({
           <button
             key={amenity}
             type="button"
+            aria-pressed={selected.has(amenity)}
             onClick={() => toggle(amenity)}
             className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ${
               selected.has(amenity)
@@ -109,6 +110,7 @@ export function AmenitiesInput({
             }
           }}
           placeholder={addCustomLabel}
+          aria-label={addCustomLabel}
           className={`${APP_INPUT} max-w-60`}
         />
       </div>

@@ -26,6 +26,15 @@ describe('importPayloadToFormSeed currency default (E9)', () => {
   });
 });
 
+describe('importPayloadToFormSeed currency without an import market', () => {
+  it('uses the workspace market instead of the product default', () => {
+    const payload = { listingMeta: { title: 'Flat', priceCents: 25000000 } };
+    expect(
+      importPayloadToFormSeed(payload, { workspaceMarket: 'BR' })?.currency,
+    ).toBe('BRL');
+  });
+});
+
 describe('importPayloadToFormSeed status at the active-listing cap', () => {
   const payload = { listingMeta: { market: 'AR', title: 'Depto Palermo' } };
 

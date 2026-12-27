@@ -4,7 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { env } from './env';
-import { publicAssetUrl } from '@reeltor/storage-notify/r2';
+import { publicDownload } from '@reeltor/storage-notify/r2';
 import { withRetry, RetryableError } from '@reeltor/storage-notify/retry';
 import type { Vibe } from './types';
 
@@ -128,8 +128,8 @@ function isAbortOriginatedError(err: unknown): boolean {
 }
 
 // Distinguishes a hung-poll RetryableError (converted from an abort) from a 5xx
-// RetryableError so that, once withRetry exhausts, the abort case can be failed
-// non-retryable while a genuine 5xx stays retryable at the job level.
+// RetryableError: once withRetry exhausts, repeated hangs end the generation,
+// while a 5xx keeps polling until the deadline.
 const HUNG_POLL_MARKER = 'video poll: request aborted';
 
 export async function downloadVideoContent(
@@ -168,13 +168,15 @@ export function buildPrompt(vibe: Vibe, extra?: string): string {
   return extra ? `${base} ${extra}` : base;
 }
 
-function resolveImageUrl(opts: VeoOptions): string {
+async function resolveImageUrl(opts: VeoOptions): Promise<string> {
   if (opts.imageUrl) return opts.imageUrl;
   if (opts.imageR2Key) {
-    const url = publicAssetUrl(opts.imageR2Key);
-    if (!url) {
+    // Public bucket base when configured, else a signed bucket URL or this
+    // app's own media proxy, so local storage works too.
+    const url = await publicDownload(opts.imageR2Key);
+    if (!url.startsWith('https://')) {
       throw new Error(
-        'veo: R2_PUBLIC_BASE_URL is not set — cannot build a public image URL for OpenRouter',
+        'veo: the photo has no public https URL for OpenRouter to fetch. Set APP_URL to the public https address, or configure S3_PUBLIC_BASE_URL.',
       );
     }
     return url;
@@ -227,7 +229,7 @@ export async function generateClip(opts: VeoOptions): Promise<VeoClip> {
       'veo: VIDEO_API_KEY / LLM_API_KEY / OPENROUTER_API_KEY is not configured',
     );
   }
-  const imageUrl = resolveImageUrl(opts);
+  const imageUrl = await resolveImageUrl(opts);
 
   // M7: Submit the async generation job EXACTLY ONCE — no withRetry. The submit
   // is non-idempotent (it bills the moment OpenRouter accepts it) and has no
@@ -295,6 +297,24 @@ export async function generateClip(opts: VeoOptions): Promise<VeoClip> {
     });
   }
 
+  // The submit was accepted, so this generation is billed whatever happens next.
+  // Nothing below may surface as retryable: a job retry submits (and bills) a
+  // new one.
+  try {
+    return await awaitClip(pollingUrl, submit.id, endpoint, apiKey);
+  } catch (err) {
+    throw Object.assign(err instanceof Error ? err : new Error(String(err)), {
+      retryable: false as const,
+    });
+  }
+}
+
+async function awaitClip(
+  pollingUrl: string,
+  jobId: string | undefined,
+  endpoint: string,
+  apiKey: string,
+): Promise<VeoClip> {
   // Poll until the job completes, fails, or we hit the deadline.
   const deadline = Date.now() + MAX_POLL_MS;
   while (Date.now() < deadline) {
@@ -343,9 +363,13 @@ export async function generateClip(opts: VeoOptions): Promise<VeoClip> {
             { retryable: false as const },
           );
         }
+        // A provider outage does not cancel the generation we paid for: keep
+        // polling until the deadline.
+        if (err instanceof RetryableError) return null;
         throw err;
       }
     })();
+    if (!poll) continue;
     // H9: generation already billed; a retry would submit a brand-new (billed)
     // job. Fail permanently — same rationale as veoTimeoutError (:185-189).
     if (poll.status === 'failed' || poll.error) {
@@ -357,7 +381,7 @@ export async function generateClip(opts: VeoOptions): Promise<VeoClip> {
     if (poll.status === 'completed') {
       const contentUrl =
         poll.unsigned_urls?.[0] ??
-        (submit.id ? `${endpoint}/${submit.id}/content?index=0` : undefined);
+        (jobId ? `${endpoint}/${jobId}/content?index=0` : undefined);
       if (!contentUrl) throw new Error('video: completed but no content URL');
       const buf = await downloadVideoContent(contentUrl, apiKey);
       const localPath = join(

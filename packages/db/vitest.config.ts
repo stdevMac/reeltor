@@ -10,9 +10,7 @@ export default defineConfig({
     globalSetup: [resolve(here, 'tests/global-setup.ts')],
     environment: 'node',
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
     maxWorkers: 1,
-    minWorkers: 1,
     maxConcurrency: 1,
     // DB-backed tests mutate shared Postgres tables; keep files serial to avoid
     // one fixture cleanup deleting another file's seeded rows mid-test.

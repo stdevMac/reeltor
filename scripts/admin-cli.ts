@@ -1,12 +1,30 @@
 #!/usr/bin/env tsx
 
-async function loadDotenvIfAvailable(): Promise<void> {
-  try {
-    await import('dotenv/config');
-  } catch {
-    // Optional: production containers (e.g. reeltor-worker) supply env vars
-    // directly without bundling dotenv at the repo root.
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+/** Local checkouts keep their settings in the root .env; containers do not. */
+function loadRootEnvFile(): void {
+  const envFile = fileURLToPath(new URL('../.env', import.meta.url));
+  if (existsSync(envFile)) process.loadEnvFile(envFile);
+}
+
+type AdminBootstrap = typeof import('../packages/db/src/admin-bootstrap');
+
+/**
+ * In a checkout the module lives in packages/db. The worker image has no
+ * packages/ folder: `pnpm deploy` places it under node_modules/@reeltor/db.
+ */
+async function loadAdminBootstrap(): Promise<AdminBootstrap> {
+  const candidates = [
+    '../packages/db/src/admin-bootstrap.ts',
+    '../node_modules/@reeltor/db/src/admin-bootstrap.ts',
+  ].map((path) => new URL(path, import.meta.url));
+  const found = candidates.find((url) => existsSync(fileURLToPath(url)));
+  if (!found) {
+    throw new Error('Cannot find @reeltor/db next to scripts/admin-cli.ts');
   }
+  return (await import(found.href)) as AdminBootstrap;
 }
 
 interface ParsedArgs {
@@ -66,7 +84,7 @@ function stringFlag(
 }
 
 export async function runAdminCli(argv: string[]): Promise<void> {
-  await loadDotenvIfAvailable();
+  loadRootEnvFile();
   const { command, flags } = parseAdminCliArgs(argv);
 
   if (!command || command === 'help' || command === '--help' || flags.help) {
@@ -79,7 +97,7 @@ export async function runAdminCli(argv: string[]): Promise<void> {
     createPasswordUser,
     createRegistrationInvite,
     resetUserPassword,
-  } = await import('../packages/db/src/admin-bootstrap');
+  } = await loadAdminBootstrap();
 
   switch (command) {
     case 'create': {

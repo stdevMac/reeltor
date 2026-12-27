@@ -79,9 +79,11 @@ export function resolveImageTouchupModel(
 ): string {
   return (
     override ??
-    sourceEnv.LLM_IMAGE_MODEL ??
-    sourceEnv.OPENROUTER_IMAGE_MODEL ??
-    ''
+    // `||`: Compose passes LLM_IMAGE_MODEL="" when the operator left it unset,
+    // and that must not hide a configured legacy OPENROUTER_IMAGE_MODEL.
+    (sourceEnv.LLM_IMAGE_MODEL?.trim() ||
+      sourceEnv.OPENROUTER_IMAGE_MODEL ||
+      '')
   ).trim();
 }
 

@@ -103,7 +103,8 @@ function stripTokenBrackets(s: string): string {
 }
 
 function normalize(s: string): string {
-  return s.trim().toLowerCase();
+  // The patterns are written without accents; phones autocorrect them in.
+  return s.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 }
 
 export function parseAgentReply(raw: string): ParsedIntent {

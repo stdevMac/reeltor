@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { APP_BTN_PRIMARY, APP_BTN_SECONDARY, APP_PANEL } from '@/components/app-chrome';
 
@@ -15,6 +15,13 @@ export function ViewingCard(props: { viewing: ViewingDTO; timezone: string }) {
   const [status, setStatus] = useState(props.viewing.status);
   const [outcome, setOutcome] = useState<string | null>(props.viewing.outcome ?? null);
   const [busy, setBusy] = useState(false);
+  // The thread polls router.refresh(); adopt a buyer cancel or an expiry that
+  // landed while the card was open.
+  useEffect(() => setStatus(props.viewing.status), [props.viewing.status]);
+  useEffect(
+    () => setOutcome(props.viewing.outcome ?? null),
+    [props.viewing.outcome],
+  );
   const [error, setError] = useState(false);
   const isPast = new Date(props.viewing.startAt).getTime() < Date.now();
   const t = useTranslations('viewing');

@@ -22,6 +22,7 @@ export interface QuickCreateLabels {
   submit: string;
   submitting: string;
   manualCue: string;
+  pasteTextCue?: string;
   errors: {
     unsupportedSource: string;
     network: string;
@@ -46,15 +47,19 @@ export function DashboardQuickCreate({
   const router = useRouter();
   const [url, setUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<'unsupported_source' | 'other' | null>(null);
   const [pending, startTransition] = useTransition();
   const manualHref = `/${locale}/app/listings/new`;
+  const pasteTextHref = `/${locale}/app/listings/new?tab=text`;
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
+    setErrorKind(null);
     const trimmed = url.trim();
     if (!trimmed) {
       setError(labels.errors.empty);
+      setErrorKind('other');
       return;
     }
     let res: Response;
@@ -66,6 +71,7 @@ export function DashboardQuickCreate({
       });
     } catch {
       setError(labels.errors.network);
+      setErrorKind('other');
       return;
     }
     if (!res.ok) {
@@ -75,11 +81,13 @@ export function DashboardQuickCreate({
       } catch {
         // ignore parse error — fall through to the generic network message
       }
-      setError(
-        body.error === 'unsupported_source'
-          ? labels.errors.unsupportedSource
-          : labels.errors.network,
-      );
+      if (body.error === 'unsupported_source') {
+        setError(labels.errors.unsupportedSource);
+        setErrorKind('unsupported_source');
+      } else {
+        setError(labels.errors.network);
+        setErrorKind('other');
+      }
       return;
     }
     let data: ImportApiResponse;
@@ -89,6 +97,7 @@ export function DashboardQuickCreate({
       // 2xx but an unreadable body — treat as a failed import rather than
       // throwing an unhandled rejection out of the submit handler.
       setError(labels.errors.failed);
+      setErrorKind('other');
       return;
     }
     if (data.id && (data.status === 'pending' || data.status === 'succeeded')) {
@@ -98,22 +107,31 @@ export function DashboardQuickCreate({
       return;
     }
     setError(labels.errors.failed);
+    setErrorKind('other');
   }
 
   return (
     <div className="rounded-2xl border border-white/[0.08] bg-surface p-4 md:p-5">
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h3 className="text-sm font-semibold text-neutral-100">
           {labels.eyebrow}
         </h3>
-        <a
-          href={manualHref}
-          className="-my-1.5 inline-flex min-h-8 items-center rounded-md px-1 text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
-        >
-          {labels.manualCue}
-        </a>
+        <div className="flex flex-wrap items-center gap-3">
+          <a
+            href={pasteTextHref}
+            className="-my-1.5 inline-flex min-h-8 items-center rounded-md px-1 text-xs font-medium text-sand-200 transition-colors duration-150 ease-out hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
+          >
+            {labels.pasteTextCue ?? 'Or paste listing text'}
+          </a>
+          <a
+            href={manualHref}
+            className="-my-1.5 inline-flex min-h-8 items-center rounded-md px-1 text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
+          >
+            {labels.manualCue}
+          </a>
+        </div>
       </div>
-      <form onSubmit={onSubmit} className="mt-3 flex flex-col gap-2 sm:flex-row">
+      <form method="post" onSubmit={onSubmit} className="mt-3 flex flex-col gap-2 sm:flex-row">
         <input
           type="url"
           name="quickImportUrl"
@@ -140,7 +158,18 @@ export function DashboardQuickCreate({
           role="alert"
           className="mt-3 rounded-lg border surface-error px-3 py-2 text-xs"
         >
-          {error}
+          <span>{error}</span>
+          {errorKind === 'unsupported_source' && (
+            <>
+              {' '}
+              <a
+                href={pasteTextHref}
+                className="font-medium underline underline-offset-2 hover:text-sand-100"
+              >
+                {labels.pasteTextCue ?? 'Or paste listing text'}
+              </a>
+            </>
+          )}
         </div>
       )}
     </div>

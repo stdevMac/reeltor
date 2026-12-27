@@ -1,8 +1,10 @@
+'use client';
+
 import { setAvailabilityAction } from '../_actions';
 import { APP_BTN_SECONDARY, APP_EYEBROW } from '@/components/app-chrome';
 
 /**
- * Server-rendered availability flip for lead round-robin. Managers can toggle
+ * Availability flip for lead round-robin. Managers can toggle
  * any member; agents only see their own form (enforced in the action).
  */
 export function AvailabilityToggle({

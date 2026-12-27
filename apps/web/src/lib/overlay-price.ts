@@ -1,5 +1,10 @@
 import { formatMoney } from '@reeltor/listings/money';
-import { DEFAULT_MARKET, type MarketCode } from '@reeltor/listings/markets';
+import {
+  DEFAULT_MARKET,
+  getMarketProfile,
+  M2_TO_SQFT,
+  type MarketCode,
+} from '@reeltor/listings/markets';
 
 // Map a listing market to a representative BCP-47 locale, purely for DIGIT
 // GROUPING in the video overlay (and never FX). es-AR/es-MX/es-ES/pt-BR group
@@ -35,4 +40,15 @@ export function buildOverlayPrice(
 ): string {
   if (priceCents == null) return '';
   return formatMoney(priceCents, currency ?? 'USD', overlayLocaleForMarket(market));
+}
+
+/** Area for the video overlay and narration, in the unit the market uses. */
+export function buildOverlayArea(
+  m2: number | null,
+  market: MarketCode | null | undefined,
+): { sqm?: number; sqft?: number } {
+  if (m2 == null) return {};
+  return getMarketProfile(market).areaUnit === 'sqft'
+    ? { sqft: Math.round(m2 * M2_TO_SQFT) }
+    : { sqm: m2 };
 }

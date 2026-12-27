@@ -188,7 +188,8 @@ export function formatEscalationSummary(input: FormatEscalationInput): string {
       : phoneSuffix
         ? ` (${phoneSuffix.replace(/^ · /, '')})`
         : '';
-  const header = `[Realtor · ${formatTimestamp(input.now, input.agentTimezone)}] ${name}${context} ${template.askedVerb}:`;
+  const brand = process.env.PRODUCT_NAME?.trim() || 'Realtor';
+  const header = `[${brand} · ${formatTimestamp(input.now, input.agentTimezone)}] ${name}${context} ${template.askedVerb}:`;
 
   const lines: string[] = [
     header,

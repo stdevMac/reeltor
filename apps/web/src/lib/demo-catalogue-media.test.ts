@@ -1,3 +1,5 @@
+import { CATALOGUE_AR } from '@reeltor/db';
+import { getObjectStream, headObject, publicDownload } from '@reeltor/storage-notify/storage';
 import { describe, expect, it } from 'vitest';
 import {
   demoCatalogueCoverUrl,
@@ -31,21 +33,39 @@ describe('demo-catalogue-media', () => {
     expect(es?.r2Key).toBe('seed/demo/ar/demo-recoleta-clasico/es.mp4');
   });
 
-  it('builds non-expiring public CDN URLs without private credentials', () => {
-    const url = demoCataloguePublicUrl(
-      'seed/demo/ar/demo-palermo-soho-loft/photo-1.jpg',
-      'https://cdn.example.com',
-    );
-    expect(url).toBe(
-      'https://cdn.example.com/seed/demo/ar/demo-palermo-soho-loft/photo-1.jpg',
-    );
-    expect(demoCatalogueCoverUrl('demo-palermo-soho-loft', undefined, 'https://cdn.example.com')).toBe(
-      'https://cdn.example.com/seed/demo/ar/demo-palermo-soho-loft/photo-1.jpg',
-    );
+  it('builds same-origin URLs, because the app ships the files', () => {
+    const url = '/api/media/seed/demo/ar/demo-palermo-soho-loft/photo-1.jpg';
+    expect(demoCataloguePublicUrl('seed/demo/ar/demo-palermo-soho-loft/photo-1.jpg')).toBe(url);
+    expect(demoCatalogueCoverUrl('demo-palermo-soho-loft')).toBe(url);
   });
 
   it('percent-encodes path segments in public URLs', () => {
-    const url = demoCataloguePublicUrl('seed/demo/ar/foo bar/photo 1.jpg', 'https://cdn.example');
-    expect(url).toBe('https://cdn.example/seed/demo/ar/foo%20bar/photo%201.jpg');
+    expect(demoCataloguePublicUrl('seed/demo/ar/foo bar/photo 1.jpg')).toBe(
+      '/api/media/seed/demo/ar/foo%20bar/photo%201.jpg',
+    );
+  });
+
+  it('ships a readable file for every photo, video and avatar in the catalogue', async () => {
+    const keys = CATALOGUE_AR.listings.flatMap((l) => [
+      ...l.photos,
+      ...Object.values(l.videosByLang ?? {}),
+    ]);
+    keys.push(CATALOGUE_AR.agent!.avatarR2Key!);
+    for (const key of keys) {
+      const meta = await headObject(key);
+      expect(meta?.sizeBytes, key).toBeGreaterThan(1000);
+      expect(await publicDownload(key)).toMatch(/\/api\/media\/seed\/demo\/ar\//);
+    }
+  });
+
+  it('reads a byte range of a bundled video', async () => {
+    const res = await getObjectStream('seed/demo/ar/demo-palermo-soho-loft/en.mp4', {
+      start: 4,
+      end: 7,
+    });
+    const chunks: Buffer[] = [];
+    for await (const chunk of res!.stream) chunks.push(chunk as Buffer);
+    expect(Buffer.concat(chunks).toString()).toBe('ftyp');
+    expect(res!.sizeBytes).toBe(4);
   });
 });

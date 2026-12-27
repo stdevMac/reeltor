@@ -8,11 +8,13 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { bundledMediaPath, isBundledMediaKey } from './bundled-media';
 import { env } from './env';
 
 export interface StorageRuntimeSettings {
@@ -154,13 +156,16 @@ function currentRuntimeConfig(
   const driverValue =
     explicitOverrideDriver === 's3' || explicitOverrideDriver === 'r2'
       ? explicitOverrideDriver
-      : envDriver ??
-        (explicitOverrideDriver === 'local' &&
+      : envDriver !== undefined
+        ? // Live settings already resolve DB over env, so with an env driver
+          // present a 'local' override is the operator's own choice in the UI.
+          explicitOverrideDriver || envDriver
+        : explicitOverrideDriver === 'local' &&
         !isRealValue(overrides?.S3_ACCESS_KEY_ID) &&
         !isRealValue(process.env.S3_ACCESS_KEY_ID ?? env.S3_ACCESS_KEY_ID) &&
         !isRealValue(process.env.R2_ACCESS_KEY_ID ?? env.R2_ACCESS_KEY_ID)
           ? 'local'
-          : undefined);
+          : undefined;
   return {
     NODE_ENV: process.env.NODE_ENV,
     R2_ALLOW_REMOTE_TESTS: process.env.R2_ALLOW_REMOTE_TESTS,
@@ -196,20 +201,27 @@ function r2Mode(overrides?: StorageRuntimeSettings | null): R2Mode {
 
 // Resolve repo root from packages/storage-notify/src/storage.ts (3 levels deep).
 const __storageFile = fileURLToPath(import.meta.url);
-const DEV_FALLBACK_STORAGE_ROOT = resolve(
-  dirname(__storageFile),
-  '..',
-  '..',
-  '..',
-  '.local-r2',
-);
+const REPO_ROOT = resolve(dirname(__storageFile), '..', '..', '..');
+const DEV_FALLBACK_STORAGE_ROOT = resolve(REPO_ROOT, '.local-r2');
+
+/**
+ * The web app runs from apps/web and the worker from apps/worker, so in a
+ * local checkout a relative STORAGE_DIR must resolve against the repository
+ * root. Otherwise each process would silently use its own folder.
+ */
+function resolveConfiguredStorageDir(dir: string): string {
+  return existsSync(resolve(REPO_ROOT, 'pnpm-workspace.yaml'))
+    ? resolve(REPO_ROOT, dir)
+    : resolve(dir);
+}
 
 /**
  * Resolve the local filesystem root directory for `STORAGE_DRIVER=local`.
  * - Honors `STORAGE_DIR` whenever explicitly set.
- * - Defaults to `/data/storage` in production (shared Docker volume).
- * - Defaults to `<repo>/.local-r2` in dev/test so unprivileged machines and
- *   hermetic tests work out of the box.
+ * - Defaults to `/data/storage` in production when it exists (the shared volume
+ *   in both images).
+ * - Otherwise uses `<repo>/.local-r2`, so a checkout works without root access
+ *   and web (`next start`) and worker always share one folder.
  */
 export function getStorageDir(
   overrides?: StorageRuntimeSettings | null,
@@ -217,16 +229,12 @@ export function getStorageDir(
   const envConfigured =
     process.env.STORAGE_DIR?.trim() || env.STORAGE_DIR?.trim();
   const liveConfigured = overrides?.STORAGE_DIR?.trim();
-  if (
-    liveConfigured &&
-    (process.env.NODE_ENV === 'production' ||
-      liveConfigured !== DEFAULT_STORAGE_DIR ||
-      Boolean(envConfigured))
-  ) {
-    return resolve(liveConfigured);
+  // The settings store reports the default when nobody chose a folder.
+  if (liveConfigured && (liveConfigured !== DEFAULT_STORAGE_DIR || envConfigured)) {
+    return resolveConfiguredStorageDir(liveConfigured);
   }
-  if (envConfigured) return resolve(envConfigured);
-  if (process.env.NODE_ENV === 'production') {
+  if (envConfigured) return resolveConfiguredStorageDir(envConfigured);
+  if (process.env.NODE_ENV === 'production' && existsSync(DEFAULT_STORAGE_DIR)) {
     return DEFAULT_STORAGE_DIR;
   }
   return DEV_FALLBACK_STORAGE_ROOT;
@@ -369,6 +377,14 @@ async function assertSidecarNotSymlink(sidecarPath: string): Promise<void> {
   }
 }
 
+/**
+ * Same-directory temp file (so `rename` stays atomic) with a short name:
+ * appending a UUID to an already long filename exceeds NAME_MAX (255 bytes).
+ */
+function tmpPathFor(target: string): string {
+  return resolve(dirname(target), `.${randomUUID()}.tmp`);
+}
+
 function sidecarPathFor(objectPath: string): string {
   return `${objectPath}.meta.json`;
 }
@@ -385,7 +401,7 @@ async function writeSidecar(
   meta: LocalSidecarMeta,
 ): Promise<void> {
   const target = sidecarPathFor(objectPath);
-  const tmp = `${target}.${randomUUID()}.tmp`;
+  const tmp = tmpPathFor(target);
   try {
     await assertSidecarNotSymlink(target);
     await writeFile(tmp, JSON.stringify(meta), 'utf8');
@@ -565,9 +581,10 @@ export function resolveS3Config(
     undefined;
 
   const explicitForcePathStyle = parseBoolEnv(
-    overrides?.S3_FORCE_PATH_STYLE ??
-      process.env.S3_FORCE_PATH_STYLE ??
-      env.S3_FORCE_PATH_STYLE,
+    overrides?.S3_FORCE_PATH_STYLE !== undefined &&
+      overrides.S3_FORCE_PATH_STYLE !== 'false'
+      ? overrides.S3_FORCE_PATH_STYLE
+      : (process.env.S3_FORCE_PATH_STYLE ?? env.S3_FORCE_PATH_STYLE),
   );
   // Note: settings-store defaults S3_FORCE_PATH_STYLE to 'false'. When an
   // explicit S3 endpoint (e.g. MinIO/Garage) is set and neither DB nor env
@@ -816,7 +833,8 @@ export function verifyUploadToken(
  * - `users/<id>/marketing/`
  */
 export function isPrivateMediaKey(key: string): boolean {
-  const normalized = key.replace(/^\/+/, '');
+  // Case-insensitive: on macOS/Windows volumes `WA-MEDIA/x` opens `wa-media/x`.
+  const normalized = key.replace(/^\/+/, '').toLowerCase();
   return (
     normalized.startsWith('wa-media/') ||
     normalized.startsWith('voice-samples/') ||
@@ -958,7 +976,7 @@ export async function putObject(
     });
     await mkdir(dirname(path), { recursive: true });
     await assertSafeLocalPath(root, normalized, { allowMissingLeaf: true });
-    const tmp = `${path}.${randomUUID()}.tmp`;
+    const tmp = tmpPathFor(path);
     const sha256 = createHash('sha256').update(buf).digest('hex');
     try {
       await writeFile(tmp, buf);
@@ -1060,42 +1078,32 @@ export async function putObjectStream(
     });
     await mkdir(dirname(targetPath), { recursive: true });
     await assertSafeLocalPath(root, normalizedKey, { allowMissingLeaf: true });
-    const tmpPath = `${targetPath}.${randomUUID()}.tmp`;
+    const tmpPath = tmpPathFor(targetPath);
     const out = createWriteStream(tmpPath);
     const hash = createHash('sha256');
     let total = 0;
 
-    const cleanupTmp = async () => {
-      await new Promise<void>((res) => {
-        if (out.closed) return res();
-        out.destroy();
-        out.once('close', () => res());
-      });
-      await rm(tmpPath, { force: true }).catch(() => {});
-    };
-
     try {
-      for await (const rawChunk of toAsyncChunks(stream)) {
-        const buf = Buffer.isBuffer(rawChunk)
-          ? rawChunk
-          : Buffer.from(rawChunk);
-        total += buf.length;
-        if (total > maxBytes) {
-          throw new PayloadTooLargeError(maxBytes, total);
-        }
-        hash.update(buf);
-        if (!out.write(buf)) {
-          await new Promise<void>((res, rej) => {
-            out.once('drain', res);
-            out.once('error', rej);
-          });
-        }
-      }
-      await new Promise<void>((res, rej) => {
-        out.once('finish', res);
-        out.once('error', rej);
-        out.end();
-      });
+      // pipeline() owns the error handling of every stream: a disk failure
+      // (ENOSPC, EACCES) rejects here instead of crashing the process as an
+      // unhandled 'error' event or waiting forever for 'drain'.
+      await pipeline(
+        toAsyncChunks(stream),
+        async function* (source: AsyncIterable<Uint8Array>) {
+          for await (const rawChunk of source) {
+            const buf = Buffer.isBuffer(rawChunk)
+              ? rawChunk
+              : Buffer.from(rawChunk);
+            total += buf.length;
+            if (total > maxBytes) {
+              throw new PayloadTooLargeError(maxBytes, total);
+            }
+            hash.update(buf);
+            yield buf;
+          }
+        },
+        out,
+      );
       const sha256 = hash.digest('hex');
       await rename(tmpPath, targetPath);
       await writeSidecar(targetPath, {
@@ -1106,7 +1114,15 @@ export async function putObjectStream(
       });
       return { sizeBytes: total, sha256 };
     } catch (err) {
-      await cleanupTmp();
+      // The file can still be opening when we abort early: wait for the close so
+      // the rm below cannot run before the file exists.
+      if (!out.closed) {
+        await new Promise<void>((res) => {
+          out.once('close', () => res());
+          out.destroy();
+        });
+      }
+      await rm(tmpPath, { force: true }).catch(() => {});
       throw err;
     }
   }
@@ -1142,6 +1158,8 @@ export async function putObjectStream(
 
 export async function getObjectBuffer(key: string): Promise<Buffer> {
   assertSafeR2Key(key);
+  const bundled = bundledMediaPath(normalizeStorageKey(key));
+  if (bundled) return readFile(bundled);
   const live = await loadLiveStorageSettings();
   if (r2Mode(live) === 'local') {
     const { root, normalized } = localPathFor(key, live);
@@ -1171,6 +1189,18 @@ export async function getObjectStream(
 ): Promise<ObjectStreamResult | null> {
   if (!isSafeR2Key(key)) return null;
   const normalizedKey = normalizeStorageKey(key);
+  const bundled = bundledMediaPath(normalizedKey);
+  if (bundled) {
+    const s = await stat(bundled);
+    return {
+      stream: createReadStream(bundled, range),
+      sizeBytes: range ? range.end - range.start + 1 : s.size,
+      contentType: guessContentTypeFromKey(normalizedKey),
+      checksum: null,
+      lastModified: s.mtime,
+      ...(range ? { range: { ...range, total: s.size } } : {}),
+    };
+  }
   const live = await loadLiveStorageSettings();
 
   if (r2Mode(live) === 'local') {
@@ -1298,6 +1328,16 @@ export async function objectExists(key: string): Promise<boolean> {
 export async function headObject(key: string): Promise<HeadObjectResult | null> {
   if (!isSafeR2Key(key)) return null;
   const normalizedKey = normalizeStorageKey(key);
+  const bundled = bundledMediaPath(normalizedKey);
+  if (bundled) {
+    const s = await stat(bundled);
+    return {
+      sizeBytes: s.size,
+      contentType: guessContentTypeFromKey(normalizedKey),
+      checksum: null,
+      lastModified: s.mtime,
+    };
+  }
   const live = await loadLiveStorageSettings();
 
   if (r2Mode(live) === 'local') {
@@ -1440,6 +1480,7 @@ export async function presignDownload(
   expiresSeconds = 3600,
 ): Promise<string> {
   const normalized = normalizeStorageKey(key);
+  if (isBundledMediaKey(normalized)) return `/api/media/${encodeKeyPath(normalized)}`;
   const live = await loadLiveStorageSettings();
   const cfg = resolveS3Config(live);
   if (r2Mode(live) === 'local' || cfg.proxyUploads) {
@@ -1460,6 +1501,8 @@ export function publicAssetUrl(
   overrides?: StorageRuntimeSettings | null,
 ): string | null {
   const normalized = normalizeStorageKey(key);
+  // Bundled samples are served by the app and never exist in a public bucket.
+  if (isBundledMediaKey(normalized)) return null;
   const base = resolveS3Config(overrides).publicBaseUrl;
   if (!base) return null;
   return `${base.replace(/\/+$/, '')}/${encodeKeyPath(normalized)}`;

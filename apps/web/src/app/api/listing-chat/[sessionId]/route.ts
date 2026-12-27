@@ -9,7 +9,8 @@ import { env } from '@/env';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.string().guid();
+const HISTORY_PAGE = 100;
 
 interface ChatMessageDTO {
   id: string;
@@ -80,7 +81,7 @@ async function fetchMessagesAfter(
         : eq(messages.conversationId, conversationId),
     )
     .orderBy(asc(messages.createdAt))
-    .limit(100);
+    .limit(HISTORY_PAGE);
 
   return rows.filter((r) => r.id !== afterId).map(toDto);
 }
@@ -160,9 +161,39 @@ export async function GET(
           conversationId: conv.id,
           mode: conv.mode,
         });
-        for (const msg of initialMessages) {
-          send('message', msg);
-        }
+        const sentIds = new Set<string>();
+        let lastId = afterId;
+        const sendRows = (rows: ChatMessageDTO[]) => {
+          for (const msg of rows) {
+            lastId = msg.id;
+            if (sentIds.has(msg.id)) continue;
+            sentIds.add(msg.id);
+            send('message', msg);
+          }
+        };
+        sendRows(initialMessages);
+
+        const keepalive = setInterval(() => {
+          if (closed) return;
+          try {
+            controller.enqueue(encoder.encode(': keepalive\n\n'));
+          } catch {
+            closed = true;
+          }
+        }, 25_000);
+        const cleanup = () => {
+          closed = true;
+          clearInterval(keepalive);
+          void subRedis.quit().catch(() => {});
+          try {
+            controller.close();
+          } catch {
+            // already closed
+          }
+        };
+        // Registered before the Redis handshake: a buyer who closes the panel
+        // while it connects would otherwise leak the connection and the timer.
+        request.signal.addEventListener('abort', cleanup);
 
         try {
           await subRedis.connect();
@@ -175,29 +206,18 @@ export async function GET(
               // ignore malformed
             }
           });
+          // Catch up on replies saved between the first read and the
+          // subscription, and on histories longer than one page.
+          for (;;) {
+            const rows = await fetchMessagesAfter(conv.id, lastId);
+            sendRows(rows);
+            if (closed || rows.length < HISTORY_PAGE - 1) break;
+          }
         } catch {
           send('fallback', { reason: 'redis_unavailable' });
         }
-
-        const keepalive = setInterval(() => {
-          if (closed) return;
-          try {
-            controller.enqueue(encoder.encode(': keepalive\n\n'));
-          } catch {
-            closed = true;
-          }
-        }, 25_000);
-
-        request.signal.addEventListener('abort', () => {
-          closed = true;
-          clearInterval(keepalive);
-          void subRedis.quit().catch(() => {});
-          try {
-            controller.close();
-          } catch {
-            // already closed
-          }
-        });
+        // Aborted while connecting: the first quit() may have run too early.
+        if (request.signal.aborted) subRedis.disconnect();
       },
     });
 

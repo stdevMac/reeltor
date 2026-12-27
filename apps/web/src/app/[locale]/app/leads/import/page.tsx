@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { ensureUserCached as ensureUser } from '@/lib/ensure-user';
-import { assertNotViewer } from '@/lib/org-context';
+import { assertNotViewer, ViewerReadOnlyError } from '@/lib/org-context';
 import { importLeadsAction } from './_actions';
 import { APP_BTN_PRIMARY, APP_CARD, APP_EYEBROW } from '@/components/app-chrome';
 
@@ -33,7 +33,13 @@ export default async function LeadImportPage({
   setRequestLocale(locale);
   const t = await getTranslations({ locale, namespace: 'leads' });
   await ensureUser();
-  await assertNotViewer();
+  try {
+    await assertNotViewer();
+  } catch (err) {
+    // A read-only teammate following the link gets the list, not an error page.
+    if (err instanceof ViewerReadOnlyError) redirect(`/${locale}/app/leads`);
+    throw err;
+  }
 
   const action = async (formData: FormData) => {
     'use server';

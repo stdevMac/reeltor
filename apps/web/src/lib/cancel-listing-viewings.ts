@@ -4,6 +4,7 @@ import {
   conversations,
   db,
   insertOutbox,
+  listings,
   users,
   videos,
 } from '@reeltor/db';
@@ -26,6 +27,11 @@ export async function cancelListingViewingsAndNotify(args: {
       .select({ timezone: agentProfile.timezone })
       .from(agentProfile)
       .where(eq(agentProfile.userId, args.userId))
+      .limit(1);
+    const [listing] = await tx
+      .select({ label: listings.addressPublicPart })
+      .from(listings)
+      .where(eq(listings.id, args.listingId))
       .limit(1);
     const [owner] = await tx
       .select({ locale: users.locale })
@@ -54,7 +60,7 @@ export async function cancelListingViewingsAndNotify(args: {
             decision: 'cancelled',
             cancelReason: 'listing_unavailable',
             startAtIso: viewing.startAt.toISOString(),
-            listingLabel: null,
+            listingLabel: listing?.label?.trim() || null,
             agentTimezone: profile?.timezone ?? null,
             locale: owner?.locale ?? null,
             buyerLocale: convo?.buyerLocale ?? null,

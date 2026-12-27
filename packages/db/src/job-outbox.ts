@@ -59,7 +59,9 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type JobOutboxTransaction = Tx;
 
 /** How long a claim holds a row before another worker may reclaim it. */
-export const OUTBOX_LEASE_MS = 30_000;
+// Covers a whole batch, including slow SMTP sends: a lease that ends mid-batch
+// lets another publisher send the same email again.
+export const OUTBOX_LEASE_MS = 3 * 60_000;
 
 /** Claim attempts before terminal failure (incremented on each claim). */
 export const OUTBOX_MAX_ATTEMPTS = 8;

@@ -13,6 +13,7 @@ ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 RUN apk upgrade --no-cache && corepack enable
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml* tsconfig.base.json .npmrc ./
+COPY patches ./patches
 COPY apps/web/package.json ./apps/web/package.json
 COPY apps/worker/package.json ./apps/worker/package.json
 COPY packages/agent/package.json ./packages/agent/package.json
@@ -73,6 +74,8 @@ RUN apk upgrade --no-cache \
 
 COPY --from=deploy --chown=node:node /prod/worker ./
 COPY --from=deploy /licenses/ /usr/share/doc/reeltor/
+# Demo listings can be rendered too, so the worker needs their photos.
+COPY --chown=node:node apps/web/public/samples/demo ./public/samples/demo
 
 RUN mkdir -p /data/storage \
     && chown node:node /app /data/storage
@@ -84,6 +87,11 @@ USER node
 #   demo seed: node_modules/.bin/tsx node_modules/@reeltor/db/src/demo/seed-cli.ts
 #   admin CLI: node_modules/.bin/tsx scripts/admin-cli.ts <command>
 CMD ["node_modules/.bin/tsx", "src/index.ts"]
+
+# Unhealthy when the heartbeat is older than 45s, or when a video has been
+# waiting for more than 4 hours (a long queue is normal; a stuck one is not).
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+  CMD ["node", "src/healthcheck.mjs", "reeltor:worker:heartbeat", "45000", "14400000"]
 
 # ── Optional Chromium target (build with --target runner-chromium) ────────────
 FROM runner AS runner-chromium

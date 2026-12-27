@@ -27,7 +27,7 @@ const SIGNAL_WORDS: Record<
     timeline: 'plazo',
   },
   pt: {
-    budget: 'orcamento',
+    budget: 'orçamento',
     beds: 'quartos',
     neighborhood: 'bairro',
     timeline: 'prazo',
@@ -40,7 +40,7 @@ const SIGNAL_WORDS: Record<
   },
 };
 const SENTENCE: Record<ExtractionLocale, (list: string) => string> = {
-  es: (list) => `Pasa a contactado: el comprador compartio ${list}.`,
+  es: (list) => `Pasa a contactado: el comprador compartió ${list}.`,
   pt: (list) => `Passa para contatado: o comprador informou ${list}.`,
   en: (list) => `Moving to contacted: the buyer shared ${list}.`,
 };

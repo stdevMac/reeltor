@@ -115,8 +115,8 @@ export async function transcribeAudio(
   const baseUrl = (
     opts.baseUrl ??
     live.STT_BASE_URL ??
-    process.env.STT_BASE_URL ??
-    DEFAULT_STT_BASE_URL
+    // Docker Compose passes unset variables as ''.
+    (process.env.STT_BASE_URL?.trim() || DEFAULT_STT_BASE_URL)
   ).trim();
   const apiKey = (
     opts.apiKey ??
@@ -127,8 +127,7 @@ export async function transcribeAudio(
   const model = (
     opts.model ??
     live.STT_MODEL ??
-    process.env.STT_MODEL ??
-    DEFAULT_STT_MODEL
+    (process.env.STT_MODEL?.trim() || DEFAULT_STT_MODEL)
   ).trim();
 
   if (!baseUrl) return null;

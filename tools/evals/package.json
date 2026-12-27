@@ -11,9 +11,6 @@
     "eval:messages:compare:report": "tsx src/report.ts messages-compare-results.json messages-compare-baseline.json",
     "eval:gate": "tsx src/build-gate-cases.ts gate-cases.yaml && promptfoo eval -c promptfoo-gate.yaml --output gate-results.json",
     "eval:gate:report": "tsx src/report.ts gate-results.json baseline.json",
-    "eval:assistant": "promptfoo eval -c promptfoo-assistant.yaml --output assistant-results.json",
-    "eval:assistant:live": "tsx src/run-assistant-eval.ts",
-    "eval:assistant:offline": "vitest run tests/assistant-offline-eval.test.ts tests/assistant-provider.test.ts",
     "eval:marketing": "promptfoo eval -c promptfoo-marketing.yaml --output marketing-results.json",
     "eval:report": "tsx src/report.ts results.json"
   },
@@ -28,6 +25,6 @@
     "promptfoo": "0.119.14",
     "tsx": "^4.19.0",
     "typescript": "^5.6.3",
-    "vitest": "^2.1.5"
+    "vitest": "^4.1.12"
   }
 }

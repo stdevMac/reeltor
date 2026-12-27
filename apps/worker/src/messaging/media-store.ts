@@ -35,8 +35,6 @@ export interface DownloadMediaOptions {
   kind: 'audio' | 'image' | 'document';
   url: string;
   mimeType: string | null;
-  /** Optional Bearer token for authenticated provider media downloads (e.g. Meta Cloud). */
-  bearerToken?: string;
   /** Parsed/declared size from the inbound webhook, if known (bytes). */
   sizeBytes?: number | null;
   /** Max bytes to accept; defaults to MAX_INBOUND_MEDIA_BYTES. */
@@ -84,7 +82,6 @@ export async function downloadAndStoreMedia(
       return null;
     }
     const res = await fetchImpl(opts.url, {
-      headers: opts.bearerToken ? { Authorization: `Bearer ${opts.bearerToken}` } : {},
       signal: AbortSignal.timeout(MEDIA_FETCH_TIMEOUT_MS),
     });
     if (!res.ok) return null;

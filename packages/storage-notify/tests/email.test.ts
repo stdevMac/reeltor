@@ -16,7 +16,8 @@ vi.mock('nodemailer', () => ({
 }));
 
 vi.mock('resend', () => ({
-  Resend: vi.fn().mockImplementation(() => ({
+  Resend: vi.fn().mockImplementation(function () {
+    return {
     emails: {
       send: vi.fn(async (payload: Record<string, unknown>, opts?: unknown) => {
         if (resendMode.fail) {
@@ -29,12 +30,14 @@ vi.mock('resend', () => ({
         return { data: { id: 're-msg-1' }, error: null };
       }),
     },
-  })),
+  };
+  }),
 }));
 
 import {
   __emailResetForTests,
   createLogEmailTransport,
+  createSmtpEmailTransport,
   EmailSendError,
   resolveEmailProvider,
   sendEmail,
@@ -112,6 +115,37 @@ describe('unified EmailTransport (log | smtp | resend)', () => {
         },
       ],
     });
+  });
+
+  it.each([
+    ['https://my.test/es-AR/reset-password?token=a%2Fb'],
+    ['https://my.test/en/app/team/join?token=abc-123'],
+  ])('log transport surfaces %s without the htmlToText parenthesis', async (url) => {
+    const lines: string[] = [];
+    await createLogEmailTransport((line) => lines.push(line)).send({
+      to: 'agent@example.com',
+      subject: 'Action needed',
+      text: `Open (${url})`,
+      html: `<a href="${url}">Open</a>`,
+    });
+    expect((JSON.parse(lines[0]!) as { magicLinkUrl?: string }).magicLinkUrl).toBe(url);
+  });
+
+  it.each([
+    ['465', 'false', true],
+    ['587', 'false', false],
+    ['587', 'true', true],
+  ])('SMTP port %s with SMTP_SECURE=%s uses implicit TLS: %s', async (port, flag, secure) => {
+    const { default: nodemailer } = await import('nodemailer');
+    vi.mocked(nodemailer.createTransport).mockClear();
+    await createSmtpEmailTransport({
+      SMTP_HOST: 'smtp.test',
+      SMTP_PORT: port,
+      SMTP_SECURE: flag,
+    }).send({ to: 'a@example.com', subject: 's', text: 't' });
+    expect(nodemailer.createTransport).toHaveBeenCalledWith(
+      expect.objectContaining({ secure }),
+    );
   });
 
   it('delivers via SMTP (nodemailer) including replyTo, headers, and .ics calendar attachment', async () => {

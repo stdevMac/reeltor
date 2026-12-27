@@ -15,11 +15,7 @@ function escapeHtml(value: string): string {
 }
 
 function recipients(): string[] {
-  return (
-    process.env.ADMIN_EMAILS ??
-    process.env.SALES_NOTIFICATION_EMAIL ??
-    ''
-  )
+  return (process.env.ADMIN_EMAILS ?? '')
     .split(',')
     .map((email) => email.trim())
     .filter(Boolean);
@@ -62,7 +58,7 @@ export async function deliverAssistantSupportEmail(
     payload.userId,
   );
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const productName = process.env.PRODUCT_NAME ?? 'Realtor';
+  const productName = process.env.PRODUCT_NAME?.trim() || 'Realtor';
 
   let res: Awaited<ReturnType<typeof sendWorkerEmail>>;
   try {

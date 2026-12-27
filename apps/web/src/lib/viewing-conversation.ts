@@ -24,8 +24,8 @@ export function e164ToJid(e164: string): string {
  *
  * Lookup order:
  *  1. Exact phone `buyer_jid`
- *  2. Live lead on that phone → reuse linked conversation (upgrade BSUID /
- *     re-key web / merge if a phone thread also exists)
+ *  2. Live lead on that phone → reuse linked conversation (upgrade BSUID,
+ *     keep web chat threads as they are, merge if a phone thread also exists)
  *  3. Preferences-phone / buyer_bsuid bridge to a BSUID-keyed thread
  *  4. Insert a new phone-keyed thread
  */
@@ -251,11 +251,12 @@ async function reuseLinkedConversation(
   }
 
   if (linked.buyerJid.startsWith('web:')) {
+    // Keep the `web:<sessionId>` identity: the open chat widget finds its thread
+    // by it on every turn, and agent replies must keep reaching that widget. The
+    // phone JID is returned for the viewing, so WhatsApp confirmations still work.
     await tx
       .update(conversations)
       .set({
-        buyerJid: args.buyerJid,
-        channel: 'whatsapp',
         pendingContact: false,
         ...(args.buyerName ? { buyerName: args.buyerName } : {}),
         ...(args.listingId

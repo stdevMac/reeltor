@@ -308,4 +308,15 @@ describe('POST /api/public/videos/[slug]/events — IP-global rate ceiling (M-4)
     );
     expect(budgetKeys.some((k) => !k.includes('ev-key-shape'))).toBe(true);
   });
+
+  it('answers 400, not 500, to a JSON null body', async () => {
+    const userId = await seedUser();
+    const listingId = await seedListing(userId);
+    await seedVideo({ userId, listingId, publicSlug: 'ev-null' });
+    const res = await POST(
+      new Request('http://x', { method: 'POST', body: 'null' }),
+      { params: Promise.resolve({ slug: 'ev-null' }) },
+    );
+    expect(res.status).toBe(400);
+  });
 });

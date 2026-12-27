@@ -26,8 +26,7 @@ import {
 } from '@reeltor/media/voiceover-i18n';
 import { isClosingTemplate } from '@reeltor/media/closing-templates';
 import { getMusicTrack } from '@reeltor/media/music';
-import { publicListingTitle } from '@reeltor/listings';
-import { buildOverlayPrice } from '@/lib/overlay-price';
+import { listingVideoMeta } from '@/lib/listing-video-meta';
 
 export const runtime = 'nodejs';
 
@@ -149,20 +148,8 @@ export const POST = withAuth(async (user, req, ctx: RouteContext) => {
     sourcePhotos = photos.map(keyFor);
   }
 
-  const priceStr = buildOverlayPrice(
-    listing.priceCents,
-    listing.currency,
-    listing.market,
-  );
-
-  const publicSlug = generateSlug(
-    publicListingTitle({
-      addressPublicPart: listing.addressPublicPart,
-      neighborhood: listing.neighborhood,
-      propertyType: listing.propertyType,
-      slug: listing.slug,
-    }),
-  );
+  const listingMeta = listingVideoMeta(listing);
+  const publicSlug = generateSlug(listingMeta.address);
 
   try {
     const outcome = await db.transaction(async (tx) => {
@@ -214,18 +201,7 @@ export const POST = withAuth(async (user, req, ctx: RouteContext) => {
           inputType: 'upload',
           sourceUrl: null,
           sourcePhotos,
-          listingMeta: {
-            address: publicListingTitle({
-              addressPublicPart: listing.addressPublicPart,
-              neighborhood: listing.neighborhood,
-              propertyType: listing.propertyType,
-              slug: listing.slug,
-            }),
-            price: priceStr,
-            beds: listing.beds ?? undefined,
-            baths: listing.baths ?? undefined,
-            sqm: listing.m2 ?? undefined,
-          },
+          listingMeta: { ...listingMeta },
           vibe,
           voiceover,
           musicTrackId,

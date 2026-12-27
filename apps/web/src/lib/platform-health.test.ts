@@ -30,6 +30,19 @@ describe('summarizePlatformHealth', () => {
     expect(s.rows.find((r) => r.key === 'worker')?.state).toBe('down');
   });
 
+  it('does not report the messaging runner as down when no channel is configured', () => {
+    const input = {
+      now: NOW,
+      workerHeartbeatAt: new Date(NOW - 10_000).toISOString(),
+      waRunnerHeartbeatAt: null,
+      backup: { at: new Date(NOW - 3_600_000).toISOString(), offsite: true },
+      queues: {},
+      releaseSha: 'abc1234',
+    };
+    expect(summarizePlatformHealth({ ...input, messagingEnabled: false }).overall).toBe('ok');
+    expect(summarizePlatformHealth({ ...input, messagingEnabled: true }).overall).toBe('down');
+  });
+
   it('warns when the newest backup is local-only', () => {
     const s = summarizePlatformHealth({
       now: NOW,

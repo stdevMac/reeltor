@@ -98,6 +98,16 @@ export const POST = withAuth(async (user, request) => {
     if (!workJid) {
       return NextResponse.json({ error: 'invalid_phone_number' }, { status: 400 });
     }
+    // phone_number_id is unique: one Meta number belongs to one agent, and a
+    // teammate connecting the same configured number must get an answer, not a 500.
+    const [holder] = await db
+      .select({ userId: whatsappSessions.userId })
+      .from(whatsappSessions)
+      .where(eq(whatsappSessions.phoneNumberId, phoneNumberId))
+      .limit(1);
+    if (holder && holder.userId !== user.id) {
+      return NextResponse.json({ error: 'number_in_use' }, { status: 409 });
+    }
     await db
       .insert(whatsappSessions)
       .values({

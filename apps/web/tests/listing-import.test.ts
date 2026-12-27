@@ -554,7 +554,7 @@ describe('POST /api/listings/import-from-url (Track 05)', () => {
     const req = new Request('http://localhost/api/listings/import-from-url', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ url: 'https://example.com/listing' }),
+      body: JSON.stringify({ url: 'ftp://example.com/listing' }),
     });
     const res = await POST(req);
     expect(res.status).toBe(400);

@@ -135,7 +135,7 @@ describe('not-found metadata is noindex', () => {
       getListingByPublicSlug: async () => null,
       publicListingTitle: (l: { slug: string }) => l.slug,
       getReadyVideoForListing: async () => null,
-      listPublicListingPhotos: async () => [],
+      listPublicListingPhotosById: async () => [],
       getMarketProfile: () => ({ areaUnit: 'm2', code: 'US' }),
       resolveMarket: () => 'US',
     }));
@@ -173,7 +173,7 @@ describe('not-found metadata is noindex', () => {
       getPublicAgentProfile: async () => null,
       getListingPublicBySlug: async () => null,
       getReadyVideoForListing: async () => null,
-      listPublicListingPhotos: async () => [],
+      listPublicListingPhotosById: async () => [],
       publicListingTitle: (l: { slug: string }) => l.slug,
       getMarketProfile: () => ({ areaUnit: 'm2', code: 'US' }),
       resolveMarket: () => 'US',
@@ -195,7 +195,7 @@ describe('not-found metadata is noindex', () => {
     vi.doMock('@reeltor/listings', () => ({
       getPublicVideoBySlug: async () => null,
       getListingByPublicSlug: async () => null,
-      listPublicListingPhotos: async () => [],
+      listPublicListingPhotosById: async () => [],
       getMarketProfile: () => ({ areaUnit: 'm2', code: 'US' }),
       resolveMarket: () => 'US',
     }));
@@ -252,7 +252,7 @@ describe('public page openGraph.url === canonical (FIX 5)', () => {
       }),
       publicListingTitle: (l: { slug: string }) => l.slug,
       getReadyVideoForListing: async () => null,
-      listPublicListingPhotos: async () => [],
+      listPublicListingPhotosById: async () => [],
       getMarketProfile: () => ({ areaUnit: 'm2', code: 'US' }),
       resolveMarket: () => 'US',
     }));
@@ -276,7 +276,7 @@ describe('public page openGraph.url === canonical (FIX 5)', () => {
         descriptionLong: 'A nice flat.',
       }),
       getReadyVideoForListing: async () => null,
-      listPublicListingPhotos: async () => [],
+      listPublicListingPhotosById: async () => [],
       publicListingTitle: (l: { slug: string }) => l.slug,
       getMarketProfile: () => ({ areaUnit: 'm2', code: 'US' }),
       resolveMarket: () => 'US',

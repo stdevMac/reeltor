@@ -7,13 +7,15 @@ export function ImportMethodTabs({
   urlPanel,
   textPanel,
   flyerPanel,
+  initialTab = 'url',
 }: {
   urlPanel: ReactNode;
   textPanel: ReactNode;
   flyerPanel: ReactNode;
+  initialTab?: 'url' | 'text' | 'flyer';
 }) {
   const t = useTranslations('imports');
-  const [active, setActive] = useState<'url' | 'text' | 'flyer'>('url');
+  const [active, setActive] = useState<'url' | 'text' | 'flyer'>(initialTab);
 
   const tabs: Array<{ id: 'url' | 'text' | 'flyer'; label: string }> = [
     { id: 'url', label: t('urlTab') },

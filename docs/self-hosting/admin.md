@@ -55,7 +55,7 @@ Enforced by `packages/db/src/password.ts` and `apps/web/src/auth.ts`:
 
 | Mode | Behaviour | Best For |
 | --- | --- | --- |
-| `invite` *(default)* | New accounts require an unexpired invite code created in `/app/admin` or via `admin-cli.ts invite`. | Solo agents & private brokerages |
+| `invite` *(default)* | New accounts require an unexpired invite code created in `/app/admin` or via `admin-cli.ts invite`. A team join link also works, for the invited email only. | Solo agents & private brokerages |
 | `open` | Anyone can register at `/sign-up` (combine with `CAPTCHA_PROVIDER=altcha` or `turnstile`). | Community / multi-agent hubs |
 | `closed` | Public registration is disabled; only admins create accounts via CLI or admin API. | Locked-down single-operator installs |
 

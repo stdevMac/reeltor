@@ -19,8 +19,9 @@ import {
   type MarketCode,
 } from '@reeltor/listings';
 import type { ChatLocale } from '@reeltor/conversation';
-import { agentProfile, whatsappSessions, db } from '@reeltor/db';
+import { agentProfile, whatsappSessions, videos, mediaAiDisclosures, getSetting, db } from '@reeltor/db';
 import { publicDownload } from '@reeltor/storage-notify/r2';
+import { getInstanceConfig, type VideoEngine } from '@/lib/instance-config';
 import {
   publicCoverSrcSet,
   publicCoverUrl,
@@ -28,7 +29,7 @@ import {
   publicPhotoUrl,
 } from '@/lib/public-cover';
 import { buildWaUrl } from '@/lib/wa-deep-link';
-import { publicHostName, publicProfileUrlAbsolute } from '@/lib/public-url';
+import { publicHostName, publicOrigin, publicProfileUrlAbsolute } from '@/lib/public-url';
 import {
   applyDemoListingLocaleCopy,
   applyDemoListingsLocaleCopy,
@@ -89,7 +90,210 @@ export interface AgentProfilePageData {
   // telephone field reads this directly, so it must travel with the data.
   waPhone: string | null;
   ctaHref: string | null; // WhatsApp deep link, null when no business number
+  telegramHref?: string | null;
   listingPhotos: Record<string, ListingPhotoData>;
+}
+
+const AI_VIDEO_ENGINES = new Set(['veo', 'fal', 'google_veo', 'openrouter']);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function resolveTelegramBotUsername(): Promise<string | null> {
+  let raw: string | undefined;
+  try {
+    raw = await getSetting('TELEGRAM_BOT_USERNAME');
+  } catch {
+    raw = process.env.TELEGRAM_BOT_USERNAME;
+  }
+  return cleanBotUsername(raw) ?? (await lookUpBotUsername());
+}
+
+function cleanBotUsername(raw: string | null | undefined): string | null {
+  const cleaned = raw?.trim().replace(/^@/, '');
+  return cleaned && /^[A-Za-z0-9_]{3,64}$/.test(cleaned) ? cleaned : null;
+}
+
+const BOT_USERNAME_TTL_MS = 60 * 60_000;
+const BOT_USERNAME_RETRY_MS = 5 * 60_000;
+let botUsernameCache: { token: string; value: string | null; until: number } | null = null;
+
+/** A saved bot token is enough: Telegram tells us the username behind it. */
+async function lookUpBotUsername(): Promise<string | null> {
+  let token: string | undefined;
+  try {
+    token = (await getSetting('TELEGRAM_BOT_TOKEN'))?.trim();
+  } catch {
+    token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  }
+  if (!token) return null;
+  if (botUsernameCache?.token === token && botUsernameCache.until > Date.now()) {
+    return botUsernameCache.value;
+  }
+  let value: string | null = null;
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/getMe`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(2_000),
+    });
+    const body = (await res.json()) as { result?: { username?: string } };
+    value = cleanBotUsername(body.result?.username);
+  } catch {
+    // Telegram is unreachable: the page simply has no Telegram button for now.
+  }
+  botUsernameCache = {
+    token,
+    value,
+    until: Date.now() + (value ? BOT_USERNAME_TTL_MS : BOT_USERNAME_RETRY_MS),
+  };
+  return value;
+}
+
+export function buildTelegramDeepLink(
+  username: string,
+  startParam?: string | null,
+): string {
+  const base = `https://t.me/${encodeURIComponent(username)}`;
+  if (!startParam) return base;
+  const sanitized = startParam.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+  return sanitized ? `${base}?start=${encodeURIComponent(sanitized)}` : base;
+}
+
+export function resolveIsAiVideoFromMeta(
+  video: { listingMeta?: { videoEngine?: unknown } | null } | null | undefined,
+  fallbackEngine: VideoEngine = 'slideshow',
+): boolean {
+  const engine = video?.listingMeta?.videoEngine;
+  if (typeof engine === 'string') {
+    const normalized = engine.trim().toLowerCase();
+    if (AI_VIDEO_ENGINES.has(normalized)) return true;
+    if (normalized === 'slideshow') return false;
+  }
+  return fallbackEngine !== 'slideshow';
+}
+
+export async function resolveIsAiVideo(
+  video:
+    | { id?: string | null; listingMeta?: { videoEngine?: unknown } | null }
+    | null
+    | undefined,
+  fallbackEngine?: VideoEngine,
+): Promise<boolean> {
+  const engine = video?.listingMeta?.videoEngine;
+  if (typeof engine === 'string') {
+    const normalized = engine.trim().toLowerCase();
+    if (AI_VIDEO_ENGINES.has(normalized)) return true;
+    if (normalized === 'slideshow') return false;
+  }
+
+  if (video?.id && UUID_RE.test(video.id)) {
+    try {
+      const [videoRow] = await db
+        .select({ listingMeta: videos.listingMeta })
+        .from(videos)
+        .where(eq(videos.id, video.id))
+        .limit(1);
+      const rowEngine = (
+        videoRow?.listingMeta as { videoEngine?: unknown } | null | undefined
+      )?.videoEngine;
+      if (typeof rowEngine === 'string') {
+        const normalized = rowEngine.trim().toLowerCase();
+        if (AI_VIDEO_ENGINES.has(normalized)) return true;
+        if (normalized === 'slideshow') return false;
+      }
+      const [disclosure] = await db
+        .select({ id: mediaAiDisclosures.id })
+        .from(mediaAiDisclosures)
+        .where(
+          and(
+            eq(mediaAiDisclosures.subjectKind, 'video'),
+            eq(mediaAiDisclosures.subjectId, video.id),
+          ),
+        )
+        .limit(1);
+      if (disclosure) return true;
+    } catch {
+      // Fall through to instance capability fallback.
+    }
+  }
+
+  const resolvedFallback =
+    fallbackEngine ??
+    (await getInstanceConfig()
+      .then((cfg) => cfg.capabilities.videoEngine)
+      .catch(() => 'slideshow' as const));
+  return resolvedFallback !== 'slideshow';
+}
+
+export interface OtherActiveListingItem {
+  id: string;
+  slug: string;
+  publicSlug: string | null;
+  title: string;
+  priceCents: number | null;
+  currency: string | null;
+  operationType: 'sale' | 'rent' | 'temporary' | null;
+  beds: number | null;
+  baths: number | null;
+  m2: number | null;
+  market: MarketCode | null;
+  areaUnit: 'm2' | 'sqft';
+  thumbUrl: string | null;
+  thumbSrcSet?: string;
+}
+
+export async function loadOtherActiveListings(args: {
+  agentSlug: string;
+  excludeListingId: string;
+  limit?: number;
+  agentMarket?: MarketCode | null;
+  locale?: string;
+}): Promise<OtherActiveListingItem[]> {
+  const limit = args.limit ?? 3;
+  if (typeof listPublicListings !== 'function') return [];
+  let all: PublicListing[];
+  try {
+    all = await listPublicListings(args.agentSlug);
+  } catch {
+    return [];
+  }
+  const others = all
+    .filter((l) => l.status === 'active' && l.id !== args.excludeListingId)
+    .slice(0, limit);
+  if (others.length === 0) return [];
+
+  let summaries: Record<string, { r2Key: string; photoCount: number }> = {};
+  if (typeof getListingPhotoSummaries === 'function') {
+    try {
+      summaries = await getListingPhotoSummaries(
+        others.map((l) => l.id),
+        { publicOnly: true },
+      );
+    } catch {
+      summaries = {};
+    }
+  }
+
+  return others.map((l) => {
+    const summary = summaries[l.id];
+    const areaUnit = getMarketProfile(
+      resolveMarket(l.market as MarketCode | null, args.agentMarket ?? null),
+    ).areaUnit;
+    return {
+      id: l.id,
+      slug: l.slug,
+      publicSlug: l.publicSlug,
+      title: publicListingTitle(l, args.locale),
+      priceCents: l.priceCents,
+      currency: l.currency,
+      operationType: l.operationType,
+      beds: l.beds,
+      baths: l.baths,
+      m2: l.m2,
+      market: (l.market as MarketCode | null) ?? null,
+      areaUnit,
+      thumbUrl: summary ? publicCoverUrl(l.id, summary.r2Key, 480) : null,
+      thumbSrcSet: summary ? publicCoverSrcSet(l.id, summary.r2Key) : undefined,
+    };
+  });
 }
 
 // The demo agent ships without an uploaded avatar; its face is the Realtor brand
@@ -221,7 +425,8 @@ export async function loadAgentProfilePage(args: {
         message: tPublic('waCta.prefillProfile', {
           agent: profile.displayName,
           url: waProfileUrl,
-          brand: process.env.PRODUCT_NAME?.trim() || 'Realtor',
+          brand:
+            (await getInstanceConfig().catch(() => null))?.productName || 'Realtor',
         }),
       })
     : null;
@@ -269,6 +474,9 @@ export async function loadAgentProfilePage(args: {
     }
   }
 
+  const telegramUsername = args.includeDemo ? null : await resolveTelegramBotUsername();
+  const telegramHref = telegramUsername ? buildTelegramDeepLink(telegramUsername) : null;
+
   return {
     kind: 'ok',
     data: {
@@ -280,6 +488,7 @@ export async function loadAgentProfilePage(args: {
       agentTrustFields,
       waPhone,
       ctaHref,
+      telegramHref,
       listingPhotos: listingPhotosRecord,
     },
   };
@@ -318,6 +527,9 @@ export interface ListingDetailPageData {
   areaUnit: 'm2' | 'sqft';
   areaSymbol: 'm²' | 'ft²';
   isOwnerView: boolean;
+  isAiVideo?: boolean;
+  telegramUrl?: string | null;
+  otherActiveListings?: OtherActiveListingItem[];
 }
 
 export async function loadListingDetailPage(args: {
@@ -473,11 +685,11 @@ export async function loadListingDetailPage(args: {
   const areaUnit = marketProfile.areaUnit;
   // Area-unit symbol for the per-area price stat (m² for AR/BR, ft² for US/UAE).
   const areaSymbol: 'm²' | 'ft²' = areaUnit === 'sqft' ? 'ft²' : 'm²';
-  const listingAddress = publicListingTitle(localizedListing);
+  const listingAddress = publicListingTitle(localizedListing, locale);
   // Locale-prefixed path for human-facing WA prefill (matches shareable demo URL).
   const listingUrl = includeDemo
     ? demoListingShareUrl(publicHostName(), locale, listingSlug)
-    : `https://${publicHostName()}/${locale}/u/${slug}/listings/${listingSlug}`;
+    : `${publicOrigin()}/${locale}/u/${slug}/listings/${listingSlug}`;
   const waUrl = waPhone
     ? buildWaUrl({
         phoneE164: waPhone,
@@ -491,6 +703,23 @@ export async function loadListingDetailPage(args: {
           slug: listingSlug,
         }),
       })
+    : null;
+
+  const [isAiVideo, telegramUsername, otherActiveListings] = await Promise.all([
+    readyVideo ? resolveIsAiVideo(readyVideo) : Promise.resolve(false),
+    includeDemo ? Promise.resolve(null) : resolveTelegramBotUsername(),
+    includeDemo
+      ? Promise.resolve([])
+      : loadOtherActiveListings({
+          agentSlug: slug,
+          excludeListingId: listing.id,
+          limit: 3,
+          agentMarket: workspaceMarket,
+          locale,
+        }),
+  ]);
+  const telegramUrl = telegramUsername
+    ? buildTelegramDeepLink(telegramUsername, listingSlug)
     : null;
 
   return {
@@ -509,6 +738,9 @@ export async function loadListingDetailPage(args: {
       areaUnit,
       areaSymbol,
       isOwnerView,
+      isAiVideo,
+      telegramUrl,
+      otherActiveListings,
     },
   };
 }

@@ -23,6 +23,25 @@ import type {
   WaEvent,
 } from './types';
 
+/**
+ * ioredis ignores the promise an async `message` listener returns, so a handler
+ * that throws (a DB blip, say) would surface as an unhandledRejection and take
+ * the whole worker down. Contain it to the one message.
+ */
+async function runBusHandler(
+  channel: string,
+  run: () => void | Promise<void>,
+): Promise<void> {
+  try {
+    await run();
+  } catch (err) {
+    console.error(
+      `[messaging] ${channel} handler failed`,
+      err instanceof Error ? err.message : err,
+    );
+  }
+}
+
 export interface RedisLike {
   publish(channel: string, message: string): Promise<number>;
   subscribe(channel: string): Promise<unknown>;
@@ -142,7 +161,7 @@ export class WaControlSubscriber {
 
   constructor(private readonly redis: RedisLike) {
     redis.on('message', async (channel, message) => {
-      await this.dispatch(channel, message);
+      await runBusHandler(channel, () => this.dispatch(channel, message));
     });
   }
 
@@ -203,7 +222,7 @@ export class WaOutboundSubscriber {
 
   constructor(private readonly redis: RedisLike) {
     redis.on('message', async (channel, message) => {
-      await this.dispatch(channel, message);
+      await runBusHandler(channel, () => this.dispatch(channel, message));
     });
   }
 
@@ -327,7 +346,8 @@ export class WaInboundSubscriber {
         return;
       }
       if (!isInboundWireMessage(parsed)) return;
-      await handler(parsed);
+      const wire = parsed;
+      await runBusHandler(channel, () => handler(wire));
     });
   }
 

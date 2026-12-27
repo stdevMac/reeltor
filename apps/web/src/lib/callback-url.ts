@@ -16,5 +16,8 @@ export function sanitizeCallbackUrl(
     return null;
   }
   if (parsed.origin !== 'https://relative.invalid') return null;
+  // Dot segments collapse during parsing: "/..//evil.test" comes back with the
+  // pathname "//evil.test", which a browser follows as protocol-relative.
+  if (parsed.pathname.startsWith('//')) return null;
   return parsed.pathname + parsed.search;
 }

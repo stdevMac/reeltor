@@ -100,6 +100,7 @@ vi.mock('./_components/mobile-tab-bar', () => ({ MobileTabBar: () => null }));
 vi.mock('./_components/notifications-bell', () => ({
   NotificationsBell: () => null,
 }));
+vi.mock('./_components/timezone-sync', () => ({ TimezoneSync: () => null }));
 vi.mock('./_components/first-lead-toast', () => ({
   FirstLeadToast: () => null,
 }));
@@ -111,7 +112,7 @@ vi.mock('@/components/toast', () => ({
 }));
 
 import { headers } from 'next/headers';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { ensureUserCached } from '@/lib/ensure-user';
 import { getAgentProfileCached } from '@/lib/cached-profile';
@@ -325,6 +326,34 @@ describe('LocaleAppLayout mobile Company listings threading (C1)', () => {
 });
 
 describe('LocaleAppLayout admin guard', () => {
+  it('leaves by full page load when a client navigation hits the onboarding gate', async () => {
+    // redirect() here loops forever: the interview page shares this layout.
+    const render = async (accept: string | null) => {
+      await renderAccountLayout({ avatarR2Key: null });
+      vi.mocked(headers).mockResolvedValue({
+        get: (key: string) =>
+          key === 'x-pathname' ? '/en/app' : key === 'accept' ? accept : null,
+      } as never);
+      vi.mocked(decideAppGate).mockReturnValue({
+        redirectTo: '/app/onboarding/interview',
+      } as never);
+      return LocaleAppLayout({
+        children: null,
+        params: Promise.resolve({ locale: 'en' }),
+      });
+    };
+    vi.mocked(redirect).mockImplementation(() => {
+      throw new Error('NEXT_REDIRECT');
+    });
+
+    const soft = (await render('*/*')) as { props: { href: string } };
+    expect(soft.props.href).toBe('/en/app/onboarding/interview');
+    expect(redirect).not.toHaveBeenCalled();
+
+    await expect(render('text/html,application/xhtml+xml')).rejects.toThrow('NEXT_REDIRECT');
+    expect(redirect).toHaveBeenCalledWith('/en/app/onboarding/interview');
+  });
+
   it('throws notFound for non-admin /app/admin before rendering the app shell', async () => {
     vi.mocked(headers).mockResolvedValue({
       get: (key: string) => (key === 'x-pathname' ? '/en/app/admin' : null),

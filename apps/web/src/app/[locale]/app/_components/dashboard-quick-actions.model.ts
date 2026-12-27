@@ -38,6 +38,8 @@ interface ActionLabel {
 export interface BuildQuickActionsInput {
   locale: string;
   whatsappPaired: boolean;
+  /** Whether WhatsApp transport is enabled on this instance (default true). */
+  whatsappEnabled?: boolean;
   /** Most recent listing id, or null when the agent has none yet. */
   recentListingId: string | null;
   /** Absolute public-profile URL, or null when no slug is known. */
@@ -57,6 +59,7 @@ export function buildQuickActions(input: BuildQuickActionsInput): QuickAction[] 
   const {
     locale,
     whatsappPaired,
+    whatsappEnabled = true,
     recentListingId,
     publicProfileUrl,
     recentListingHasPhotos,
@@ -94,7 +97,7 @@ export function buildQuickActions(input: BuildQuickActionsInput): QuickAction[] 
   }
 
   actions.push(
-    whatsappPaired
+    whatsappPaired || !whatsappEnabled
       ? {
           key: 'whatsapp',
           kind: 'link',

@@ -95,6 +95,7 @@ export function OverridesEditor(props: {
   async function save() {
     setBusy(true);
     setError(false);
+    setSaved(false);
     try {
       const res = await saveOverridesAction({
         locale: props.locale,
@@ -105,6 +106,8 @@ export function OverridesEditor(props: {
         return;
       }
       setSaved(true);
+    } catch {
+      setError(true);
     } finally {
       setBusy(false);
     }

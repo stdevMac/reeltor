@@ -1,4 +1,4 @@
-<!-- Updated: 2026-11-27 | Token estimate: ~1600 | OSS REST routes + 3-queue worker -->
+<!-- Updated: 2026-12-27 | Token estimate: ~1600 | OSS REST routes + 3-queue worker -->
 
 # Backend
 
@@ -22,28 +22,30 @@ GET    /api/captcha/challenge                    Self-hosted ALTCHA SHA-256 PoW 
 ### Auth & User Account
 ```text
 GET/POST /api/auth/[...nextauth]                 Auth.js v5 (Credentials scrypt + optional Google OAuth + optional Email magic link)
-POST   /api/auth/register                        Registration endpoint enforcing REGISTRATION_MODE=invite|open|closed + password policy
+POST   /api/auth/register                        Registration endpoint enforcing REGISTRATION_MODE=invite|open|closed + password policy (a team join link stands in for the invite code)
+POST   /api/auth/forgot-password                 Request single-use Redis-backed password reset token via EmailTransport
+POST   /api/auth/reset-password                  Redeem password reset token, update password hash & bump sessionVersion
 GET/PATCH /api/me                                Current user profile
 GET    /api/me/export                            JSON account data export
 GET    /api/me/export/conversations.csv          CSV export of buyer conversations
 GET    /api/me/export/leads.csv                  CSV export of CRM leads
-POST   /api/me/delete                            Account deletion & cleanup enqueue
-POST   /api/email/unsubscribe                    Signed one-click email unsubscribe
+DELETE /api/me/delete                            Account deletion & cleanup enqueue
+GET/POST /api/email/unsubscribe                  Signed one-click email unsubscribe
 ```
 
 ### Admin & Runtime Settings
 ```text
-GET/PUT /api/admin/settings                      Read masked / update AES-256-GCM instance_settings + Redis pub/sub invalidation
+GET/PATCH /api/admin/settings                    Read masked / update AES-256-GCM instance_settings + Redis pub/sub invalidation
 POST   /api/admin/integrations/:group/test       SSRF-protected live Test Connection for llm|storage|email|telegram|whatsapp|video|tts|google_calendar|geocoding
 GET/POST/DELETE /api/admin/invites               Manage registration invite codes (REGISTRATION_MODE=invite)
-GET/PATCH /api/admin/users/:id                   Admin user management
+DELETE /api/admin/users/:id                      Admin account deletion
 POST   /api/admin/users/:id/resend               Resend onboarding / verification email
 POST   /api/admin/videos/:id/retry               Re-enqueue failed video render
 GET/POST /api/admin/manual-deliveries/:messageId Inspect/retry manual outbound message delivery
 GET/POST /api/admin/viewing-deliveries/:outboxId Inspect/retry viewing notification delivery
 GET/POST /api/admin/photo-classifications/:photoId Inspect/retry photo classification
 GET/POST /api/admin/ops-requests/:requestId      Admin ops request review
-POST   /api/admin/workspace-mutations/:userId    Workspace mutation fence inspection
+GET/POST /api/admin/workspace-mutations/:userId  Inspect / resolve a workspace mutation fence
 ```
 
 ### Storage, Media & Uploads
@@ -60,7 +62,7 @@ GET/POST /api/listings/:id/photos                List/persist listing photos
 PATCH/DELETE /api/listings/:id/photos/:photoId   Update caption/visibility/tag/revert or delete photo
 POST   /api/listings/:id/photos/:photoId/touchup Local Sharp auto_enhance ($0) or optional AI touch-up
 POST   /api/listings/:id/photos/classify         Enqueue photo classification (skips cleanly if no vision LLM)
-POST   /api/listings/:id/photos/reorder          Update photo display order
+PATCH  /api/listings/:id/photos/reorder          Update photo display order
 POST   /api/listings/:id/photos/attach-import    Attach scraped photos to a listing
 POST   /api/listings/:id/video                   Enqueue media:video.render
 POST   /api/listings/:id/video/preview           Satori overlay + closing card preview
@@ -68,17 +70,19 @@ POST   /api/listings/:id/flyer                   Generate printable PNG flyer wi
 POST   /api/listings/:id/first-touch             Mark lead first-touch
 POST   /api/listings/:id/track                   Record public listing view/engagement event
 GET    /api/listings/:id/slots                   Public open viewing slots (DST-safe)
-POST   /api/listings/:id/viewings                Public viewing booking hold (EXCLUDE-protected)
+POST   /api/listings/:id/viewings                Public viewing booking hold (EXCLUDE-protected); creates a lead + buyer `/vi/:token` status link
+POST   /api/listings/:id/viewing-request         Public fallback viewing-time request when no open slots exist
 POST   /api/listings/import-from-url             Enqueue imports:import.scrape-url (Rung-0 HTTP + JSON-LD + portal parsers)
 GET    /api/listings/import-from-url/:id/status  Poll URL import status
 GET    /api/listings/import-from-url/:id/photos  Inspect imported candidate photos
+POST   /api/listings/import-text                Parse pasted listing text into a draft (no scraping)
 POST   /api/listings/import-from-image           Extract listing draft from uploaded image
 POST   /api/listings/import-from-profile         Enqueue bulk agent profile import batch
 GET    /api/listings/import-from-profile/:id     Poll bulk import batch progress
-GET/POST /api/videos                             List / create listing videos
-GET/DELETE /api/videos/:id                       Inspect or delete a video
-POST   /api/marketing/asset                      Serve/generate marketing poster asset
-POST   /api/marketing/photo                      Marketing photo helper
+POST   /api/videos                               Create a listing video
+GET    /api/videos/:id                           Inspect a video
+GET    /api/marketing/asset                      Serve/generate marketing poster asset
+GET    /api/marketing/photo                      Marketing photo helper
 POST   /api/voice-sample/upload-url              Signed upload URL for voice sample
 POST   /api/voice-sample/process                 Process voice sample via OpenAI-compat STT
 ```
@@ -97,9 +101,9 @@ GET    /api/whatsapp/media/:id                   Authenticated proxy for WhatsAp
 GET/POST /api/whatsapp/webhook                   Meta WhatsApp Cloud API verification + HMAC webhook
 POST   /api/whatsapp/evolution/webhook           Evolution API sidecar webhook receiver
 POST   /api/telegram/webhook                     Telegram Bot webhook receiver (optional; polling is default)
-GET/PATCH/DELETE /api/viewings/:id               Viewing lifecycle (approve, decline, cancel, reschedule)
+POST   /api/viewings/:id                         Viewing lifecycle (approve, decline, cancel, reschedule)
 POST   /api/viewings/:id/outcome                 Record viewing outcome
-GET    /api/calendar/google                      Google Calendar connection status
+PATCH  /api/calendar/google                      Update Google Calendar connection settings
 GET    /api/calendar/google/start                Start Google Calendar OAuth flow
 GET    /api/calendar/google/callback             Google Calendar OAuth callback
 GET    /api/public/calendar/:token               Live .ics calendar feed
@@ -113,12 +117,11 @@ GET    /api/public/openapi.json                  OpenAPI 3.1.0 specification for
 GET/POST /api/mcp                                Public read-only Streamable HTTP MCP server (search_listings, get_listing, list_agents, get_viewing_slots)
 GET    /api/public/videos/:slug                  Public video share metadata
 POST   /api/public/videos/:slug/events           Public video play/share telemetry
-GET/POST /api/public/viewings/:token             Buyer self-service viewing confirmation/cancel
-GET    /api/geo/geocode                          Forward/reverse geocoding proxy
+POST   /api/public/viewings/:token               Buyer self-service viewing confirmation/cancel
+POST   /api/geo/geocode                          Forward/reverse geocoding proxy
 GET    /api/search                               Dashboard global search
 POST   /api/ops-assistant/chat                   Optional in-app ops assistant
 POST   /api/ops-assistant/feedback               Ops assistant thumbs up/down feedback
-POST   /api/assistant/track                      Assistant telemetry
 GET    /feed/:slug/:file                         Syndication XML/JSON listing feeds
 GET    /feed.xml                                 Instance-wide RSS 2.0 feed of active public listings
 GET    /feed.json                                Instance-wide JSON Feed 1.1 of active public listings

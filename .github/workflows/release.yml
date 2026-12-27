@@ -322,7 +322,7 @@ jobs:
           if [ -f docs/licensing/THIRD_PARTY_LICENSES.md ]; then
             cp -p docs/licensing/THIRD_PARTY_LICENSES.md "$out/THIRD_PARTY_LICENSES.md"
           fi
-          (cd "$out" && sha256sum * > SHA256SUMS)
+          (cd "$out" && sha256sum -- * > SHA256SUMS)
 
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
 

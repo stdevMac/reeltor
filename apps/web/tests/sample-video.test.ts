@@ -65,11 +65,12 @@ describe('canonical sample media', () => {
     ['fr', 'en', CANONICAL_SAMPLE_VIDEO_KEYS.en],
   ] as const)('maps %s to the %s canonical video', (locale, language, key) => {
     expect(canonicalSampleLocale(locale)).toBe(language);
-    expect(canonicalSamplePublicUrl(key, 'https://media.example.test/')).toBe(`https://media.example.test/${key}`);
+    expect(canonicalSamplePublicUrl(key)).toBe(`/api/media/${key}`);
   });
 
-  it('uses the same-origin /api/media proxy when no public object-storage base is configured', () => {
-    expect(canonicalSamplePublicUrl(CANONICAL_SAMPLE_VIDEO_KEYS.en, '')).toBe(
+  it('stays same-origin when a public object-storage base is configured', () => {
+    process.env.S3_PUBLIC_BASE_URL = 'https://media.example.test';
+    expect(canonicalSamplePublicUrl(CANONICAL_SAMPLE_VIDEO_KEYS.en)).toBe(
       '/api/media/seed/demo/ar/demo-palermo-soho-loft/en.mp4',
     );
   });

@@ -101,6 +101,16 @@ the Apache License:
 
 
 ===============================================================================
+Sample Listing Artwork (apps/web/public/samples/demo/)
+===============================================================================
+
+The illustrations and video tours under apps/web/public/samples/demo/ are
+original project work under the Apache License, drawn by
+packages/media/scripts/gen-sample-media.ts. The tours use the CC0-1.0 music
+listed below.
+
+
+===============================================================================
 Bundled Music Tracks (packages/media/assets/music/)
 ===============================================================================
 

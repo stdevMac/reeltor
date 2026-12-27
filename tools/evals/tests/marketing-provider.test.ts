@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FakeLlmClient } from '../../conversation/src/llm-client';
+import { FakeLlmClient } from '../../../packages/conversation/src/llm-client';
 import {
   runMarketingCaptionCase,
   varsToCaptionInput,

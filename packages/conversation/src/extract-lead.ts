@@ -5,25 +5,35 @@ import type { HistoryEntry } from './build-prompt';
 import type { LlmClient } from './llm-client';
 import { MalformedLlmResponse } from './classify-response';
 
+// The prompt asks for "null or []" and small models also drop keys entirely.
+// Either means "not mentioned" and must not discard the facts they did extract.
+const nullable = <T extends z.ZodType>(schema: T) =>
+  schema.nullish().transform((v) => v ?? null);
+const stringList = z
+  .array(z.string())
+  .nullish()
+  .transform((v) => v ?? []);
+
 const PreferencesSchema = z.object({
-  budgetMinUsd: z.number().int().nullable(),
-  budgetMaxUsd: z.number().int().nullable(),
-  budgetCurrency: z.string().nullable(),
-  budgetNativeMin: z.number().int().nullable(),
-  budgetNativeMax: z.number().int().nullable(),
-  beds: z.number().int().nullable(),
-  baths: z.number().int().nullable(),
-  neighborhoods: z.array(z.string()),
-  timeline: z.string().nullable(),
-  financing: z.string().nullable(),
-  languages: z.array(z.string()),
-  notes: z.string().nullable(),
-  incomeCoverageClaimed: z.number().nullable().optional().default(null),
-  guaranteesAvailable: z.array(z.string()).optional().default([]),
-  occupants: z.string().nullable().optional().default(null),
-  qualificationNotes: z.string().nullable().optional().default(null),
+  budgetMinUsd: nullable(z.number().int()),
+  budgetMaxUsd: nullable(z.number().int()),
+  budgetCurrency: nullable(z.string()),
+  budgetNativeMin: nullable(z.number().int()),
+  budgetNativeMax: nullable(z.number().int()),
+  beds: nullable(z.number().int()),
+  // 2.5 baths is a normal answer in US listings.
+  baths: nullable(z.number()),
+  neighborhoods: stringList,
+  timeline: nullable(z.string()),
+  financing: nullable(z.string()),
+  languages: stringList,
+  notes: nullable(z.string()),
+  incomeCoverageClaimed: nullable(z.number()),
+  guaranteesAvailable: stringList,
+  occupants: nullable(z.string()),
+  qualificationNotes: nullable(z.string()),
   /** One short sentence naming the facts that qualify the buyer; never stored on the lead row. */
-  qualificationReason: z.string().nullable().optional().default(null),
+  qualificationReason: nullable(z.string()),
 });
 
 export type ExtractedPreferences = z.infer<typeof PreferencesSchema>;

@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import {
   DeliveryUnknownError,
   jidToE164,
+  type DownloadedMedia,
   type InboundWireMessage,
   type OutboundTextReceipt,
   type TransportHealth,
@@ -98,6 +99,8 @@ export function parseEvolutionWebhook(payload: unknown): ParsedEvolutionWebhook 
   if (eventName === 'messages.upsert' || eventName === 'messages_upsert') {
     const key = (data.key ?? {}) as {
       remoteJid?: string;
+      remoteJidAlt?: string;
+      senderPn?: string;
       fromMe?: boolean;
       id?: string;
     };
@@ -112,17 +115,27 @@ export function parseEvolutionWebhook(payload: unknown): ParsedEvolutionWebhook 
       return { kind: 'ignored', instance, rawEvent: root.event ?? null };
     }
 
-    const digits = key.remoteJid.split('@')[0]?.replace(/\D/g, '') ?? '';
+    // WhatsApp privacy ids (`…@lid`) are not phone numbers. Evolution carries
+    // the real one alongside; without it there is nobody we could reply to.
+    const peerJid = key.remoteJid.endsWith('@lid')
+      ? (key.remoteJidAlt ?? key.senderPn ?? '')
+      : key.remoteJid;
+    if (peerJid.endsWith('@lid')) {
+      return { kind: 'ignored', instance, rawEvent: root.event ?? null };
+    }
+    const digits = peerJid.split('@')[0]?.replace(/\D/g, '') ?? '';
     if (!digits) {
       return { kind: 'ignored', instance, rawEvent: root.event ?? null };
     }
     const msgObj = (data.message ?? {}) as Record<string, unknown>;
     const extText = msgObj.extendedTextMessage as { text?: string; contextInfo?: { stanzaId?: string } } | undefined;
-    const imgMsg = msgObj.imageMessage as { caption?: string; mimetype?: string; url?: string } | undefined;
-    const audMsg = msgObj.audioMessage as { mimetype?: string; url?: string } | undefined;
-    const vidMsg = msgObj.videoMessage as { caption?: string; mimetype?: string; url?: string } | undefined;
-    const docMsg = msgObj.documentMessage as { caption?: string; mimetype?: string; fileName?: string; url?: string } | undefined;
+    const imgMsg = msgObj.imageMessage as { caption?: string; mimetype?: string } | undefined;
+    const audMsg = msgObj.audioMessage as { mimetype?: string } | undefined;
+    const vidMsg = msgObj.videoMessage as { caption?: string; mimetype?: string } | undefined;
+    const docMsg = msgObj.documentMessage as { caption?: string; mimetype?: string; fileName?: string } | undefined;
 
+    // Message `url`s point at end-to-end encrypted blobs and are written by the
+    // sender's client, so never fetch them: downloadMedia() asks Evolution.
     let text = '';
     let nonTextKind: InboundWireMessage['nonTextKind'] = null;
     let media: InboundWireMessage['media'] = null;
@@ -136,7 +149,8 @@ export function parseEvolutionWebhook(payload: unknown): ParsedEvolutionWebhook 
       text = (imgMsg.caption ?? '').trim() || '[image]';
       media = {
         kind: 'image',
-        url: imgMsg.url ?? null,
+        url: null,
+        mediaId: key.id ?? null,
         mimeType: imgMsg.mimetype ?? 'image/jpeg',
         sizeBytes: null,
       };
@@ -145,7 +159,8 @@ export function parseEvolutionWebhook(payload: unknown): ParsedEvolutionWebhook 
       text = '[audio message]';
       media = {
         kind: 'audio',
-        url: audMsg.url ?? null,
+        url: null,
+        mediaId: key.id ?? null,
         mimeType: audMsg.mimetype ?? 'audio/ogg',
         sizeBytes: null,
       };
@@ -154,7 +169,8 @@ export function parseEvolutionWebhook(payload: unknown): ParsedEvolutionWebhook 
       text = (vidMsg.caption ?? '').trim() || '[video]';
       media = {
         kind: 'video',
-        url: vidMsg.url ?? null,
+        url: null,
+        mediaId: key.id ?? null,
         mimeType: vidMsg.mimetype ?? 'video/mp4',
         sizeBytes: null,
       };
@@ -165,7 +181,8 @@ export function parseEvolutionWebhook(payload: unknown): ParsedEvolutionWebhook 
         (docMsg.fileName ? `[document: ${docMsg.fileName}]` : '[document]');
       media = {
         kind: 'document',
-        url: docMsg.url ?? null,
+        url: null,
+        mediaId: key.id ?? null,
         mimeType: docMsg.mimetype ?? null,
         sizeBytes: null,
       };
@@ -282,17 +299,36 @@ export class EvolutionTransport extends WebhookBusTransport {
   override async connect(): Promise<void> {
     this.connected = true;
     await this.subscriber.onInbound(this.userId, async (wire) => {
-      if (!this.connected) return;
+      if (!this.connected || wire.channel === 'telegram') return;
       await this.dispatchInbound(wire);
     });
 
     // Try connecting existing instance; if 404, create it with QR + webhook.
-    let qrPayload: { base64?: string; code?: string; instance?: { state?: string } } | null = null;
+    let qrPayload: {
+      base64?: string;
+      code?: string;
+      qrcode?: { base64?: string; code?: string };
+      instance?: { state?: string; status?: string };
+    } | null = null;
     try {
       qrPayload = await this.request(
         'GET',
         `/instance/connect/${encodeURIComponent(this.instanceName)}`,
       );
+      // Instances created before a domain or API key change keep the old
+      // webhook, so refresh it. Best-effort: pairing still works without it.
+      if (this.webhookUrl) {
+        await this.request(
+          'POST',
+          `/webhook/set/${encodeURIComponent(this.instanceName)}`,
+          { webhook: { enabled: true, ...this.webhookConfig(this.webhookUrl) } },
+        ).catch((err) => {
+          console.warn(
+            '[evolution] webhook refresh failed',
+            err instanceof Error ? err.message : err,
+          );
+        });
+      }
     } catch {
       qrPayload = await this.request('POST', '/instance/create', {
         instanceName: this.instanceName,
@@ -300,29 +336,43 @@ export class EvolutionTransport extends WebhookBusTransport {
         integration: 'WHATSAPP-BAILEYS',
         ...(this.webhookUrl
           ? {
-              webhook: {
-                url: this.webhookUrl,
-                byEvents: false,
-                base64: false,
-                events: [
-                  'QRCODE_UPDATED',
-                  'CONNECTION_UPDATE',
-                  'MESSAGES_UPSERT',
-                ],
-              },
+              webhook: this.webhookConfig(this.webhookUrl),
             }
           : {}),
       });
     }
 
-    const qr = qrPayload?.base64 ?? qrPayload?.code;
+    // `/instance/create` nests the code under `qrcode`; `/instance/connect` does not.
+    const qr =
+      qrPayload?.base64 ??
+      qrPayload?.code ??
+      qrPayload?.qrcode?.base64 ??
+      qrPayload?.qrcode?.code;
+    const state = (
+      qrPayload?.instance?.state ?? qrPayload?.instance?.status
+    )?.toLowerCase();
     if (typeof qr === 'string' && qr.length > 0) {
       await this.fireConnection({ state: 'connecting', qr });
       await this.fireEvent({ kind: 'qr', qr });
+    } else if (state !== undefined && state !== 'open') {
+      // Not paired yet: the QR arrives through the qrcode.updated webhook.
+      await this.fireConnection({ state: 'connecting' });
+      await this.fireEvent({ kind: 'state', state: 'connecting' });
     } else {
       await this.fireConnection({ state: 'open' });
       await this.fireEvent({ kind: 'connected', jid: this.ownJid });
     }
+  }
+
+  /** The web route authenticates callbacks by this `apikey` header. */
+  private webhookConfig(url: string): Record<string, unknown> {
+    return {
+      url,
+      headers: { apikey: this.apiKey },
+      byEvents: false,
+      base64: false,
+      events: ['QRCODE_UPDATED', 'CONNECTION_UPDATE', 'MESSAGES_UPSERT'],
+    };
   }
 
   /** Request a fresh QR code directly from Evolution API. */
@@ -447,6 +497,22 @@ export class EvolutionTransport extends WebhookBusTransport {
         ...(caption ? { caption } : {}),
       },
     );
+  }
+
+  /** Evolution holds the media keys, so it returns the decrypted bytes. */
+  override async downloadMedia(mediaId: string): Promise<DownloadedMedia> {
+    const res = await this.request<{ base64?: string; mimetype?: string }>(
+      'POST',
+      `/chat/getBase64FromMediaMessage/${encodeURIComponent(this.instanceName)}`,
+      { message: { key: { id: mediaId } }, convertToMp4: false },
+    );
+    if (!res.base64) {
+      throw new Error(`Evolution returned no media for ${mediaId}`);
+    }
+    return {
+      buffer: Buffer.from(res.base64, 'base64'),
+      mimeType: res.mimetype ?? null,
+    };
   }
 
   async healthCheck(): Promise<TransportHealth> {

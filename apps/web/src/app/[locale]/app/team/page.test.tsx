@@ -81,6 +81,7 @@ vi.mock('./_components/member-row', () => ({
     <li data-testid="member-row">{member.name}</li>
   ),
 }));
+vi.mock('./_components/copy-invite-link', () => ({ CopyInviteLink: () => null }));
 vi.mock('./_components/revoke-invite-button', () => ({
   RevokeInviteButton: () => <button data-testid="revoke" />,
 }));

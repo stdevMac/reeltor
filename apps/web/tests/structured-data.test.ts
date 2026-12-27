@@ -106,6 +106,11 @@ describe('listingJsonLd', () => {
       priceCurrency: 'USD',
       availability: 'https://schema.org/InStock',
       url: 'https://example.com/u/sofia/listings/masaryk',
+      seller: {
+        '@type': 'RealEstateAgent',
+        name: fixtureAgent.displayName,
+        image: fixtureAgent.avatarUrlAbsolute,
+      },
     });
     expect(result.floorSize).toEqual({
       '@type': 'QuantitativeValue',
@@ -117,7 +122,8 @@ describe('listingJsonLd', () => {
     expect(result.address).toEqual({
       '@type': 'PostalAddress',
       streetAddress: 'Av. Presidente Masaryk',
-      addressLocality: 'Ciudad de México',
+      addressLocality: 'Polanco',
+      addressRegion: 'Ciudad de México',
     });
     expect(result.brand).toEqual({ '@type': 'Person', name: 'Sofía Álvarez' });
   });
@@ -215,7 +221,7 @@ describe('videoObjectJsonLd', () => {
 
 // ── Builder 2 & 3: Organization + WebSite ────────────────────────────────────
 describe('organizationJsonLd', () => {
-  it('builds Organization with optional contactPoint + areaServed (no SearchAction)', () => {
+  it('builds Organization with optional contactPoint and no hardcoded areaServed', () => {
     expect(
       organizationJsonLd('https://example.com', {
         supportEmail: 'support@example.com',
@@ -231,7 +237,6 @@ describe('organizationJsonLd', () => {
         email: 'support@example.com',
         contactType: 'customer support',
       },
-      areaServed: ['AR', 'BR', 'AE', 'US'],
     });
     expect(organizationJsonLd('https://example.com')).not.toHaveProperty('contactPoint');
   });
@@ -263,11 +268,9 @@ describe('softwareApplicationJsonLd', () => {
       operatingSystem: 'Web',
       url: 'https://example.com',
       offers: {
-        '@type': 'AggregateOffer',
+        '@type': 'Offer',
+        price: '0',
         priceCurrency: 'USD',
-        offerCount: 2,
-        lowPrice: '49.17',
-        highPrice: '179',
       },
     });
     expect(r).not.toHaveProperty('aggregateRating');

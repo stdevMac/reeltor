@@ -126,4 +126,16 @@ describe('ViewingCard', () => {
     );
     expect(screen.queryByText('Cancel viewing')).toBeNull();
   });
+
+  it('adopts a status that changed on the server while the card was open', () => {
+    const card = (status: string) => (
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <ViewingCard viewing={{ id: 'v1', status, startAt: '2099-06-08T17:00:00Z', buyerName: 'Ana' }} timezone="UTC" />
+      </NextIntlClientProvider>
+    );
+    const { rerender } = render(card('pending'));
+    rerender(card('cancelled'));
+    expect(screen.queryByText('Approve')).toBeNull();
+    expect(screen.getByText('Cancelled')).toBeDefined();
+  });
 });

@@ -10,13 +10,19 @@
  * Framework-free and DOM-free: parsing happens on the HTML string exactly like
  * every other scraper in this directory, so the tests need no browser.
  */
+import { elements } from './html';
+
 export type JsonObject = Record<string, unknown>;
 
-const NEXT_DATA_RE =
-  /<script id="__NEXT_DATA__"[^>]*type="application\/json"[^>]*>([\s\S]*?)<\/script>/i;
+function nextDataText(html: string): string | undefined {
+  for (const { tag, text } of elements(html, 'script')) {
+    if (tag.includes('id="__NEXT_DATA__"') && tag.includes('type="application/json"')) return text;
+  }
+  return undefined;
+}
 
 export function extractNextData(html: string): JsonObject | null {
-  const raw = html.match(NEXT_DATA_RE)?.[1];
+  const raw = nextDataText(html);
   if (!raw) return null;
   try {
     const parsed: unknown = JSON.parse(raw.trim());

@@ -147,7 +147,10 @@ export function buildZoompanFilter(opts: {
       break;
   }
 
-  return `zoompan=z='${zExpr}':x='${xExpr}':y='${yExpr}':d=${totalFrames}:s=${width}x${height}:fps=${fps},setsar=1,format=yuv420p`;
+  // The source frame is a JPEG (full-range YUV). Without the explicit range
+  // conversion ffmpeg keeps it and encodes yuvj420p, which players that assume
+  // limited range show with crushed shadows and clipped highlights.
+  return `zoompan=z='${zExpr}':x='${xExpr}':y='${yExpr}':d=${totalFrames}:s=${width}x${height}:fps=${fps},scale=in_range=full:out_range=tv,setsar=1,format=yuv420p`;
 }
 
 export interface RenderKenBurnsClipOptions {

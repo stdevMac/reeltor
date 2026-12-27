@@ -26,8 +26,6 @@
       "overview": "Resumen",
       "users": "Usuarios",
       "ops": "Ops",
-      "funnel": "Embudo",
-      "attribution": "Attribution",
       "audit": "Auditoría",
       "backToApp": "Volver a la app"
     },
@@ -154,10 +152,41 @@
       "errorInvalidInvite": "El código de invitación es inválido, venció o ya fue usado.",
       "ruleLength": "12+ caracteres",
       "ruleDistinct": "5+ caracteres distintos"
+    },
+    "forgotPasswordCta": "¿Olvidaste tu contraseña?",
+    "forgotPassword": {
+      "title": "Restablecer contraseña",
+      "subtitle": "Ingresá tu email y te enviaremos un enlace para crear una nueva contraseña.",
+      "submit": "Enviar enlace",
+      "sending": "Enviando...",
+      "sentBody": "Si existe una cuenta con ese email, te enviamos un enlace para restablecer tu contraseña. Vence en 1 hora.",
+      "errorGeneric": "No pudimos enviar el enlace. Verificá tu email e intentá de nuevo.",
+      "errorNetwork": "Error de red al enviar el enlace. Intentá de nuevo."
+    },
+    "resetPassword": {
+      "title": "Elegí una nueva contraseña",
+      "subtitle": "Ingresá una nueva contraseña para tu cuenta.",
+      "submit": "Actualizar contraseña",
+      "saving": "Actualizando...",
+      "successBody": "Tu contraseña se actualizó. Ya podés iniciar sesión con tu nueva contraseña.",
+      "signInCta": "Iniciar sesión",
+      "requestNewLink": "Pedir un nuevo enlace",
+      "errorInvalidToken": "Este enlace de restablecimiento es inválido o ya venció.",
+      "errorMismatch": "Las contraseñas no coinciden.",
+      "errorGeneric": "No pudimos actualizar la contraseña. Intentá de nuevo.",
+      "errorNetwork": "Error de red al actualizar la contraseña. Intentá de nuevo."
+    },
+    "resetEmail": {
+      "subject": "Restablecé tu contraseña de {brand}",
+      "heading": "Restablecé tu contraseña",
+      "body": "Recibimos una solicitud para restablecer la contraseña de tu cuenta en {brand}. Hacé clic en el botón para elegir una nueva contraseña.",
+      "cta": "Restablecer contraseña",
+      "expiry": "Este enlace vence en 1 hora. Si no pediste restablecer tu contraseña, podés ignorar este email."
     }
   },
   "legal": {
     "common": {
+      "adminFallback": "el administrador de la instancia",
       "lastUpdated": "Última actualización: 30/07/2026",
       "backHome": "Volver al inicio",
       "lastUpdatedIso": "2026-07-30"
@@ -187,8 +216,8 @@
       "governingLawBody": "Cualquier consulta o disputa sobre esta instancia de {brand} debe dirigirse al administrador de la instancia en {supportEmail}.",
       "contactH2": "Contacto",
       "contactBody": "Consultas, reclamos o notificaciones legales: {supportEmail}.",
-      "taxH2": "Moneda, impuestos y facturas",
-      "taxBody": "Los precios se expresan y se cobran en dólares estadounidenses (USD). Cuando mostramos un importe en moneda local es una cifra de referencia convertida con una cotización publicada en la fecha indicada; lo que se cobra a tu tarjeta siempre es el importe en dólares. Podés cargar tu identificación fiscal en el checkout y la incluimos en tus facturas. Por ahora no calculamos ni retenemos impuestos locales por vos: el impuesto que corresponda en tu país es responsabilidad tuya, y si eso cambia lo vas a leer acá primero."
+      "taxH2": "Precios e impuestos",
+      "taxBody": "El precio de cada propiedad lo define el agente que la publica, en la moneda que figura en el aviso. {brand} no te cobra, no procesa pagos ni emite facturas. Los impuestos que correspondan por una operación inmobiliaria en tu país son responsabilidad de las partes de esa operación."
     },
     "privacy": {
       "metaTitle": "Política de privacidad",
@@ -201,7 +230,7 @@
       "dataAccountBody": "Al darte de alta recibimos tu nombre y tu email, ya sea de Google cuando iniciás sesión con Google, o el email que verificás mediante un enlace mágico. Guardamos estos identificadores de cuenta en nuestra propia base de datos. Si completás el onboarding, además guardamos tu nombre público de agente, tu slug, tu ciudad y el número de WhatsApp que elegís publicar, solo las partes que marcás como públicas se muestran a los compradores.",
       "dataH3Buyer": "Datos del formulario de contacto",
       "dataBuyerBody": "Cuando un comprador completa el formulario de contacto de tu perfil público o de una propiedad, guardamos el nombre, el medio de contacto y el mensaje que envió, junto con la propiedad asociada. Esos datos son tuyos, aparecen en tu bandeja de entrada y nunca se usan para hacerle marketing al comprador en nuestro nombre.",
-      "dataH3Payments": "Cuotas de uso y facturación opcional",
+      "dataH3Payments": "Cuotas de uso y pagos",
       "dataPaymentsBody": "Esta instancia autoalojada de {brand} no recolecta datos de tarjetas ni procesa suscripciones.",
       "whyH2": "Por qué procesamos estos datos",
       "whyBody": "Los datos de cuenta se usan para autenticarte y mostrar tu perfil. Los datos enviados por compradores se usan para entregarte consultas y, cuando el administrador configura un modelo de IA opcional, para redactar respuestas sobre la propiedad consultada.",
@@ -242,7 +271,8 @@
     "aiPhotoMarker": "(foto mejorada con IA)",
     "redisclose": "(Estás hablando con el asistente de IA de {agent}.)",
     "optOutAck": "Entendido, no te vamos a escribir más. ¡Gracias!",
-    "webContactAck": "¡Listo! Le pasé tu consulta a {agent}, te va a responder por WhatsApp en breve. Mientras tanto, podés seguir preguntándome lo que quieras sobre la propiedad.",
+    "webContactAck": "¡Listo! Le pasé tu consulta a {agent}, te va a responder en breve. Mientras tanto, podés seguir preguntándome lo que quieras sobre la propiedad.",
+    "webViewingRequest": "Pedido de visita ({listing}), horario preferido: {time}",
     "webEscalatedAck": "Eso te lo va a responder {agent} personalmente, ya le avisé y se va a contactar con vos. ¿Te ayudo con algo más de la propiedad?",
     "webPhotoFallback": "Podés ver las fotos de la propiedad en la galería de esta página.",
     "disclosureQR": "{brand} se conecta a tu canal de mensajería para que los compradores te escriban y reciban respuestas al instante. Respondemos, escalamos a tu contacto personal y tomamos notas, nunca enviamos campañas masivas ni hacemos scraping de contactos.",
@@ -326,7 +356,7 @@
         "description": "Vinculá el número visible al comprador que usará la IA para responder consultas."
       },
       "celebrationTitle": "Estás en vivo y listo",
-      "celebrationBody": "Plan, un listado activo, un número de trabajo y un personal distinto están listos. La IA responde en el de trabajo y te avisa en privado cuando un negocio te necesita.",
+      "celebrationBody": "Un listado activo, un número de trabajo y un personal distinto están listos. La IA responde en el de trabajo y te avisa en privado cuando un negocio te necesita.",
       "celebrationDismiss": "Descartar",
       "dismissChecklist": "Ocultar lista inicial",
       "testStorefront": {
@@ -340,7 +370,8 @@
       "quickCreate": {
         "eyebrow": "Crear rápido",
         "placeholder": "Pegá un link de Zonaprop, Bayut u otro portal…",
-        "manualCue": "o cargala a mano →"
+        "manualCue": "o cargala a mano →",
+        "pasteTextCue": "O pegá el texto del aviso"
       },
       "video": {
         "label": "Generar un video",
@@ -410,7 +441,10 @@
       "step3": "Escribí a tu número de trabajo como comprador: pedí el precio y después un 5% de descuento para forzar una escalación.",
       "ctaWhatsapp": "Abrir WhatsApp",
       "ctaListing": "Agregar listado Activo",
-      "dismiss": "Descartar"
+      "dismiss": "Descartar",
+      "step1WebChat": "Publicá un listado Activo para que los compradores puedan navegar y chatear en tu vidriera.",
+      "step3WebChat": "Enviá un mensaje de prueba por el chat web bidireccional: consultá el precio o pedí una visita, y respondé desde tu Bandeja.",
+      "ctaWebChat": "Probar chat web"
     },
     "valueProof": {
       "title": "Lo que hizo la IA por vos",
@@ -474,7 +508,8 @@
     "createTeamPrompt": {
       "title": "¿Listo para tu inmobiliaria?",
       "body": "Creá un Equipo para invitar asesores, asignar consultas y administrar tu inmobiliaria desde un mismo espacio.",
-      "cta": "Crear Team"
+      "cta": "Crear Team",
+      "dismiss": "Descartar"
     },
     "capabilityStrip": {
       "localDefault": "Modo local $0 activo · Almacenamiento: Local · Video: FFmpeg Ken-Burns · Chat: Web Chat",
@@ -484,6 +519,7 @@
     }
   },
   "listings": {
+    "saved": "Cambios guardados.",
     "title": "Propiedades",
     "company": {
       "title": "Propiedades del equipo",
@@ -607,6 +643,7 @@
     },
     "required": "Obligatorio",
     "publicPrivateHint": "Los campos públicos aparecen en tu sitio y en las respuestas de la IA. Las notas internas quedan entre vos y la IA.",
+    "titleHint": "Se usa en el link del aviso. Los compradores ven la dirección pública como título.",
     "visibility": {
       "public": "Pública",
       "private": "Privada"
@@ -660,6 +697,7 @@
         "submitting": "Leyendo la imagen…",
         "reviewNotice": "Estos datos se leyeron de una imagen. Revisá el precio y la superficie antes de guardar.",
         "errors": {
+          "notConfigured": "Esta instancia no tiene configurado un modelo de visión, así que no podemos leer imágenes. Importá desde un link, pegá el texto o cargá la propiedad a mano.",
           "unsupportedMediaType": "Usá una imagen JPEG, PNG o WebP. Todavía no aceptamos PDF.",
           "tooLarge": "Esa imagen es muy grande. Probá con una foto de menos de 8 MB.",
           "budgetExhausted": "Llegaste al límite del mes para lectura de imágenes con IA. Se renueva el mes que viene.",
@@ -670,6 +708,7 @@
     },
     "sampleBadge": "Ejemplo",
     "samplePreview": "Ejemplo interactivo",
+    "viewerReadOnly": "Tu rol es de solo lectura. Pedile al manager de tu equipo que haga los cambios.",
     "sampleReadOnly": "Este ejemplo guiado es solo lectura, se mantiene privado y no se publica. Creá una propiedad real para agregar tus datos, fotos, video y configuración de publicación.",
     "sampleTitle": "Propiedad de ejemplo · Palermo Soho",
     "sampleCreateAction": "Crear una propiedad real",
@@ -764,7 +803,14 @@
       "UK": "Reino Unido (UK)"
     },
     "aiNotReadyBadge": "IA off",
-    "bulkImportAction": "Importar desde tu página de inmobiliaria"
+    "bulkImportAction": "Importar desde tu página de inmobiliaria",
+    "createAndPublish": "Crear y publicar",
+    "saveAsDraft": "Guardar como borrador",
+    "publishNow": "Publicar ahora",
+    "unpublishedBannerTitle": "Esta propiedad está activa, pero todavía no está publicada.",
+    "unpublishedBannerBody": "Publicala para que los compradores vean la página pública, agenden visitas y chateen con tu IA.",
+    "unpublishedBannerAddPhotoHint": "Agregá al menos una foto antes de publicar esta propiedad en tu vidriera pública.",
+    "unpublishedBannerAddPhotoCta": "Agregar fotos"
   },
   "listingsNew": {
     "error": {
@@ -1170,6 +1216,28 @@
       "label": "Escribir por WhatsApp",
       "prefillProfile": "Hola {agent}, vi tu perfil en {brand} ({url}) y quería hacerte algunas preguntas.",
       "prefillListing": "Hola {agent}, me interesa {address} ({url}). ¿Me contás más? [#{slug}]"
+    },
+    "telegramCta": {
+      "label": "Chatear por Telegram"
+    },
+    "browsePropertiesCta": "Ver {count, plural, one {# propiedad} other {# propiedades}}",
+    "moreFromAgent": "Más propiedades de {agent}",
+    "seeAgentActiveListings": "Ver propiedades activas de {agent}",
+    "storefrontFilters": {
+      "operationAll": "Todas",
+      "operationSale": "Venta",
+      "operationRent": "Alquiler",
+      "operationTemporary": "Temporal",
+      "bedsAny": "Dormitorios",
+      "beds1Plus": "1+ dorm.",
+      "beds2Plus": "2+ dorm.",
+      "beds3Plus": "3+ dorm.",
+      "sortFeatured": "Destacadas",
+      "sortPriceAsc": "Menor precio",
+      "sortPriceDesc": "Mayor precio",
+      "noMatchingListings": "Ninguna propiedad coincide con estos filtros.",
+      "resetFilters": "Limpiar filtros",
+      "showingCount": "{shown} de {total}"
     }
   },
   "settings": {
@@ -1337,7 +1405,7 @@
       "cancel": "Cancelar",
       "confirmButton": "Eliminar para siempre",
       "deleting": "Eliminando…",
-      "errorActiveSubscription": "Transferí o cerrá tu equipo antes de eliminar esta cuenta.",
+      "errorActiveSubscription": "Todavía se está procesando otro cambio en tu espacio de trabajo. Esperá un minuto y probá de nuevo.",
       "errorGeneric": "No se pudo eliminar la cuenta. Probá de nuevo o contactanos si sigue fallando."
     },
     "cookiePreferences": {
@@ -1786,7 +1854,7 @@
     "statusReady": "Listo",
     "statusFailed": "Falló",
     "close": "Cerrar",
-    "playerEmpty": "Todavía no hay videos, generá uno arriba.",
+    "playerEmpty": "Todavía no hay videos.",
     "watch": "Ver",
     "videoUnavailable": "La vista previa de este video no está disponible, usá la descarga.",
     "languageLabel": "Idioma de la voz",
@@ -1900,6 +1968,12 @@
     "upload": "Subir",
     "uploading": "Subiendo…",
     "importFromUrl": "Importar desde link del portal",
+    "portalImport": {
+      "importing": "Trayendo las fotos del portal… puede tardar un par de minutos.",
+      "failed": "No pudimos traer las fotos de ese link. Probá de nuevo o subilas vos.",
+      "noPhotos": "Esa página no tenía fotos que pudiéramos leer. Subilas vos.",
+      "timeout": "Las fotos están tardando más de lo esperado. Fijate que el worker esté corriendo y pegá el link de nuevo."
+    },
     "importFromUrlHint": "Traemos las fotos de la página del portal y las agregamos acá. Los datos que ya cargaste no se tocan.",
     "delete": "Borrar",
     "deleteAria": "Borrar esta foto",
@@ -1931,6 +2005,7 @@
     "classify": "Clasificar",
     "classifying": "Clasificando…",
     "classificationPending": "Clasificación pendiente",
+    "classificationNeedsModel": "Elegí el ambiente a mano, o conectá un modelo de IA en Configuración y usá Clasificar.",
     "classificationFailed": "Falló la clasificación",
     "classificationErrorRetryable": "No se pudo generar la categoría del ambiente.",
     "classificationErrorReview": "Este resultado necesita revisión de soporte.",
@@ -1986,6 +2061,7 @@
     },
     "inboxCta": "Abrir conversación",
     "sendCta": "Enviar primer mensaje",
+    "scoreLabel": "Afinidad",
     "sendCtaDisabledTooltip": "Conectá WhatsApp primero",
     "connectWhatsappCta": "Conectá WhatsApp para enviar mensajes",
     "modal": {
@@ -2051,6 +2127,7 @@
     "rateLimited": "Demasiados intentos, esperá un momento y volvé a intentar.",
     "connectErrorMissingPhone": "La conexión no se completó, parece que el proceso de WhatsApp se interrumpió antes de elegir el número. Probá conectar de nuevo.",
     "connectErrorConfig": "Tenemos un problema de configuración de nuestro lado. Escribinos y lo resolvemos enseguida.",
+    "connectErrorNumberInUse": "Este número de WhatsApp ya está conectado a otro agente de este sitio.",
     "connectErrorWebhook": "No pudimos registrar la conexión con WhatsApp. Suele ser transitorio, probá de nuevo en unos minutos.",
     "contactSupportCta": "Escribinos",
     "preflightTitle": "Antes de conectar",
@@ -2211,7 +2288,7 @@
     "wherePlaceholder": "Ciudad o barrios",
     "langQ": "¿En qué idioma(s) hablás con tus clientes?",
     "phoneLabel": "WhatsApp para avisos del agente",
-    "phoneHelp": "Obligatorio. Usá un número internacional o tu WhatsApp local; lo normalizamos antes de guardar.",
+    "phoneHelp": "Usá un número internacional o tu WhatsApp local; lo normalizamos antes de guardar.",
     "phoneQ": "¿Dónde debería avisarte {brand} cuando un comprador te necesita?",
     "phonePlaceholder": "+5491133334444",
     "listingLabel": "URL de la propiedad",
@@ -2237,7 +2314,9 @@
     "errorSlugTaken": "Esa dirección pública de perfil ya está ocupada. Probá con un nombre un poco distinto.",
     "errorViewerReadOnly": "Tu acceso al equipo es de solo lectura, así que ese cambio no se guardó. Pedile acceso a un manager.",
     "errorUnauthorized": "Tu sesión expiró. Iniciá sesión de nuevo y seguimos donde quedaste.",
-    "errorSameNumber": "Ese número personal coincide con tu WhatsApp de trabajo. Usá otro número para que te lleguen los hand-offs."
+    "errorSameNumber": "Ese número personal coincide con tu WhatsApp de trabajo. Usá otro número para que te lleguen los hand-offs.",
+    "phoneSkip": "Omitir por ahora",
+    "wowCtaImported": "Revisar tu propiedad importada"
   },
   "notifications": {
     "title": "Notificaciones",
@@ -2406,13 +2485,14 @@
     "chat": {
       "bubble": "Preguntá por esta propiedad",
       "greeting": "Hola, soy el asistente IA de {agent}. Preguntáme lo que quieras sobre esta propiedad.",
-      "greetingAiOff": "Dejá tu consulta y tu WhatsApp: {agent} te responde personalmente.",
+      "greetingAiOff": "Dejá tu consulta y tu teléfono: {agent} te responde personalmente.",
       "placeholder": "Escribí tu pregunta…",
       "send": "Enviar",
       "verifying": "Verificando tu navegador…",
       "verificationFailed": "No pudimos verificar tu navegador. Probá de nuevo.",
       "verificationRetry": "Reintentar",
       "captureTitle": "Dejá tu WhatsApp",
+      "captureTitleNoWa": "Dejá tu teléfono",
       "captureBody": "{agent} te va a responder personalmente.",
       "captureTitleDemo": "¿Querés ver el pase a WhatsApp?",
       "captureBodyDemo": "Esta es una demo en vivo del asistente de {brand}. Dejá tus datos para probar la derivación o seguí preguntando acá.",
@@ -2421,9 +2501,16 @@
       "typing": "Escribiendo…",
       "captureNamePlaceholder": "Tu nombre",
       "capturePhonePlaceholder": "Tu número de WhatsApp",
+      "capturePhonePlaceholderNoWa": "Tu número de teléfono",
       "captureSubmit": "Dejar mi WhatsApp",
+      "captureSubmitNoWa": "Enviar mi contacto",
       "captureInvalidPhone": "Ese número no parece válido, incluí el código de área.",
       "captureKeepAsking": "Seguir preguntando acá",
+      "quickPrompts": [
+        "¿Sigue disponible esta propiedad?",
+        "¿Cuánto paga de expensas o gastos?",
+        "¿Puedo coordinar una visita?"
+      ],
       "remaining": "{count} preguntas restantes",
       "close": "Cerrar"
     },
@@ -2445,7 +2532,10 @@
     "metaTitleFmt": "{address}: Tour en video",
     "metaTitleFallback": "Video tour",
     "metaDescription": "Mirá el tour en video en {brand}.",
-    "videoUnavailable": "Este video no está disponible por el momento. Actualizá la página en unos instantes."
+    "videoUnavailable": "Este video no está disponible por el momento. Actualizá la página en unos instantes.",
+    "share": "Compartir",
+    "shareCopied": "Link copiado",
+    "askAboutProperty": "Consultar por esta propiedad"
   },
   "celebrations": {
     "firstLead": {
@@ -2478,7 +2568,6 @@
     "endTitle": "Esa es tu IA, trabajando mientras vos no estás.",
     "endBody": "Respondió en segundos, escaló la negociación hacia vos y reenvió tu respuesta en el idioma del comprador. Configuralo en tus propias propiedades autoalojadas en minutos.",
     "endCta": "Salir en vivo, configurar mi agente",
-    "endNote": "US$ 59/mes · facturado en USD · garantía de devolución de 14 días · cancelás cuando quieras",
     "replay": "Repetir la demo",
     "haveAccountPrompt": "¿Ya tenés una cuenta?"
   },
@@ -2594,16 +2683,28 @@
     "heading": "Reservá una visita",
     "requestedTitle": "Pediste la visita",
     "heldBody": "Reservamos tu horario. El agente te lo confirma por WhatsApp en breve.",
-    "heldBodyUntil": "Reservamos tu horario hasta las {time}. El agente te lo confirma por WhatsApp en breve.",
+    "heldBodyUntil": "Reservamos tu horario hasta el {time}. El agente te lo confirma por WhatsApp en breve.",
+    "heldBodyNeutral": "Reservamos tu horario. El agente te lo confirma en breve.",
+    "heldBodyUntilNeutral": "Reservamos tu horario hasta el {time}. El agente te lo confirma en breve.",
     "takenWarning": "Ese horario se acaba de ocupar. Elegí otro.",
     "noSlots": "No hay horarios disponibles por ahora.",
     "noSlotsHint": "El agente no tiene turnos abiertos esta semana. Volvé a la ficha y escribile por WhatsApp.",
+    "requestTimeTitle": "Pedí un horario para visitar",
+    "requestTimeHint": "Contanos qué días y horarios te quedan cómodos y el agente te confirma.",
+    "preferredTimeLabel": "Día y horario preferido",
+    "preferredTimePlaceholder": "Ej: Mañana a la tarde o sábado a la mañana",
+    "requestTimeSubmit": "Enviar pedido de visita",
+    "requestTimeSuccessTitle": "Pedido enviado",
+    "requestTimeSuccessBody": "Le enviamos tu preferencia horaria ({time}) al agente. Te confirma en breve.",
+    "whatsappCta": "Escribir por WhatsApp",
     "slotsLegend": "Elegí un horario para la visita",
     "slotAriaLabel": "Visita el {time}",
     "nameLabel": "Nombre",
     "namePlaceholder": "Tu nombre",
     "whatsappLabel": "Número de WhatsApp",
     "whatsappPlaceholder": "WhatsApp (+5491155555555)",
+    "phoneLabel": "Teléfono",
+    "phonePlaceholder": "Teléfono (+5491155555555)",
     "phoneHelp": "Podés pegar espacios, guiones o un número local de este mercado.",
     "phoneError": "Ingresá un número internacional completo, por ejemplo +5491155555555",
     "verifying": "Verificando tu navegador…",
@@ -2615,17 +2716,29 @@
     "submitting": "Pidiendo…",
     "submit": "Pedir visita",
     "genericError": "Algo salió mal. Probá de nuevo.",
+    "errorTooManyHolds": "Ya tenés el máximo de solicitudes de visita pendientes. Cancelá una existente o esperá confirmación.",
+    "errorAgentHoldsFull": "La agenda del agente está temporalmente llena de pedidos pendientes. Probá más tarde o escribile directo.",
+    "errorAssignedToAnotherAgent": "Tu contacto ya está asignado a otro agente de este equipo. Comunicate directamente con tu agente.",
     "rateLimited": "Demasiados pedidos por ahora. Esperá un rato y volvé a intentar.",
     "rateLimitedMinutes": "Demasiados pedidos por ahora. Esperá unos {minutes} minutos y volvé a intentar.",
+    "confirmedSlotLabel": "Horario elegido",
+    "addToGoogleCalendar": "Agregar a Google Calendar",
+    "downloadIcs": "Descargar .ics",
+    "viewingEventTitle": "Visita a la propiedad",
+    "manageViewingLink": "Ver estado o cancelar",
     "manageTitle": "Tu visita",
     "manageCancel": "Cancelar visita",
     "manageCancelConfirm": "¿Cancelás esta visita?",
     "manageCancelled": "Esta visita está cancelada.",
     "manageCancelError": "No se pudo cancelar. Probá de nuevo.",
     "manageReschedule": "Elegir otro horario",
+    "manageRescheduleConfirm": "¿Cancelás esta visita para elegir otro horario?",
+    "manageRescheduling": "Cancelando…",
     "manageNotFound": "Esta visita ya no está disponible.",
     "manageWhen": "Cuándo",
-    "manageWhere": "Dónde"
+    "manageWhere": "Dónde",
+    "managePending": "Falta que el agente la confirme. Volvé a esta página para ver la respuesta.",
+    "manageConfirmed": "El agente confirmó esta visita."
   },
   "csv": {
     "leads": {
@@ -2801,7 +2914,7 @@
     "heroPhoto": "Foto de portada",
     "imageTreatment": {
       "label": "Terminación IA de imagen",
-      "description": "{count, plural, =1 {Mejorá la foto seleccionada antes de diseñar la pieza (1 mejora disponible).} other {Mejorá la foto seleccionada antes de diseñar la pieza (# mejoras disponibles).}}",
+      "description": "Mejorá la foto seleccionada antes de diseñar la pieza.",
       "existing": "Esta propiedad ya tiene una foto mejorada, así que {brand} la va a usar automáticamente.",
       "noCredits": "Usá Mejora automática ($0) o configurá un modelo de imagen en Ajustes para que {brand} pula la foto antes de diseñar el post.",
       "noPhotos": "Agregá fotos a la propiedad antes de usar la terminación IA."
@@ -3012,7 +3125,7 @@
       "perSeatMonth": "{amount}/mes por lugar",
       "perSeatYear": "{amount}/año por lugar",
       "overCapTitle": "Superaste el límite de lugares",
-      "overCapBody": "Tu equipo tiene {active} miembros activos pero tu plan permite {total}. Los miembros actuales conservan su acceso; las nuevas invitaciones quedan bloqueadas hasta que mejores el plan o quites miembros."
+      "overCapBody": "Tu equipo tiene {active} miembros activos pero esta instancia permite {total}. Los miembros actuales conservan su acceso; las nuevas invitaciones quedan bloqueadas hasta que el administrador de la instancia suba el límite o quites miembros."
     },
     "pool": {
       "title": "Límites compartidos del espacio",
@@ -3034,6 +3147,7 @@
       "roleManager": "Manager",
       "roleAgent": "Agente",
       "roleViewer": "Observador",
+      "usage": "Este mes: videos {video} · respuestas de IA {message} · ediciones de fotos {touchup}",
       "capsLabel": "Topes mensuales",
       "presets": {
         "label": "Preset de topes",
@@ -3066,7 +3180,7 @@
       "roleLabel": "Rol",
       "cta": "Crear invitación",
       "sending": "Creando...",
-      "sent": "Invitación creada. Compartí el link de abajo.",
+      "sent": "Invitación creada. Copiá el enlace y mandalo.",
       "sentEmailed": "Invitación enviada. Le mandamos un link por correo. También podés compartir el link de abajo.",
       "linkLabel": "Link de invitación",
       "copy": "Copiar",
@@ -3084,6 +3198,7 @@
       "title": "Invitaciones pendientes",
       "empty": "No hay invitaciones pendientes.",
       "status": "Pendiente",
+      "copyLink": "Copiar enlace",
       "revoke": "Revocar"
     },
     "activity": {
@@ -3120,7 +3235,7 @@
       "perYear": "/año",
       "unavailableLapsed": "Este equipo no está aceptando nuevos miembros en este momento. Contactá al gestor del equipo.",
       "unavailableIneligible": "Este equipo no puede aceptar miembros nuevos con el plan actual del dueño. Contactá al dueño del equipo o a ventas.",
-      "unavailableFull": "Este equipo no tiene lugares disponibles ahora. Contactá al dueño del equipo para liberar un lugar o mejorar el plan.",
+      "unavailableFull": "Este equipo no tiene lugares disponibles ahora. Contactá al dueño del equipo para liberar un lugar o ampliar el límite de miembros.",
       "acceptAs": "Aceptar como {role}",
       "accept": "Aceptar invitación",
       "joining": "Uniéndote...",
@@ -3170,7 +3285,7 @@
       "plan_no_team": "Tu plan actual no incluye lugares de equipo. Mejorá tu plan para crear un equipo.",
       "billing_past_due": "Se alcanzó el límite de miembros del equipo. Pedile al administrador que actualice MAX_TEAM_MEMBERS.",
       "already_owns_org": "Ya tenés un equipo propio.",
-      "seat_limit_reached": "Tu plan no tiene lugares libres. Mejorá tu plan o quitá un miembro para sumar más.",
+      "seat_limit_reached": "Tu equipo no tiene lugares libres. Quitá un miembro o pedile al administrador de la instancia que suba el límite.",
       "cannot_change_owner": "El rol del dueño no se puede cambiar.",
       "cannot_remove_owner": "El dueño no se puede quitar del equipo.",
       "owner_only": "Solo el dueño del equipo puede agregar, cambiar o quitar managers.",
@@ -3352,7 +3467,6 @@
     "demoEyebrow": "Demo en vivo",
     "compareEyebrow": "Comparativa",
     "helpEyebrow": "Centro de ayuda",
-    "pricingEyebrow": "Precios",
     "demoChipListings": "{count} propiedades de muestra",
     "demoChipChat": "Chateá con la IA",
     "fromPerMonth": "desde US$ {price}/mes",
@@ -3443,8 +3557,8 @@
       "skipCta": "Saltar por ahora ($0 local)"
     },
     "ready": {
-      "title": "Tu instancia de {brand} está lista",
-      "subtitle": "La cuenta administradora y la configuración ya quedaron guardadas. Entrá al espacio de trabajo para cargar tu primera propiedad.",
+      "title": "Revisá y empezá",
+      "subtitle": "La cuenta administradora y la configuración se crean cuando abrís el espacio de trabajo. Después podés cambiar todo en Ajustes.",
       "summaryTitle": "Resumen de la instancia",
       "summaryAdmin": "Administrador",
       "summaryBrand": "Nombre de instancia",

@@ -8,6 +8,7 @@ import {
   isSettingsLocked,
   listSettingsForAdmin,
   maskSecretValue,
+  resolvePreviousSettingsEncryptionKey,
   resolveSettingsEncryptionKey,
   setSetting,
   setSettings,
@@ -266,5 +267,22 @@ describe('settings-store resolution, encryption, locking, and invalidation', () 
       env: { ...envBase, GEMINI_API_KEY: 'gemini-alias-key' },
     });
     expect(geminiRuntime.GOOGLE_AI_API_KEY).toBe('gemini-alias-key');
+  });
+});
+
+describe('adding APP_ENCRYPTION_KEY to a running instance', () => {
+  it('still reads secrets stored under the AUTH_SECRET-derived key', async () => {
+    // `openssl rand -base64 32`: also a valid raw AES key, so passing it as
+    // APP_ENCRYPTION_KEY_PREVIOUS would not reproduce the derived key.
+    const authSecret = randomBytes(32).toString('base64');
+    const { db } = createFakeSettingsDb();
+    await setSetting('SMTP_PASS', 'mail-password', { db, env: { AUTH_SECRET: authSecret } });
+
+    const env = {
+      AUTH_SECRET: authSecret,
+      APP_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+    };
+    await expect(getSetting('SMTP_PASS', { db, env })).resolves.toBe('mail-password');
+    expect(resolvePreviousSettingsEncryptionKey({ AUTH_SECRET: authSecret })).toBeNull();
   });
 });

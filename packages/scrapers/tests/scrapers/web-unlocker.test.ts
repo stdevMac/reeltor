@@ -1,7 +1,11 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { Agent } from 'undici';
 import { describe, it, expect, vi } from 'vitest';
 import {
   buildFirecrawlRequest,
   buildScrapingBeeUrl,
+  fetchViaDirectHttp,
   fetchViaFirecrawl,
   fetchViaScrapingBee,
   assertPublicScrapeUrl,
@@ -56,6 +60,60 @@ describe('web-unlocker', () => {
     await expect(
       fetchViaScrapingBee('https://x.test/p', 'KEY', { country: 'ar', languages: ['es-AR'] }, fetchImpl),
     ).rejects.toThrow(/402/);
+  });
+});
+
+describe('web-unlocker deadlines', () => {
+  it('destroys the pinned dispatcher on an error response instead of draining it', async () => {
+    // close() waits for the unread body, which hung imports on large 403 pages.
+    const close = vi.spyOn(Agent.prototype, 'close');
+    const destroy = vi.spyOn(Agent.prototype, 'destroy');
+    const original = globalThis.fetch;
+    const stub = vi.fn(async () => new Response('x'.repeat(1000), { status: 403 }));
+    globalThis.fetch = stub as unknown as typeof fetch;
+    try {
+      await expect(
+        fetchViaDirectHttp(
+          'https://portal.test/p',
+          { country: 'AR', languages: ['es-AR'], resolveHost: async () => ['8.8.8.8'] },
+          globalThis.fetch,
+        ),
+      ).rejects.toThrow(/403/);
+      expect(destroy).toHaveBeenCalled();
+      expect(close).not.toHaveBeenCalled();
+    } finally {
+      globalThis.fetch = original;
+      close.mockRestore();
+      destroy.mockRestore();
+    }
+  });
+
+  it('times out when headers arrive but the body stalls', async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.write('<html>');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const toLocal = ((_url: string, init?: RequestInit) =>
+      fetch(`http://127.0.0.1:${port}/`, { signal: init?.signal })) as unknown as typeof fetch;
+    const opts = {
+      country: 'AR',
+      languages: ['es-AR'],
+      timeoutMs: 100,
+      resolveHost: async () => ['8.8.8.8'],
+    };
+    try {
+      await expect(fetchViaDirectHttp('https://portal.test/p', opts, toLocal)).rejects.toThrow(
+        /timed out/,
+      );
+      await expect(fetchViaScrapingBee('https://portal.test/p', 'K', opts, toLocal)).rejects.toThrow(
+        /timed out/,
+      );
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 });
 

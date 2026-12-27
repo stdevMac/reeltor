@@ -275,6 +275,7 @@ describe("POST /api/listing-chat", () => {
   });
 
   it("does not let a session on one listing bypass first-turn Turnstile on another listing", async () => {
+    vi.stubEnv("CAPTCHA_PROVIDER", "turnstile");
     vi.stubEnv("TURNSTILE_SECRET_KEY", "test-secret");
     try {
       const { userId } = await seedAgent();
@@ -449,11 +450,11 @@ describe("POST /api/listing-chat", () => {
 
 
 
-  it("no LLM configured returns an honest no-model factual fallback, NOT a turn-1 WhatsApp capture card", async () => {
+  it("no LLM configured returns an honest no-model factual fallback WITH turn-1 capture card when pendingContact is true", async () => {
     // In zero-key self-hosted deployments (no LLM configured), handleInbound
     // returns an honest deterministic factual summary + direct follow-up note
-    // while persisting the buyer message for 2-way Web Chat — never a dead-end
-    // WhatsApp handoff card on turn 1.
+    // AND surfaces the escalated capture card immediately on turn 1 so the
+    // buyer can leave their contact details right away (or keep asking).
     const { userId } = await seedAgent();
     await seedListing(userId, "my-listing");
 
@@ -469,9 +470,120 @@ describe("POST /api/listing-chat", () => {
 
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
-    expect(body.capture).not.toBe(true);
+    expect(body.capture).toBe(true);
+    expect(body.captureReason).toBe("escalated");
+    expect(body.captured).toBe(false);
     expect(typeof body.reply).toBe("string");
     expect((body.reply as string).length).toBeGreaterThan(20);
+    expect(typeof body.remaining).toBe("number");
+  });
+
+  it("no LLM configured deterministically extracts phone, promotes lead, notifies agent, and skips capture card", async () => {
+    const { userId } = await seedAgent({ market: "AR" });
+    await seedListing(userId, "my-listing");
+
+    __setLlmFactoryForTests(() => null);
+
+    const sessionId = "11111111-2222-3333-4444-555555555555";
+    const res = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "Hola, mi numero es 11 5555 1234",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.captured).toBe(true);
+    expect(body.capture).toBeUndefined();
+    expect(typeof body.reply).toBe("string");
+
+    const [conv] = await db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.buyerJid, `web:${sessionId}`));
+    expect(conv!.pendingContact).toBe(false);
+
+    const leadRows = await db
+      .select()
+      .from(leads)
+      .where(eq(leads.conversationId, conv!.id));
+    expect(leadRows).toHaveLength(1);
+    expect((leadRows[0]!.preferences as Record<string, unknown>).phone).toBe(
+      "+5491155551234",
+    );
+    expect(notifyLeadArrived).toHaveBeenCalledOnce();
+
+    // Subsequent turn when already captured does NOT show capture card again.
+    const res2 = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "Tiene cochera?",
+      }),
+    );
+    const body2 = (await res2.json()) as Record<string, unknown>;
+    expect(res2.status).toBe(200);
+    expect(body2.captured).toBe(false);
+    expect(body2.capture).toBeUndefined();
+  });
+
+  it("no LLM configured does not treat a 6-digit price as a phone number", async () => {
+    const { userId } = await seedAgent({ market: "AR" });
+    await seedListing(userId, "my-listing");
+
+    __setLlmFactoryForTests(() => null);
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "my-listing",
+        message: "El precio es 250000 USD?",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.captured).toBe(false);
+    expect(body.capture).toBe(true);
+    expect(body.captureReason).toBe("escalated");
+    expect(await db.select().from(leads)).toHaveLength(0);
+    expect(notifyLeadArrived).not.toHaveBeenCalled();
+  });
+
+  it("falls back to deterministic phone extraction when LLM extractContact returns no phone", async () => {
+    const { userId } = await seedAgent({ market: "AR" });
+    await seedListing(userId, "my-listing");
+
+    __setLlmFactoryForTests(
+      () =>
+        new FakeLlmClient([
+          FAKE_REPLY,
+          '{"name":"Ana","phone":null}',
+        ]),
+    );
+
+    const sessionId = "11111111-2222-3333-4444-555555555555";
+    const res = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "Soy Ana, mi cel es 11 5555 1234",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.captured).toBe(true);
+
+    const [conv] = await db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.buyerJid, `web:${sessionId}`));
+    expect(conv!.pendingContact).toBe(false);
+    expect(conv!.buyerName).toBe("Ana");
+    expect(notifyLeadArrived).toHaveBeenCalledOnce();
   });
 
   it("per-agent rate limit returns 429 before any LLM call or spend", async () => {
@@ -934,6 +1046,16 @@ describe("POST /api/listing-chat", () => {
     const body = (await res.json()) as Record<string, unknown>;
     expect(String(body.reply)).toContain("1.");
     expect(body.capture).toBeUndefined();
+    expect(Array.isArray(body.offeredSlots)).toBe(true);
+    const slots = body.offeredSlots as Array<{
+      index: number;
+      startAt: string;
+      label: string;
+    }>;
+    expect(slots.length).toBeGreaterThan(0);
+    expect(slots[0]!.index).toBe(1);
+    expect(typeof slots[0]!.startAt).toBe("string");
+    expect(typeof slots[0]!.label).toBe("string");
     expect(fake.calls).toHaveLength(0);
 
     // The slot offer is an AI-feature outbound: persisted + charged like a reply.
@@ -1425,6 +1547,7 @@ describe("POST /api/listing-chat", () => {
   });
 
   it("with Turnstile enabled, a token-less first POST is rejected and creates NO conversation", async () => {
+    vi.stubEnv("CAPTCHA_PROVIDER", "turnstile");
     vi.stubEnv("TURNSTILE_SECRET_KEY", "test-secret");
     try {
       const { userId } = await seedAgent();
@@ -1793,6 +1916,7 @@ describe("POST /api/listing-chat", () => {
   // token previously bought 8 billable replies; a CAPTCHA farm could drain an
   // agent's message credits after a single solve.
   it("with Turnstile enabled, turn 2 without a token is rejected", async () => {
+    vi.stubEnv("CAPTCHA_PROVIDER", "turnstile");
     vi.stubEnv("TURNSTILE_SECRET_KEY", "test-secret");
     try {
       const { userId } = await seedAgent();
@@ -1842,5 +1966,89 @@ describe("POST /api/listing-chat", () => {
       vi.unstubAllEnvs();
     }
   });
-});
 
+  it("the $0 stack is not subject to the paid-AI ceiling", async () => {
+    const { userId } = await seedAgent();
+    await seedListing(userId, "my-listing");
+    denyAgentRateLimit = true;
+    __setLlmFactoryForTests(() => null);
+
+    const res = await POST(
+      buildRequest({
+        sessionId: "11111111-2222-3333-4444-555555555555",
+        listingSlug: "my-listing",
+        message: "What is the price?",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(rateLimitKeys.some((k) => k.startsWith("listing-chat-agent:"))).toBe(false);
+  });
+
+  it.each(["taken_over", "paused"] as const)(
+    "stays silent on a %s conversation but keeps the buyer's message",
+    async (mode) => {
+      const { userId } = await seedAgent();
+      const listing = await seedListing(userId, "my-listing");
+      const sessionId = "11111111-2222-3333-4444-555555555555";
+      await db.insert(conversations).values({
+        userId,
+        listingId: listing.id,
+        buyerJid: `web:${sessionId}`,
+        channel: "web",
+        pendingContact: true,
+        mode,
+        lastMessageAt: new Date(),
+      });
+      const fake = new FakeLlmClient(FAKE_REPLY);
+      __setLlmFactoryForTests(() => fake);
+
+      const res = await POST(
+        buildRequest({ sessionId, listingSlug: "my-listing", message: "Is it still available?" }),
+      );
+
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body.reply).toBeUndefined();
+      expect(body.capture).toBeUndefined();
+      expect(fake.calls).toHaveLength(0);
+      const rows = await db.select().from(messages);
+      expect(rows.map((m) => m.direction)).toEqual(["in"]);
+    },
+  );
+
+  it("AI off: a buyer who already left a contact gets an answer and the agent is alerted", async () => {
+    const { userId } = await seedAgent();
+    await db
+      .update(agentProfile)
+      .set({ webChatAiEnabled: false })
+      .where(eq(agentProfile.userId, userId));
+    const listing = await seedListing(userId, "my-listing");
+    const sessionId = "11111111-2222-3333-4444-555555555555";
+    await db.insert(conversations).values({
+      userId,
+      listingId: listing.id,
+      buyerJid: `web:${sessionId}`,
+      buyerName: "Juan",
+      channel: "web",
+      pendingContact: false,
+      mode: "auto",
+      lastMessageAt: new Date(),
+    });
+    vi.mocked(notifyEscalation).mockClear();
+
+    const res = await POST(
+      buildRequest({
+        sessionId,
+        listingSlug: "my-listing",
+        message: "Is the balcony private?",
+        locale: "en",
+      }),
+    );
+
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.capture).toBeUndefined();
+    expect(String(body.reply)).toContain("Test Agent");
+    expect(notifyEscalation).toHaveBeenCalledOnce();
+  });
+});

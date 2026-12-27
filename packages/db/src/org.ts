@@ -733,47 +733,43 @@ export async function inviteToOrganization(input: {
       .returning();
     if (refreshed) return refreshed;
 
-    try {
-      const [created] = await tx
-        .insert(orgInvitations)
-        .values({
-          orgId: input.orgId,
-          email,
-          role,
-          token,
-          status: 'pending',
-          invitedByUserId: input.invitedByUserId,
-          expiresAt,
-        })
-        .returning();
-      if (!created) throw new Error('failed to create invitation');
-      return created;
-    } catch (err) {
-      // Concurrent insert of the same pending (org, email) — refresh that row.
-      if (uniqueViolationConstraint(err) === 'org_invitations_pending_unique') {
-        const retryToken = randomBytes(24).toString('base64url');
-        const retryExpires = new Date(Date.now() + INVITE_TTL_MS);
-        const [retry] = await tx
-          .update(orgInvitations)
-          .set({
-            role,
-            token: retryToken,
-            invitedByUserId: input.invitedByUserId,
-            expiresAt: retryExpires,
-            createdAt: new Date(),
-          })
-          .where(
-            and(
-              eq(orgInvitations.orgId, input.orgId),
-              eq(orgInvitations.email, email),
-              eq(orgInvitations.status, 'pending'),
-            ),
-          )
-          .returning();
-        if (retry) return retry;
-      }
-      throw err;
-    }
+    // ON CONFLICT rather than catching 23505: a unique violation aborts the
+    // transaction, so a follow-up UPDATE in the catch block could never run.
+    const [created] = await tx
+      .insert(orgInvitations)
+      .values({
+        orgId: input.orgId,
+        email,
+        role,
+        token,
+        status: 'pending',
+        invitedByUserId: input.invitedByUserId,
+        expiresAt,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (created) return created;
+
+    // A concurrent invite for the same (org, email) won: refresh that row.
+    const [retry] = await tx
+      .update(orgInvitations)
+      .set({
+        role,
+        token,
+        invitedByUserId: input.invitedByUserId,
+        expiresAt,
+        createdAt: new Date(),
+      })
+      .where(
+        and(
+          eq(orgInvitations.orgId, input.orgId),
+          eq(orgInvitations.email, email),
+          eq(orgInvitations.status, 'pending'),
+        ),
+      )
+      .returning();
+    if (!retry) throw new Error('failed to create invitation');
+    return retry;
   });
 }
 
@@ -799,6 +795,27 @@ export async function listPendingInvitations(
       ),
     )
     .orderBy(desc(orgInvitations.createdAt));
+}
+
+/** The invited address behind a join-link token, while the invite can be accepted. */
+export async function findUsableInvitation(
+  token: string,
+): Promise<{ email: string } | null> {
+  const [row] = await db
+    .select({ email: orgInvitations.email })
+    .from(orgInvitations)
+    .where(
+      and(
+        eq(orgInvitations.token, token),
+        eq(orgInvitations.status, 'pending'),
+        or(
+          isNull(orgInvitations.expiresAt),
+          gt(orgInvitations.expiresAt, new Date()),
+        ),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
 }
 
 async function joinOrgFromInvite(

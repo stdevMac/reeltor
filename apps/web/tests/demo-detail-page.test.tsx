@@ -180,15 +180,15 @@ describe('/demo/[slug] metadata', () => {
 
 describe('/demo/[slug] localization + tracking', () => {
   it('decodes a percent-encoded catalogue slug before loading the listing', async () => {
-    const unicodeSeed = CATALOGUE_AR.listings.find((listing) => listing.slug.includes('público'))!;
+    const encoded = `%${seed.slug.charCodeAt(0).toString(16)}${seed.slug.slice(1)}`;
     loadListingDetailPageMock.mockResolvedValue({ kind: 'ok', data: makeDetailData('en') });
 
     await DemoListingPage({
-      params: Promise.resolve({ locale: 'en', slug: encodeURIComponent(unicodeSeed.slug) }),
+      params: Promise.resolve({ locale: 'en', slug: encoded }),
     });
 
     expect(loadListingDetailPageMock).toHaveBeenCalledWith(
-      expect.objectContaining({ listingSlug: unicodeSeed.slug }),
+      expect.objectContaining({ listingSlug: seed.slug }),
     );
   });
 

@@ -6,6 +6,7 @@ import {
   decryptSecret,
   encryptSecret,
   listings,
+  resolveSettingsEncryptionKey,
   viewingCalendarEvents,
   viewings,
 } from '@reeltor/db';
@@ -115,9 +116,9 @@ export async function pushViewingEvent(args: {
 }
 
 function encryptionKey(): string {
-  const key = process.env.WA_AUTH_ENCRYPTION_KEY;
-  if (!key) throw new Error('WA_AUTH_ENCRYPTION_KEY is required for calendar sync');
-  return key;
+  // Must match the web callback (api/calendar/google/callback) that encrypts
+  // the tokens. The default stack only has AUTH_SECRET.
+  return process.env.WA_AUTH_ENCRYPTION_KEY || resolveSettingsEncryptionKey();
 }
 
 export async function loadTokens(
@@ -222,13 +223,16 @@ async function recordMappingDb(
     });
 }
 
+/** Agents can open booking this far ahead, so busy time must cover all of it. */
+const MAX_BOOKING_HORIZON_DAYS = 90;
+
 /** Iterate every connection; one failure never stalls the rest. */
 export async function runCalendarSync(args: {
   now?: Date;
   horizonDays?: number;
 }): Promise<number> {
   const now = args.now ?? new Date();
-  const horizonDays = args.horizonDays ?? 21;
+  const horizonDays = args.horizonDays ?? MAX_BOOKING_HORIZON_DAYS;
   const connections = await db.select().from(agentCalendarConnections);
   let n = 0;
   for (const conn of connections) {

@@ -29,7 +29,7 @@ const AGENT_USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 vi.mock('@reeltor/db', () => ({
   whatsappSessions: { userId: 'user_id', phoneNumberId: 'phone_number_id' },
-  agentProfile: { userId: 'user_id' },
+  agentProfile: { userId: 'user_id', slug: 'slug', createdAt: 'created_at' },
   markWaConnected: vi.fn(async () => {}),
   markWaDisconnected: vi.fn(async () => {}),
   getSettings: vi.fn(async (keys: string[]) => {
@@ -41,6 +41,9 @@ vi.mock('@reeltor/db', () => ({
     select: vi.fn(() => ({
       from: () => ({
         where: () => ({
+          limit: async () => [{ userId: AGENT_USER_ID }],
+        }),
+        orderBy: () => ({
           limit: async () => [{ userId: AGENT_USER_ID }],
         }),
         limit: async () => [{ userId: AGENT_USER_ID }],

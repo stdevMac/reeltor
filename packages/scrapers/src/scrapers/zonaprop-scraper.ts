@@ -1,3 +1,4 @@
+import { parseAreaM2 } from './area';
 import type { ListingScraper, ScrapedListing } from './types';
 import { extractLdJsonGeo } from './ld-json-geo';
 import { fetchUnlockedHtml } from './web-unlocker';
@@ -268,8 +269,8 @@ export class ZonapropScraper implements ListingScraper {
     // Total m2 — try the explicit "tot" marker first, fall back to plain m2
     const sqmTotalMatch = html.match(SQM_TOTAL_RE);
     const sqmPlainMatch = html.match(/(\d+(?:[.,]\d+)?)\s*m[²2]/i);
-    const m2 = asNumber(sqmTotalMatch?.[1]) ?? asNumber(sqmPlainMatch?.[1]);
-    const m2Covered = asNumber(html.match(SQM_COVERED_RE)?.[1]);
+    const m2 = parseAreaM2(sqmTotalMatch?.[1]) ?? parseAreaM2(sqmPlainMatch?.[1]);
+    const m2Covered = parseAreaM2(html.match(SQM_COVERED_RE)?.[1]);
 
     // AR-specific fields
     const ambientesMatch = html.match(AMBIENTES_RE);
