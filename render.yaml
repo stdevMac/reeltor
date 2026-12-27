@@ -35,7 +35,7 @@ services:
     runtime: image
     image:
       # x-release-please-start-version
-      url: ghcr.io/stdevmac/reeltor-web:1.3.0
+      url: ghcr.io/stdevmac/reeltor-web:1.4.0
       # x-release-please-end
     plan: starter
     numInstances: 1
@@ -105,7 +105,7 @@ services:
     runtime: image
     image:
       # x-release-please-start-version
-      url: ghcr.io/stdevmac/reeltor-worker:1.3.0
+      url: ghcr.io/stdevmac/reeltor-worker:1.4.0
       # x-release-please-end
     plan: starter
     numInstances: 1
