@@ -4,7 +4,7 @@
 # domain with runtime configuration via environment variables and encrypted DB
 # instance_settings. Dependabot tracks base image updates.
 
-FROM node:22-alpine AS deps
+FROM node:26-alpine AS deps
 RUN apk upgrade --no-cache && apk add --no-cache libc6-compat
 RUN corepack enable
 WORKDIR /repo
@@ -59,7 +59,7 @@ RUN DATABASE_URL=postgres://placeholder:placeholder@localhost:5432/placeholder \
 # Loaded at runtime by the text renderer; a missing file only shows up later.
 RUN find apps/web/.next/standalone -name hb.wasm | grep -q .
 
-FROM node:22-alpine AS runner
+FROM node:26-alpine AS runner
 WORKDIR /app
 
 # HOSTNAME=0.0.0.0 ensures Next standalone listens on all container interfaces
