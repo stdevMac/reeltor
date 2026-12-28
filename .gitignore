@@ -12,6 +12,11 @@ node_modules/
 .env.localprod
 .env.r2prod
 *.token.json
+# Copies saved by install.sh, and the off-site backup credentials
+.env.bak-*
+deploy/rclone/
+deploy/backups/
+deploy/reeltor-local-ca.crt
 
 # Local storage & dev fallback buckets
 .local-r2/

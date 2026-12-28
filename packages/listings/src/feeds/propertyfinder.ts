@@ -64,9 +64,9 @@ export const propertyfinderMapper: PortalFeedMapper = {
       community: listing.neighborhood,
       sub_community: listing.addressPublicPart,
       bedroom: listing.beds,
-      bathroom: listing.baths,
+      bathroom: listing.baths === null ? null : Math.floor(listing.baths),
       // Property Finder accepts m2 directly, so no conversion here.
-      size: listing.m2,
+      size: Math.round(listing.m2!),
       geopoint: { latitude: listing.lat, longitude: listing.lng },
       photo: { url: listing.photoUrls },
       listing_url: listing.publicUrl,

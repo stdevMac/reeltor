@@ -90,6 +90,22 @@ describe('buildMarketingOpportunities', () => {
     expect(opportunity?.priority).toBeGreaterThanOrEqual(100);
   });
 
+  it.each([
+    ['MX', 'MXN', '$350,000'],
+    ['BR', 'BRL', 'R$ 350.000'],
+    [null, 'USD', 'US$ 350.000'],
+  ])('writes the old price as the post writes the new one: %s', (market, currency, oldPrice) => {
+    const [opportunity] = buildMarketingOpportunities(
+      input({
+        locale: 'es-AR',
+        listings: [
+          listing({ market, currency, priceCents: 310_000_00, previousPriceCents: 350_000_00 }),
+        ],
+      }),
+    );
+    expect(String(opportunity?.recommendedInputs?.oldPrice).replace(/\s/g, ' ')).toBe(oldPrice);
+  });
+
   it('recommends video and touched-up-photo opportunities before generic refreshes', () => {
     const video = listing({
       id: 'video',

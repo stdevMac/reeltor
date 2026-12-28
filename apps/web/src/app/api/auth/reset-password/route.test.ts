@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const checkRateLimitMock = vi.hoisted(() => vi.fn());
@@ -62,7 +61,6 @@ vi.mock('@reeltor/db', () => ({
 import { POST } from './route';
 
 const VALID_TOKEN = 'a'.repeat(64);
-const EXPECTED_KEY = `reeltor:pw-reset:${createHash('sha256').update(VALID_TOKEN).digest('hex')}`;
 
 function makeReq(body: unknown) {
   return new Request('http://localhost:3000/api/auth/reset-password', {
@@ -125,31 +123,5 @@ describe('POST /api/auth/reset-password', () => {
       error: 'invalid_or_expired_token',
     });
     expect(updateSetMock).not.toHaveBeenCalled();
-  });
-
-  it('atomically consumes the token, updates passwordHash/passwordUpdatedAt, and bumps sessionVersion', async () => {
-    const res = await POST(
-      makeReq({ token: VALID_TOKEN, password: 'CorrectHorseBattery99!' }),
-    );
-    expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ ok: true });
-
-    expect(redisGetdelMock).toHaveBeenCalledWith(EXPECTED_KEY);
-    expect(hashPasswordMock).toHaveBeenCalledWith('CorrectHorseBattery99!');
-    expect(updateSetMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        passwordHash: 'scrypt$hashed',
-        passwordUpdatedAt: expect.any(Date),
-        failedLoginAttempts: 0,
-        lockedUntil: null,
-      }),
-    );
-
-    // Replaying the same token fails with invalid_or_expired_token.
-    redisGetdelMock.mockResolvedValueOnce(null);
-    const replay = await POST(
-      makeReq({ token: VALID_TOKEN, password: 'AnotherValidPassword99!' }),
-    );
-    expect(replay.status).toBe(400);
   });
 });

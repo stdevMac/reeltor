@@ -1,5 +1,7 @@
 import { and, eq, lt, isNotNull, desc, inArray, gte, sql } from 'drizzle-orm';
 import { db } from './client';
+import { wroteInAppSql } from './message-kind';
+import { loadWhatsappPairings } from './whatsapp-session-state';
 import {
   conversations,
   listingImports,
@@ -61,7 +63,7 @@ export interface WaHealthRow {
 }
 
 export async function queryWhatsappHealth(limit = 100): Promise<WaHealthRow[]> {
-  return db
+  const rows = await db
     .select({
       userId: whatsappSessions.userId,
       email: users.email,
@@ -72,6 +74,9 @@ export async function queryWhatsappHealth(limit = 100): Promise<WaHealthRow[]> {
     .leftJoin(users, eq(users.id, whatsappSessions.userId))
     .where(isNotNull(whatsappSessions.lastDisconnectReason))
     .limit(limit);
+  // Not what the other transport left behind before the switch.
+  const pairings = await loadWhatsappPairings(rows.map((r) => r.userId));
+  return rows.filter((r) => pairings.get(r.userId)?.page === 'disconnected');
 }
 
 export interface WaInboundFreshnessRow {
@@ -86,10 +91,7 @@ export interface WaInboundFreshnessRow {
  * outage. Inbound freshness is the signal that actually moves when Kapso pauses
  * a webhook or a number goes offline.
  *
- * `connected` is the SAME predicate as isWhatsappPaired() in
- * apps/web/src/app/[locale]/app/listings/[id]/_pairing.ts. whatsapp_sessions has
- * no `status` column; workJid + no disconnect reason + a completed handshake is
- * the only paired signal the schema carries.
+ * `connected` is what the agent's own page says (whatsappPairing).
  */
 export async function queryWhatsappInboundFreshness(
   limit = 200,
@@ -100,22 +102,20 @@ export async function queryWhatsappInboundFreshness(
   const rows = await db
     .select({
       userId: whatsappSessions.userId,
-      workJid: whatsappSessions.workJid,
-      lastConnectedAt: whatsappSessions.lastConnectedAt,
-      lastDisconnectReason: whatsappSessions.lastDisconnectReason,
       lastInboundAt: sql<Date | null>`(
         SELECT max(m.created_at)
         FROM ${messages} m
         JOIN ${conversations} c ON c.id = m.conversation_id
         WHERE c.user_id = whatsapp_sessions.user_id
-          AND m.direction = 'in'
+          AND ${wroteInAppSql('m')}
       )`,
     })
     .from(whatsappSessions)
     .limit(limit);
+  const pairings = await loadWhatsappPairings(rows.map((r) => r.userId));
   return rows.map((r) => ({
     userId: r.userId,
-    connected: Boolean(r.workJid) && !r.lastDisconnectReason && Boolean(r.lastConnectedAt),
+    connected: pairings.get(r.userId)?.usable ?? false,
     lastInboundAt: r.lastInboundAt ? new Date(r.lastInboundAt) : null,
   }));
 }

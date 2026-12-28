@@ -1319,6 +1319,31 @@ export async function objectExists(key: string): Promise<boolean> {
 }
 
 /**
+ * True only when storage says the object does not exist. A timeout, an outage or
+ * a refusal is no such answer, unlike a null from `headObject`.
+ */
+export async function isObjectMissing(key: string): Promise<boolean> {
+  if (!isSafeR2Key(key)) return true;
+  const normalizedKey = normalizeStorageKey(key);
+  if (bundledMediaPath(normalizedKey)) return false;
+  const live = await loadLiveStorageSettings();
+  try {
+    if (r2Mode(live) === 'local') {
+      const { root } = localPathFor(normalizedKey, live);
+      await lstat(await assertSafeLocalPath(root, normalizedKey));
+    } else {
+      await client(live).send(
+        new HeadObjectCommand({ Bucket: resolveS3Config(live).bucket, Key: normalizedKey }),
+      );
+    }
+    return false;
+  } catch (err) {
+    const e = err as { code?: string; $metadata?: { httpStatusCode?: number } };
+    return e.code === 'ENOENT' || e.$metadata?.httpStatusCode === 404;
+  }
+}
+
+/**
  * Head the object and return size, content type, checksum, and last modified.
  *
  * Local mode OOM fix: reads `.meta.json` sidecar written during upload/put,
@@ -1521,6 +1546,18 @@ export async function publicDownload(
     if (origin) return `${origin}${url}`;
   }
   return url;
+}
+
+/**
+ * An address WhatsApp and Telegram can fetch themselves, or null. A configured
+ * public address is the owner's choice (it may be http on a local network); any
+ * other one must be https to be reachable.
+ */
+export async function channelMediaUrl(key: string): Promise<string | null> {
+  const configured = publicAssetUrl(key, await loadLiveStorageSettings());
+  if (configured) return configured;
+  const url = await publicDownload(key);
+  return url.startsWith('https://') ? url : null;
 }
 
 export interface PresignUploadOptions {

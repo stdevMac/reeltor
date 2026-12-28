@@ -6,6 +6,7 @@ import {
   getPublicAgentProfile,
   getReadyVideoForListing,
   publicListingTitle,
+  resolveAgentSlugLookup,
 } from '@reeltor/listings';
 import { demoAgentPublicRedirect } from '@/lib/demo-catalogue-media';
 import { formatPrice } from '@/lib/format-price';
@@ -52,7 +53,7 @@ export async function generateMetadata({
   const titleText = publicListingTitle(listing, locale);
   const priceText =
     listing.priceCents !== null
-      ? formatPrice(listing.priceCents, listing.currency, locale)
+      ? formatPrice(listing.priceCents, listing.currency, locale, listing.operationType)
       : null;
   const title = priceText
     ? `${titleText} · ${priceText} · ${agent.displayName}`
@@ -117,7 +118,14 @@ export default async function PublicListingPage({
     sessionUserId: null,
     tPublic,
   });
-  if (res.kind === 'notFound') notFound();
+  if (res.kind === 'notFound') {
+    // The agent changed their address: links shared before still work.
+    const moved = await resolveAgentSlugLookup(slug);
+    if (moved?.movedFrom) {
+      permanentRedirect(`/${locale}/u/${moved.canonicalSlug}/listings/${listingSlug}`);
+    }
+    notFound();
+  }
 
   return (
     <ListingDetailView
@@ -127,6 +135,7 @@ export default async function PublicListingPage({
       listingSlug={listingSlug}
       t={{ listings: tListings, public: tPublic, publicListing: tPublicListing }}
       brand={instance.productName || 'Realtor'}
+      aiConfigured={instance.capabilities.ai}
       env={{
         turnstileSiteKey: null,
         turnstileLang: turnstileLang(locale),

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
+import { scrapedToImportMeta } from '../../src/scrapers/to-import-payload';
 import { ProperatiScraper } from '../../src/scrapers/properati-scraper';
 
 const html = readFileSync(
@@ -59,5 +60,17 @@ describe('ProperatiScraper currency', () => {
     const l = ProperatiScraper.parseHtml(`<span data-test="listing-price">$ 95.000.000</span>`);
     expect(l.currency).toBe('ARS');
     expect(l.priceCents).toBe(9_500_000_000); // 95000000 * 100
+  });
+
+  it.each([
+    ['https://www.properati.com.co/detalle/1', '$ 450.000.000', 'COP', undefined],
+    ['https://www.properati.com.pe/detalle/1', 'S/ 450.000', 'PEN', undefined],
+    ['https://www.properati.com.ec/detalle/1', '$ 90.000', 'USD', undefined],
+    ['https://www.properati.com.ar/detalle/1', '$ 90.000.000', 'ARS', 'AR'],
+  ])('%s: %s is %s', (url, price, currency, market) => {
+    const l = ProperatiScraper.parseHtml(`<span data-test="listing-price">${price}</span>`, url);
+    const { listingMeta } = scrapedToImportMeta(l, url);
+    expect(listingMeta.currency).toBe(currency);
+    expect(listingMeta.market).toBe(market);
   });
 });

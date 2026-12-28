@@ -16,7 +16,7 @@
 import { NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 import {
-  aggregateRecordPredicate,
+  visibleConversationsPredicate,
   db,
   messages,
   conversations,
@@ -90,7 +90,7 @@ export async function GET(
     .where(
       and(
         eq(messages.id, id),
-        aggregateRecordPredicate(scope, conversations),
+        await visibleConversationsPredicate(scope),
       ),
     )
     .limit(1);

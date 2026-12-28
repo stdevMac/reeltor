@@ -44,7 +44,15 @@ export function pinPhotoHosts(
 export const PHOTO_CDN_DOMAINS = {
   argenprop: ['argenprop.com'],
   idealista: ['idealista.com', 'idealista.es'],
-  properati: ['properati.com', 'properati.com.ar'],
+  properati: [
+    'properati.com',
+    'properati.com.ar',
+    'properati.com.co',
+    'properati.com.pe',
+    'properati.com.ec',
+    'properati.com.uy',
+    'properati.com.pa',
+  ],
   propertyfinder: ['propertyfinder.ae'],
   dubizzle: ['dubizzle.com'],
   rightmove: ['rightmove.co.uk'],

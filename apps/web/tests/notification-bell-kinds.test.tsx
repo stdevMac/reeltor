@@ -46,6 +46,7 @@ const LABELS: NotificationsBellLabels = {
   capReached: '{name} hit their {kind} limit this month.',
   billingDisputeOpened: 'A payment dispute was opened on your subscription.',
   leadUnclaimed: 'A lead assigned to your team was not claimed in time.',
+  leadAssigned: 'A new buyer was passed to you. Open Leads to answer.',
   leadDormantWarning: 'A quiet lead is about to sleep. Follow up soon.',
   leadMatchesListing: '{count} leads in your bank match this listing.',
   kindVideo: 'video',

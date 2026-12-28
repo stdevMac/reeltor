@@ -85,6 +85,21 @@ describe('runOwnerReportSweep', () => {
     expect(d.sendEmail).not.toHaveBeenCalled();
   });
 
+  it('reports every listing with activity, however many are quiet', async () => {
+    const quiet = { ...STATS, views: 0, enquiries: 0, viewingsBooked: 0 };
+    const all = Array.from({ length: 24 }, (_, n) => ({ listingId: `l${n}`, label: `L${n}` }));
+    const d = deps({
+      listAgents: vi.fn(async () => [
+        { userId: 'u1', email: 'a@b.test', locale: 'en', timezone: BA, agentName: 'A', listings: all },
+      ]),
+      loadStats: vi.fn(async (_user: string, l: { listingId: string }) =>
+        Number(l.listingId.slice(1)) < 12 ? quiet : STATS,
+      ),
+    });
+    expect(await runOwnerReportSweep(d)).toMatchObject({ sent: 1, listings: 12 });
+    expect(d.generateCommentary).toHaveBeenCalledTimes(10);
+  });
+
   it('stops paying for commentary once the run budget is spent, and still sends', async () => {
     const d = deps({
       runBudgetUsd: 0.003,

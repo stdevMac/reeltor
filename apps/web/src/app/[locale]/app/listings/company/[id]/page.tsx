@@ -1,3 +1,4 @@
+import { listingLabel } from '@/lib/listing-label';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from '@phosphor-icons/react/dist/ssr';
@@ -96,7 +97,7 @@ export default async function CompanyListingDetailPage({
   }
 
   const headline =
-    listing.addressPublicPart ?? listing.addressFull ?? listing.slug;
+    listingLabel(listing) ?? listing.slug;
   const priceLabel =
     listing.priceCents != null
       ? formatPrice(listing.priceCents, listing.currency, locale)

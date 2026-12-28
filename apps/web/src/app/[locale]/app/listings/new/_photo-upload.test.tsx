@@ -28,7 +28,7 @@ it('submits each uploaded key with its matching one-time intent', async () => {
   }));
   const { container } = render(<PhotoUpload labels={{
     dropHint: 'Drop', uploading: 'Uploading', remove: 'Remove',
-    tooLarge: 'Large', tooMany: 'Many', uploadFailed: 'Failed',
+    tooLarge: 'Large', unsupportedType: 'Type', tooMany: 'Many', uploadFailed: 'Failed',
   }} />);
 
   fireEvent.change(container.querySelector('input[type="file"]')!, {
@@ -57,7 +57,7 @@ it('reports busy until the storage upload settles', async () => {
   const onBusyChange = vi.fn();
   const { container } = render(<PhotoUpload onBusyChange={onBusyChange} labels={{
     dropHint: 'Drop', uploading: 'Uploading', remove: 'Remove',
-    tooLarge: 'Large', tooMany: 'Many', uploadFailed: 'Failed',
+    tooLarge: 'Large', unsupportedType: 'Type', tooMany: 'Many', uploadFailed: 'Failed',
   }} />);
   fireEvent.change(container.querySelector('input[type="file"]')!, {
     target: { files: [new File(['photo'], 'new.jpg', { type: 'image/jpeg' })] },
@@ -66,4 +66,18 @@ it('reports busy until the storage upload settles', async () => {
   expect(onBusyChange).toHaveBeenLastCalledWith(true);
   finishPut();
   await waitFor(() => expect(onBusyChange).toHaveBeenLastCalledWith(false));
+});
+
+it('explains why a HEIC photo cannot be used instead of failing the upload', async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  const { container, findByText } = render(<PhotoUpload labels={{
+    dropHint: 'Drop', uploading: 'Uploading', remove: 'Remove',
+    tooLarge: 'Large', unsupportedType: 'Type', tooMany: 'Many', uploadFailed: 'Failed',
+  }} />);
+  fireEvent.change(container.querySelector('input[type="file"]')!, {
+    target: { files: [new File(['photo'], 'IMG_1.HEIC', { type: '' })] },
+  });
+  expect(await findByText('Type')).toBeTruthy();
+  expect(fetchMock).not.toHaveBeenCalled();
 });

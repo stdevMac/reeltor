@@ -41,3 +41,35 @@ describe('normalizePhoneE164', () => {
     expect(normalizePhoneE164('123', 'US')).toBeNull();
   });
 });
+
+describe('numbers typed with the country code but no plus', () => {
+  it.each([
+    ['1 (305) 555-1234', 'US', '+13055551234'],
+    ['54 9 11 5555 4444', 'AR', '+5491155554444'],
+    ['54 11 5555 4444', 'AR', '+5491155554444'],
+    ['55 11 99999-8888', 'BR', '+5511999998888'],
+    ['971 50 123 4567', 'UAE', '+971501234567'],
+    ['44 7700 900123', 'UK', '+447700900123'],
+    ['34 600 123 456', 'ES', '+34600123456'],
+    ['52 55 1234 5678', 'MX', '+525512345678'],
+  ])('%s in %s', (raw, market, expected) => {
+    expect(normalizePhoneE164(raw, market)).toBe(expected);
+  });
+
+  it('keeps a local number whose area code equals the dial code', () => {
+    expect(normalizePhoneE164('55 3221-4567', 'BR')).toBe('+555532214567');
+  });
+});
+
+it('drops prefixes that are only dialled inside the country', () => {
+  expect(normalizePhoneE164('+44 (0)7700 900123', null)).toBe('+447700900123');
+  expect(normalizePhoneE164('011 15 5555 4444', 'AR')).toBe('+5491155554444');
+  expect(normalizePhoneE164('0351 15 555 4444', 'AR')).toBe('+5493515554444');
+});
+
+it('rejects a number with the wrong length for its country', () => {
+  expect(normalizePhoneE164('+1 305 555 123', null)).toBeNull();
+  expect(normalizePhoneE164('5555 4444', 'AR')).toBeNull();
+  // A local mobile without its area code: 15 is not one.
+  expect(normalizePhoneE164('15 5555-4444', 'AR')).toBeNull();
+});

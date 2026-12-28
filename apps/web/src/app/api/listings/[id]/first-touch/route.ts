@@ -121,7 +121,9 @@ function statusFor(
     | "viewer_read_only"
     | "unauthorized"
     | "empty_text"
-    | "opted_out",
+    | "opted_out"
+    | "already_contacted"
+    | "unsupported_peer",
 ): number {
   switch (err) {
     // The action re-resolves the actor, so a session invalidated between this
@@ -138,6 +140,8 @@ function statusFor(
     case "not_paired":
     case "contact_assigned_to_another_agent":
     case "opted_out":
+    case "already_contacted":
+    case "unsupported_peer":
       return 409;
     case "insufficient_credits":
     case "cap_reached":

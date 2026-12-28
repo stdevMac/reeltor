@@ -1,9 +1,11 @@
+import { isUuid } from '@/lib/uuid';
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import {
   db,
   insertOutbox,
+  listings,
   lockWorkspaceTransition,
   recordAdminAction,
   users,
@@ -21,6 +23,9 @@ export async function POST(
   const g = await adminGuard();
   if ('response' in g) return g.response;
   const { id } = await ctx.params;
+  if (!isUuid(id)) {
+    return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  }
 
   const rl = await checkRateLimit(`admin:video-retry:${g.actor.id}`, 30, 60);
   if (!rl.allowed) {
@@ -30,10 +35,11 @@ export async function POST(
   type ClaimResult =
     | { state: 'not_found' }
     | { state: 'not_failed'; status: string }
+    | { state: 'in_progress' }
     | { state: 'claimed'; userId: string };
 
   const [observed] = await db
-    .select({ userId: videos.userId })
+    .select({ userId: videos.userId, listingId: videos.listingId })
     .from(videos)
     .where(eq(videos.id, id))
     .limit(1);
@@ -65,6 +71,15 @@ export async function POST(
           }
           return { state: 'not_found' as const };
         }
+        // The same lock the agent's Generate button takes, so the two cannot
+        // both start a render for one listing.
+        if (observed.listingId) {
+          await tx
+            .select({ id: listings.id })
+            .from(listings)
+            .where(eq(listings.id, observed.listingId))
+            .for('update');
+        }
         const [v] = await tx
           .select({
             id: videos.id,
@@ -88,6 +103,19 @@ export async function POST(
         }
         if (v.status !== 'failed') {
           return { state: 'not_failed' as const, status: v.status };
+        }
+        if (observed.listingId) {
+          const [inFlight] = await tx
+            .select({ id: videos.id })
+            .from(videos)
+            .where(
+              and(
+                eq(videos.listingId, observed.listingId),
+                inArray(videos.status, ['queued', 'processing']),
+              ),
+            )
+            .limit(1);
+          if (inFlight) return { state: 'in_progress' as const };
         }
         const retryToken = randomUUID();
         const [queued] = await tx
@@ -136,6 +164,10 @@ export async function POST(
       { error: 'not_failed', status: settled.status },
       { status: 409 },
     );
+  }
+
+  if (settled.state === 'in_progress') {
+    return NextResponse.json({ error: 'video_in_progress' }, { status: 409 });
   }
 
   return NextResponse.json({ ok: true });

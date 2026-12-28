@@ -47,6 +47,11 @@ export default async function MarketingPage({
             {t('title')}
           </h1>
           <p className="mt-1 text-sm text-neutral-400">{t('subtitle')}</p>
+          {data.ownListingsOnly && (
+            <p className="mt-1 max-w-2xl text-sm text-neutral-400">
+              {t('ownListingsOnly')}
+            </p>
+          )}
         </div>
       </header>
       <PostReady

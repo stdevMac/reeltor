@@ -97,6 +97,8 @@ vi.mock("@reeltor/db", () => {
   return {
     AssignedRecordCollisionError: class AssignedRecordCollisionError extends Error {},
     insertOutbox: vi.fn(async () => {}),
+    countMemberUsage: vi.fn(async () => ({ allowed: true, cap: null })),
+    getSetting: vi.fn(async () => undefined),
     db: {
       select: vi.fn(() => makeSelectable()),
       insert: vi.fn(() => insertChain),
@@ -141,15 +143,23 @@ vi.mock("drizzle-orm", () => ({
   eq: (...a: unknown[]) => a,
   or: (...a: unknown[]) => a,
   like: (...a: unknown[]) => a,
-  sql: Object.assign((..._a: unknown[]) => "sql", {}),
+  sql: Object.assign((..._a: unknown[]) => "sql", {
+    raw: () => "sql",
+    join: () => "sql",
+  }),
 }));
 
 vi.mock("@reeltor/conversation", () => ({
+  fillNames: (text: string) => text,
+  introduceAi: () => "intro",
   handleInbound: h.handleInbound,
   detectLocale: () => "es",
   detectOptOut: () => false,
   detectOptOutLocale: () => undefined,
   detectViewingIntent: () => null,
+  detectVisitChange: () => false,
+  isBareCancel: () => false,
+  pickedTimeIndex: () => null,
   shouldDeferViewingShortCircuit: () => false,
   extractContact: vi.fn(async () => ({ name: null, phoneE164: null })),
   isChatLocale: (l: unknown) => l === "es" || l === "en" || l === "pt",
@@ -163,9 +173,11 @@ vi.mock("@reeltor/scheduling", () => ({
   decideViewingPolicy: vi.fn(async () => null),
   getOrCreateSchedulingSettings: vi.fn(async () => ({})),
   requestViewing: vi.fn(async () => ({ ok: true })),
+  upcomingVisit: vi.fn(async () => null),
 }));
 
 vi.mock("@reeltor/listings", () => ({
+  knownMarket: (listing: unknown, agent: unknown) => listing ?? agent ?? null,
   ensureWebChatConversation: h.ensureWebChatConversation,
   listPublicListingPhotosById: vi.fn(async () => []),
   promoteWebChatConversation: vi.fn(async () => ({ promoted: false })),
@@ -189,7 +201,7 @@ vi.mock("@reeltor/storage-notify/r2", () => ({
 }));
 
 vi.mock("@reeltor/storage-notify/notify", () => ({
-  appLink: (base: string, _locale: string | null, path: string) => `${base}${path}`,
+  viewingLink: (base: string) => `${base}/en/app/agenda`,
   notifyEscalation: vi.fn(async () => {}),
   notifyLeadArrived: vi.fn(async () => {}),
 }));
@@ -199,7 +211,11 @@ vi.mock("@/lib/first-lead", () => ({
   pickLeadLocale: () => "es-AR",
 }));
 
-vi.mock("@/lib/chat-locale", () => ({ chatToCatalogLocale: () => "es-AR" }));
+vi.mock("@/lib/chat-locale", () => ({
+  chatToCatalogLocale: () => "es-AR",
+  pageToChatLocale: () => undefined,
+  viewingPagePath: () => "/es-AR/vi/token",
+}));
 
 import { POST, __setLlmFactoryForTests } from "@/app/api/listing-chat/route";
 
@@ -326,7 +342,7 @@ describe("POST /api/listing-chat — demo kill-switch vs per-agent rate limit", 
     expect(handleInbound).not.toHaveBeenCalled();
   });
 
-  it("non-demo per-agent rate limit tripped → 429 rate_limited, NO LLM call", async () => {
+  it("non-demo per-agent rate limit tripped → the agent is told, NO LLM call", async () => {
     seedHappyPath({ isDemo: false });
     checkRateLimit.mockImplementation(async (key: string) =>
       key.startsWith("listing-chat-agent:")
@@ -337,8 +353,8 @@ describe("POST /api/listing-chat — demo kill-switch vs per-agent rate limit", 
     const res = await POST(req() as never);
     const body = await res.json();
 
-    expect(res.status).toBe(429);
-    expect(body.error).toBe("rate_limited");
+    expect(res.status).toBe(200);
+    expect(body.escalated).toBe(true);
     expect(handleInbound).not.toHaveBeenCalled();
   });
 });

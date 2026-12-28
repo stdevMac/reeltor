@@ -28,6 +28,8 @@ export interface FirstTouchErrorLabels {
   modalErrorTeamAccessRevoked: string;
   modalErrorTeamSubscriptionRequired: string;
   modalErrorOutsideWindow: string;
+  modalErrorAlreadyContacted: string;
+  modalErrorUnsupportedPeer: string;
 }
 
 export function firstTouchErrorLabel(
@@ -52,6 +54,10 @@ export function firstTouchErrorLabel(
       return labels.modalErrorTeamSubscriptionRequired;
     case "outside_window":
       return labels.modalErrorOutsideWindow;
+    case "already_contacted":
+      return labels.modalErrorAlreadyContacted;
+    case "unsupported_peer":
+      return labels.modalErrorUnsupportedPeer;
     default:
       return labels.modalError;
   }

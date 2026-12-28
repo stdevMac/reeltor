@@ -2,13 +2,12 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { eq } from 'drizzle-orm';
-import { db, whatsappSessions } from '@reeltor/db';
 import { getAgentProfileByUserId, updatePersonalWhatsappNumber } from '@reeltor/listings';
 import { ensureUser } from '@/lib/ensure-user';
 import { assertNotViewer, ViewerReadOnlyError } from '@/lib/org-context';
 import { marketFromLocale } from '@/lib/market-inference';
 import { normalizePhoneE164 } from '@/lib/normalize-phone';
+import { getPairedWorkPhone } from '@/lib/paired-work-phone';
 import { phonesMatch } from '../settings/schema';
 
 /**
@@ -19,8 +18,7 @@ import { phonesMatch } from '../settings/schema';
  * updater (no other profile field is touched), and bounces back here with a
  * ?numberSaved / ?numberError flag the page surfaces inline.
  *
- * H7: refuses a personal number equal to the connected business
- * `displayPhoneNumber` / `workJid`. Identical numbers force sameNumberMode in
+ * H7: refuses a personal number equal to the business number. Identical numbers force sameNumberMode in
  * wa-runner (email-only escalations) with no self-chat possible — never allow
  * that degradation silently.
  */
@@ -49,17 +47,8 @@ export async function savePersonalWhatsappNumberAction(
     return;
   }
 
-  // H7 distinctness: compare against the live business number if connected.
-  const [session] = await db
-    .select({
-      displayPhoneNumber: whatsappSessions.displayPhoneNumber,
-      workJid: whatsappSessions.workJid,
-    })
-    .from(whatsappSessions)
-    .where(eq(whatsappSessions.userId, user.id));
-  const business =
-    session?.displayPhoneNumber?.trim() || session?.workJid?.trim() || null;
-  if (business && phonesMatch(normalized, business)) {
+  // H7 distinctness: compare against the number buyers write to.
+  if (phonesMatch(normalized, await getPairedWorkPhone(user.id))) {
     redirect(`/${locale}/app/whatsapp?numberError=same_number`);
     return;
   }

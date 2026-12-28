@@ -308,7 +308,7 @@ describe('requestViewing', () => {
 });
 
 describe('countBuyerPendingHolds (M8)', () => {
-  const now = new Date('2026-06-20T00:00:00Z');
+  const now = new Date('2099-06-20T00:00:00Z');
   const future = (h: number) => new Date(now.getTime() + h * 3.6e6);
 
   it("counts only this buyer's future pending holds, matched by E.164 or conversation", async () => {

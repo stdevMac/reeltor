@@ -179,8 +179,8 @@ describe('listingJsonLd', () => {
     expect(result.numberOfBathroomsTotal).toBeUndefined();
     expect(result.address).toBeUndefined();
     expect(result.description).toBeUndefined();
-    // Falls back to prettified slug — never the private addressFull.
-    expect(result.name).toBe('Some Listing');
+    // Falls back to a generic label — never the private addressFull or the slug.
+    expect(result.name).toBe('Property');
   });
 });
 

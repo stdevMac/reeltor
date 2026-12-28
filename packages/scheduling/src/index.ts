@@ -7,6 +7,7 @@ export * from './notify-events';
 export * from './agent-message';
 export * from './viewing-backlog';
 export * from './offer';
+export * from './open-choice';
 export * from './viewing-policy';
 export * from './outcome';
 export * from './ics';

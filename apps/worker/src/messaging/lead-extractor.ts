@@ -4,7 +4,9 @@ import {
   actorRecordPredicate,
   conversations,
   db,
+  followMergedLead,
   leads,
+  lockBuyers,
   lockWorkspaceTransition,
   messages,
   resolveWorkspaceScope,
@@ -20,6 +22,8 @@ import {
   type HistoryEntry,
   type LlmClient,
 } from '@reeltor/conversation';
+import { messageSpeaker } from '@reeltor/db/message-kind';
+import { buyerTurnText } from './buyer-turn-text';
 import type { ExtractionLocale } from './lead-auto-stage';
 
 const HISTORY_LIMIT = 60;
@@ -129,14 +133,15 @@ export class LeadExtractor {
     // return the existing lead row without spending an LLM call.
     const shouldExtract = seen === 1 || (seen - 1) % everyN === 0;
     if (!shouldExtract) {
-      const [existing] = await db
+      const [byAddress] = await db
         .select()
         .from(leads)
         .where(
           and(actorRecordPredicate(scope, leads), eq(leads.buyerJid, buyerJid)),
         )
         .limit(1);
-      if (!existing) return null;
+      if (!byAddress) return null;
+      const existing = await followMergedLead(db, byAddress);
       return {
         lead: existing,
         previousState: existing.state,
@@ -163,7 +168,9 @@ export class LeadExtractor {
     const rows = await db
       .select({
         direction: messages.direction,
+        waMessageId: messages.waMessageId,
         bodyText: messages.bodyText,
+        aiMeta: messages.aiMeta,
       })
       .from(messages)
       .where(eq(messages.conversationId, conv.id))
@@ -175,11 +182,9 @@ export class LeadExtractor {
 
     const history: HistoryEntry[] = [];
     for (const r of rows) {
-      if (r.bodyText === null) continue;
-      if (r.direction === 'in')
-        history.push({ who: 'buyer', text: r.bodyText });
-      else if (r.direction === 'out')
-        history.push({ who: 'ai', text: r.bodyText });
+      const who = messageSpeaker(r);
+      const text = who === 'buyer' ? buyerTurnText(r) : r.bodyText;
+      if (who && text) history.push({ who, text });
     }
     if (history.length === 0) return null;
 
@@ -215,6 +220,12 @@ export class LeadExtractor {
   }
 }
 
+/** A qualified lead stays so, and one the agent set back stays back. */
+const stateAfter = (lead: Lead, read: 'soft' | 'qualified'): 'soft' | 'qualified' =>
+  lead.state === 'qualified' || lead.preferences.agentSetFields?.includes('state')
+    ? lead.state
+    : read;
+
 async function upsertLeadRow(input: {
   userId: string;
   conversationId: string;
@@ -237,6 +248,7 @@ async function upsertLeadRow(input: {
       throw new Error('conversation not owned by lead agent');
     }
     const orgId = conversation.orgId;
+    await lockBuyers(tx, { orgId, userId: input.userId });
     const now = new Date();
     const identity =
       orgId === null
@@ -244,11 +256,12 @@ async function upsertLeadRow(input: {
         : and(eq(leads.userId, input.userId), eq(leads.orgId, orgId));
     // LE-2: read the existing lead and deep-merge so a noisier follow-up
     // transcript never erases a known fact or downgrades a qualified lead.
-    const [existing] = await tx
+    const [byAddress] = await tx
       .select()
       .from(leads)
       .where(and(identity, eq(leads.buyerJid, input.buyerJid)))
       .limit(1);
+    const existing = byAddress && (await followMergedLead(tx, byAddress));
     if (!existing && orgId !== null) {
       const [sameTeamLead] = await tx
         .select({ id: leads.id })
@@ -267,7 +280,7 @@ async function upsertLeadRow(input: {
       ? mergePreferences(existing.preferences, input.preferences)
       : input.preferences;
     const mergedState: 'soft' | 'qualified' =
-      existing?.state === 'qualified' ? 'qualified' : input.state;
+      existing ? stateAfter(existing, input.state) : input.state;
     // WS-6 / LE-1: stamp lastMessageAt on every extraction (drives the
     // HOT/WARM/COLD pill and the dashboard HOT count).
     const values = {
@@ -286,7 +299,11 @@ async function upsertLeadRow(input: {
         .set({
           preferences: mergedPrefs,
           state: mergedState,
-          conversationId: input.conversationId,
+          // A lead and its thread share one agent, so a lead that now belongs
+          // to a teammate keeps the thread it has.
+          ...(existing.userId === input.userId
+            ? { conversationId: input.conversationId }
+            : {}),
           lastUpdatedAt: now,
           lastMessageAt: now,
         })
@@ -309,14 +326,15 @@ async function upsertLeadRow(input: {
       return { lead: created, previousState: 'soft' as const, wakeLeadId: null };
     }
 
-    const [raceWinner] = await tx
+    const [raceRow] = await tx
       .select()
       .from(leads)
       .where(and(identity, eq(leads.buyerJid, input.buyerJid)))
       .limit(1);
-    if (!raceWinner) {
+    if (!raceRow) {
       throw new AssignedRecordCollisionError('lead', input.buyerJid);
     }
+    const raceWinner = await followMergedLead(tx, raceRow);
     const racePrevious = raceWinner.state;
     const raceWasDormant =
       raceWinner.dormantAt != null || raceWinner.dormantWarnedAt != null;
@@ -327,8 +345,10 @@ async function upsertLeadRow(input: {
           raceWinner.preferences,
           input.preferences,
         ),
-        state: raceWinner.state === 'qualified' ? 'qualified' : input.state,
-        conversationId: input.conversationId,
+        state: stateAfter(raceWinner, input.state),
+        ...(raceWinner.userId === input.userId
+          ? { conversationId: input.conversationId }
+          : {}),
         lastUpdatedAt: now,
         lastMessageAt: now,
       })

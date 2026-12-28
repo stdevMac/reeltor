@@ -16,6 +16,7 @@ import {
   persistKapsoCustomer,
   persistKapsoDisconnect,
 } from '@/lib/provider-mutation';
+import { isUuid } from '@/lib/uuid';
 
 export const runtime = 'nodejs';
 
@@ -58,6 +59,7 @@ export async function GET(
   const guard = await adminGuard();
   if ('response' in guard) return guard.response;
   const { userId } = await ctx.params;
+  if (!isUuid(userId)) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   // Marketing status first persists any provider timeout as
   // resolution_required; the common status then reflects the same snapshot.
   const marketingGeneration = await getMarketingGenerationOperatorStatus(userId);
@@ -72,6 +74,7 @@ export async function POST(
   const guard = await adminGuard();
   if ('response' in guard) return guard.response;
   const { userId } = await ctx.params;
+  if (!isUuid(userId)) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json({ error: 'invalid_reconciliation' }, { status: 400 });

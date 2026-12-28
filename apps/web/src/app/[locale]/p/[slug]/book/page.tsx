@@ -4,14 +4,14 @@ import { notFound } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { ArrowLeft } from '@phosphor-icons/react/dist/ssr';
 import { eq } from 'drizzle-orm';
-import { db, listings, agentProfile, whatsappSessions } from '@reeltor/db';
+import { db, listings, agentProfile, loadWhatsappPairing } from '@reeltor/db';
 import { computeOpenSlots } from '@reeltor/scheduling';
 import {
   getListingPhotoSummaries,
   isPubliclyServeable,
+  knownMarket,
   projectPublic,
   publicListingTitle,
-  workJidToE164,
 } from '@reeltor/listings';
 import { publicDownload } from '@reeltor/storage-notify/r2';
 import { getInstanceConfig } from '@/lib/instance-config';
@@ -63,7 +63,7 @@ export default async function BookPage(props: Props) {
   // neighborhood must not reappear on the booking card.
   const listing = projectPublic(row);
 
-  const [[profile], [waRow], summaries, slots] = await Promise.all([
+  const [[profile], { publicE164: waPhone }, summaries, slots] = await Promise.all([
     db
       .select({
         tz: agentProfile.timezone,
@@ -74,11 +74,7 @@ export default async function BookPage(props: Props) {
       .from(agentProfile)
       .where(eq(agentProfile.userId, row.userId))
       .limit(1),
-    db
-      .select({ workJid: whatsappSessions.workJid })
-      .from(whatsappSessions)
-      .where(eq(whatsappSessions.userId, row.userId))
-      .limit(1),
+    loadWhatsappPairing(row.userId),
     getListingPhotoSummaries([listing.id], { publicOnly: true }).catch(() => null),
     computeOpenSlots(row.userId, {
       workspaceOrgId: row.orgId,
@@ -103,7 +99,7 @@ export default async function BookPage(props: Props) {
     fallbackTitle: listingTitle,
   });
   const priceText = listing.priceCents
-    ? formatPrice(listing.priceCents, listing.currency ?? 'USD', locale)
+    ? formatPrice(listing.priceCents, listing.currency, locale, listing.operationType)
     : null;
   const operationLabel = listing.operationType
     ? tListings(`operationType.${listing.operationType}` as 'operationType.sale')
@@ -113,7 +109,6 @@ export default async function BookPage(props: Props) {
     ? publicCoverUrl(listing.id, photoSummary.r2Key, 480)
     : null;
 
-  const waPhone = workJidToE164(waRow?.workJid);
   const publicPageUrl = `${publicOrigin()}/${locale}/p/${slug}`;
   const waUrl = waPhone
     ? buildWaUrl({
@@ -130,7 +125,7 @@ export default async function BookPage(props: Props) {
   const backToListingHref = `/${locale}/p/${slug}`;
 
   return (
-    <div className="min-h-screen bg-canvas text-neutral-100">
+    <main className="min-h-screen bg-canvas text-neutral-100">
       <div className="mx-auto max-w-md px-5 pt-8">
         <Link
           href={backToListingHref}
@@ -184,7 +179,7 @@ export default async function BookPage(props: Props) {
         listingId={listing.id}
         locale={locale}
         timezone={profile?.tz ?? 'UTC'}
-        market={row.market ?? profile?.market ?? null}
+        market={knownMarket(row.market, profile?.market)}
         captchaProvider={instance.captcha.provider}
         turnstileSiteKey={
           instance.captcha.provider === 'turnstile'
@@ -248,7 +243,6 @@ export default async function BookPage(props: Props) {
           genericError: t('genericError'),
           errorTooManyHolds: t('errorTooManyHolds'),
           errorAgentHoldsFull: t('errorAgentHoldsFull'),
-          errorAssignedToAnotherAgent: t('errorAssignedToAnotherAgent'),
           rateLimited: t('rateLimited'),
           rateLimitedMinutes: t('rateLimitedMinutes', { minutes: '{minutes}' }),
         }}
@@ -269,6 +263,6 @@ export default async function BookPage(props: Props) {
           })}
         />
       </div>
-    </div>
+    </main>
   );
 }

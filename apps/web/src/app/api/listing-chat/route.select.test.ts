@@ -22,9 +22,9 @@ describe('listing-chat loadHistory column select', () => {
     expect(route).not.toMatch(/\.select\(\)\s*\n\s*\.from\(messages\)/);
   });
 
-  it('still selects direction and bodyText', () => {
+  it('still selects who spoke and bodyText', () => {
     const columns = historySelect();
-    expect(columns).toContain('messages.direction');
+    expect(columns).toContain('messageSpeakerSql()');
     expect(columns).toContain('messages.bodyText');
   });
 });

@@ -2,24 +2,28 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import {
-  AssignedRecordCollisionError,
   agentProfile,
   conversations,
   db,
-  leads,
   listings,
+  lockBuyers,
   messages,
-  users,
 } from '@reeltor/db';
-import { isPubliclyServeable, publicListingTitle } from '@reeltor/listings';
+import { isPubliclyServeable, knownMarket, publicListingTitle } from '@reeltor/listings';
 import { getMessages } from '@reeltor/i18n';
 import { notifyLeadArrived } from '@reeltor/storage-notify/notify';
 import { env } from '@/env';
 import { verifyCaptcha } from '@/lib/captcha';
+import { publicFacts } from '@/lib/public-facts';
 import { maybeCelebrateFirstLead, pickLeadLocale } from '@/lib/first-lead';
 import { normalizePhoneE164 } from '@/lib/normalize-phone';
+import { pageToChatLocale } from '@/lib/chat-locale';
 import { checkRateLimit, clientIpFromHeaders } from '@/lib/rate-limit';
-import { findOrCreateConversation } from '@/lib/viewing-conversation';
+import { loadThreadAgent } from '@/lib/thread-agent';
+import {
+  findOrCreateConversation,
+  recordViewingLead,
+} from '@/lib/viewing-conversation';
 
 export const runtime = 'nodejs';
 
@@ -33,6 +37,8 @@ const Body = z.object({
   preferredTime: z.string().trim().min(2).max(240),
   hp: z.string().max(200).optional(),
   captchaToken: z.string().optional(),
+  // The language of the page the buyer is reading.
+  locale: z.string().max(10).optional(),
   turnstileToken: z.string().optional(),
 });
 
@@ -100,6 +106,7 @@ export async function POST(req: Request, ctx: Ctx) {
       addressPublicPart: listings.addressPublicPart,
       neighborhood: listings.neighborhood,
       propertyType: listings.propertyType,
+      fieldVisibility: listings.fieldVisibility,
     })
     .from(listings)
     .where(eq(listings.id, listingId))
@@ -124,28 +131,15 @@ export async function POST(req: Request, ctx: Ctx) {
     );
   }
 
-  const [[profile], [owner]] = await Promise.all([
-    db
-      .select({
-        displayName: agentProfile.displayName,
-        market: agentProfile.market,
-      })
-      .from(agentProfile)
-      .where(eq(agentProfile.userId, listing.userId))
-      .limit(1),
-    db
-      .select({
-        email: users.email,
-        locale: users.locale,
-      })
-      .from(users)
-      .where(eq(users.id, listing.userId))
-      .limit(1),
-  ]);
+  const [profile] = await db
+    .select({ market: agentProfile.market })
+    .from(agentProfile)
+    .where(eq(agentProfile.userId, listing.userId))
+    .limit(1);
 
   const phoneE164 = normalizePhoneE164(
     phone,
-    listing.market ?? profile?.market,
+    knownMarket(listing.market, profile?.market),
   );
   if (!phoneE164) {
     return NextResponse.json(
@@ -154,34 +148,29 @@ export async function POST(req: Request, ctx: Ctx) {
     );
   }
 
-  let conversationId: string;
-  let buyerJid: string;
-  try {
-    ({ conversationId, buyerJid } = await findOrCreateConversation({
+  // A teammate may already be this buyer's agent.
+  const { conversationId, buyerJid, userId: threadAgentId } =
+    await findOrCreateConversation({
       userId: listing.userId,
       listingId,
       buyerE164: phoneE164,
       buyerName: name,
-    }));
-  } catch (error) {
-    if (error instanceof AssignedRecordCollisionError) {
-      return NextResponse.json(
-        { ok: false, error: 'contact_assigned_to_another_agent' },
-        { status: 409 },
-      );
-    }
-    throw error;
-  }
+      buyerLocale: pageToChatLocale(parsed.data.locale),
+    });
+
+  const threadAgent = await loadThreadAgent(threadAgentId);
 
   const now = new Date();
   // Read by the agent in the inbox and in the lead email: their language.
-  const threadLocale = pickLeadLocale(owner?.locale);
-  const listingTitle = publicListingTitle(listing, threadLocale);
+  const threadLocale = pickLeadLocale(threadAgent.locale);
+  // Goes into the thread, which the AI reads back when it answers the buyer.
+  const listingTitle = publicListingTitle(publicFacts(listing), threadLocale);
   const bodyText = getMessages(threadLocale)
     .ai.webViewingRequest.replace('{listing}', () => listingTitle)
     .replace('{time}', () => preferredTime);
 
   await db.transaction(async (tx) => {
+    await lockBuyers(tx, listing);
     await tx.insert(messages).values({
       conversationId,
       direction: 'in',
@@ -200,39 +189,31 @@ export async function POST(req: Request, ctx: Ctx) {
         pendingContact: false,
       })
       .where(eq(conversations.id, conversationId));
-    await tx
-      .insert(leads)
-      .values({
-        userId: listing.userId,
-        orgId: listing.orgId,
-        conversationId,
-        listingId,
-        buyerJid,
-        preferences: { source: 'viewing_request', phone: phoneE164 },
-        state: 'soft',
-        lastUpdatedAt: now,
-        lastMessageAt: now,
-      })
-      .onConflictDoNothing();
+    await recordViewingLead(tx, {
+      orgId: listing.orgId,
+      listingId,
+      conversationId,
+      buyerJid,
+      phoneE164,
+      now,
+    });
   });
 
-  if (owner?.email) {
-    try {
-      await notifyLeadArrived({
-        to: owner.email,
-        agentDisplayName: profile?.displayName ?? 'there',
-        agentLocale: threadLocale,
-        buyerName: name,
-        bodyPreview: bodyText,
-        threadHref: `${env.APP_URL}/${threadLocale}/app/inbox/${conversationId}`,
-      });
-    } catch (err) {
-      console.warn('[viewing-request] notifyLeadArrived failed', err);
-    }
+  try {
+    await notifyLeadArrived({
+      to: threadAgent.email,
+      agentDisplayName: threadAgent.displayName,
+      agentLocale: threadLocale,
+      buyerName: name,
+      bodyPreview: bodyText,
+      threadHref: `${env.APP_URL}/${threadLocale}/app/inbox/${conversationId}`,
+    });
+  } catch (err) {
+    console.warn('[viewing-request] notifyLeadArrived failed', err);
   }
 
   await maybeCelebrateFirstLead({
-    userId: listing.userId,
+    userId: threadAgentId,
     listingId,
     buyerName: name,
     locale: threadLocale,

@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const reassignLead = vi.hoisted(() =>
-  vi.fn(async () => ({ skippedLeads: 0, skippedConversations: 0 })),
+  vi.fn(async () => {}),
 );
+const createNotification = vi.hoisted(() => vi.fn(async () => {}));
 const recordLeadEvent = vi.hoisted(() => vi.fn(async () => {}));
 const resolveWorkspaceScope = vi.hoisted(() => vi.fn());
 const ensureUser = vi.hoisted(() => vi.fn());
@@ -22,6 +23,7 @@ vi.mock('@reeltor/db', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('@reeltor/db');
   return {
     ...actual,
+    createNotification,
     reassignLead,
     recordLeadEvent,
     resolveWorkspaceScope,
@@ -87,6 +89,9 @@ describe('assignLeadAction', () => {
         kind: 'assignment',
         actorUserId: 'mgr-1',
       }),
+    );
+    expect(createNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'lead_assigned', userId: '00000000-0000-0000-0000-000000000002', data: { leadId: 'lead-1' } }),
     );
   });
 });

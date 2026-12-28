@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { syncConnectionBusy, pushViewingEvent } from '../src/calendar-sync.js';
+import { randomBytes } from 'node:crypto';
+import { encryptSecret, resolveSettingsEncryptionKey } from '@reeltor/db';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadTokens, syncConnectionBusy, pushViewingEvent } from '../src/calendar-sync.js';
 
 const provider = {
   id: 'google',
@@ -164,5 +166,29 @@ describe('pushViewingEvent', () => {
     });
     expect(provider.upsertEvent).not.toHaveBeenCalled();
     expect(provider.deleteEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('loadTokens after an encryption key change', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('still reads tokens stored under the previous key', async () => {
+    const oldAuthSecret = randomBytes(48).toString('base64');
+    const oldKey = resolveSettingsEncryptionKey({ AUTH_SECRET: oldAuthSecret });
+    vi.stubEnv('WA_AUTH_ENCRYPTION_KEY', '');
+    vi.stubEnv('APP_ENCRYPTION_KEY', randomBytes(32).toString('base64'));
+    vi.stubEnv('APP_ENCRYPTION_KEY_PREVIOUS', oldAuthSecret);
+
+    const tokens = await loadTokens(
+      {
+        id: 'c1',
+        provider: 'google',
+        accessTokenEncrypted: encryptSecret('at', oldKey),
+        refreshTokenEncrypted: encryptSecret('rt', oldKey),
+        tokenExpiresAt: new Date(Date.now() + 3_600_000),
+      },
+      provider,
+    );
+    expect(tokens).toMatchObject({ accessToken: 'at', refreshToken: 'rt' });
   });
 });

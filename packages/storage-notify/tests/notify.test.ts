@@ -69,15 +69,11 @@ import {
   buildViewingRequestedEmail,
   notifyInvitation,
   notifyLeadArrived,
-  notifySandboxNudge,
   notifyCreateFirstVideo,
-  notifyRenewalUpcoming,
-  notifySignInLink,
-  notifySubscriptionConfirmed,
   notifyVideoReady,
+  buildViewingNoticeEmail,
   notifyVideoFailed,
   notifyWelcome,
-  renderSandboxNudge,
   renderCreateFirstVideo,
   renderConnectWhatsapp,
   __notifyResetForTests,
@@ -234,14 +230,14 @@ describe('buildLeadArrivedEmail', () => {
     expect(html).toContain('Open the conversation');
   });
 
-  it('falls back the buyer name to "Someone" when blank', () => {
+  it('says "a buyer" when the name is blank', () => {
     const { subject, html } = buildLeadArrivedEmail({
       ...baseInput,
       agentLocale: 'en',
       buyerName: '   ',
     });
-    expect(subject).toBe('New lead from Someone on Realtor');
-    expect(html).toContain('<strong>Someone</strong>');
+    expect(subject).toBe('New lead from a buyer on Realtor');
+    expect(html).toContain('<strong>A buyer</strong>');
   });
 });
 
@@ -252,7 +248,7 @@ describe('buildEscalationEmail', () => {
       agentDisplayName: 'Carlos',
       agentLocale: 'es-AR',
       buyerName: 'Ana',
-      summaryText: 'Ana preguntó: ¿precio?',
+      said: 'Ana preguntó: ¿precio?',
       inboxHref: 'https://app.reeltor.test/app/inbox',
     });
     expect(subject.toLowerCase()).toContain('necesita');
@@ -264,7 +260,7 @@ describe('buildEscalationEmail', () => {
       agentDisplayName: 'John',
       agentLocale: 'en',
       buyerName: null,
-      summaryText: 'A buyer asked: price?',
+      said: 'A buyer asked: price?',
       inboxHref: 'https://app.reeltor.test/app/inbox',
     });
     expect(subject.toLowerCase()).toContain('attention');
@@ -277,7 +273,7 @@ describe('buildEscalationEmail', () => {
         agentDisplayName: 'A',
         agentLocale: locale,
         buyerName: 'Ana',
-        summaryText: 'SUMMARY_MARKER',
+        said: 'SUMMARY_MARKER',
         inboxHref: 'https://app.reeltor.test/app/inbox',
       });
       expect(html).toContain('href="https://app.reeltor.test/app/inbox"');
@@ -444,49 +440,6 @@ describe('buildInvitationEmail', () => {
   });
 });
 
-describe('renderSandboxNudge', () => {
-  it('links to the in-app paywall (/app/billing), never public /pricing', () => {
-    const out = renderSandboxNudge({ userId: 'u1', locale: 'en', appUrl: 'https://example.com' });
-    expect(out.subject.length).toBeGreaterThan(0);
-    expect(out.html).toContain('https://example.com');
-    expect(out.html).toContain('/app/billing');
-    expect(out.html).not.toContain('/pricing');
-  });
-
-  it('carries no em-dash in subject or body copy', () => {
-    for (const locale of ['en', 'es-AR', 'pt-BR']) {
-      const out = renderSandboxNudge({ userId: 'u1', locale, appUrl: 'https://example.com' });
-      expect(out.subject).not.toContain('—');
-    }
-  });
-
-  it('localizes subject for es-AR vs en', () => {
-    const en = renderSandboxNudge({ userId: 'u1', locale: 'en', appUrl: 'https://example.com' });
-    const es = renderSandboxNudge({ userId: 'u1', locale: 'es-AR', appUrl: 'https://example.com' });
-    expect(es.subject).not.toBe(en.subject);
-  });
-
-  it('localizes subject for pt-BR vs en', () => {
-    const en = renderSandboxNudge({ userId: 'u1', locale: 'en', appUrl: 'https://example.com' });
-    const pt = renderSandboxNudge({ userId: 'u1', locale: 'pt-BR', appUrl: 'https://example.com' });
-    expect(pt.subject).not.toBe(en.subject);
-  });
-
-  it('appends a compliance footer with a signed one-click unsubscribe link + postal address', () => {
-    const out = renderSandboxNudge({ userId: 'u1', locale: 'en', appUrl: 'https://example.com' });
-    expect(out.html).toContain('/api/email/unsubscribe?token=');
-    expect(out.html).toContain('Unsubscribe');
-    // CAN-SPAM identity line + the physical postal address (env set in this suite).
-    expect(out.html).toContain('You’re receiving this because you started a Realtor account.');
-    expect(out.html).toContain('Av. Corrientes 1234');
-  });
-
-  it('uses voseo in the es-AR footer ("Para darte de baja")', () => {
-    const out = renderSandboxNudge({ userId: 'u1', locale: 'es-AR', appUrl: 'https://example.com' });
-    expect(out.html).toContain('Para darte de baja');
-  });
-});
-
 describe('renderCreateFirstVideo', () => {
   it('links to the new-listing page', () => {
     const out = renderCreateFirstVideo({ userId: 'u1', locale: 'en', appUrl: 'https://example.com' });
@@ -504,6 +457,20 @@ describe('renderCreateFirstVideo', () => {
     const en = renderCreateFirstVideo({ userId: 'u1', locale: 'en', appUrl: 'https://example.com' });
     const pt = renderCreateFirstVideo({ userId: 'u1', locale: 'pt-BR', appUrl: 'https://example.com' });
     expect(pt.subject).not.toBe(en.subject);
+  });
+
+  it('appends a compliance footer with a signed one-click unsubscribe link + postal address', () => {
+    const out = renderCreateFirstVideo({ userId: 'u1', locale: 'en', appUrl: 'https://example.com' });
+    expect(out.html).toContain('/api/email/unsubscribe?token=');
+    expect(out.html).toContain('Unsubscribe');
+    // CAN-SPAM identity line + the physical postal address (env set in this suite).
+    expect(out.html).toContain('You’re receiving this because you started a Realtor account.');
+    expect(out.html).toContain('Av. Corrientes 1234');
+  });
+
+  it('uses voseo in the es-AR footer ("Para darte de baja")', () => {
+    const out = renderCreateFirstVideo({ userId: 'u1', locale: 'es-AR', appUrl: 'https://example.com' });
+    expect(out.html).toContain('Para darte de baja');
   });
 
   it('appends a compliance footer with a signed one-click unsubscribe link', () => {
@@ -624,22 +591,6 @@ describe('notify*: Resend send path (subject + plain-text alternative)', () => {
     __notifyResetForTests();
   });
 
-  it('notifySignInLink sends the localized subject and a host-free html/text', async () => {
-    await notifySignInLink({
-      to: 'agent@example.com',
-      url: 'https://example.com/api/auth/callback/resend?token=xyz',
-      locale: 'es-AR',
-    });
-    expect(sentEmails).toHaveLength(1);
-    const sent = sentEmails[0]!;
-    expect(sent.subject).toBe('Tu enlace para entrar a Realtor');
-    expect(String(sent.html)).toContain('Realtor');
-    expect(String(sent.subject)).not.toContain('opsprint');
-    expect(sent.text).toBeTruthy();
-    expect(String(sent.text)).toContain('callback/resend');
-    expect(String(sent.text)).not.toContain('<');
-  });
-
   it('notifyInvitation sends the localized subject + join URL in html and text', async () => {
     await notifyInvitation({
       to: 'agent@brokerage.com',
@@ -676,16 +627,6 @@ describe('notify*: Resend send path (subject + plain-text alternative)', () => {
       mockEnv.RESEND_API_KEY = 're_test_key';
       __notifyResetForTests();
     }
-  });
-
-  it('notifySubscriptionConfirmed renders the es-AR subject (localization wired)', async () => {
-    await notifySubscriptionConfirmed({
-      to: 'agent@example.com',
-      planName: 'Pro',
-      locale: 'es-AR',
-    });
-    expect(sentEmails).toHaveLength(1);
-    expect(sentEmails[0]!.subject).toBe('Ya estás en el plan Pro');
   });
 
   it('notifyVideoReady renders the es-AR subject (localization wired)', async () => {
@@ -855,8 +796,8 @@ describe('notify*: Resend send path (subject + plain-text alternative)', () => {
 
   // ── CAN-SPAM / RFC 8058 compliance: PROMOTIONAL nudges only ───────────────
 
-  it('notifySandboxNudge carries List-Unsubscribe + List-Unsubscribe-Post headers and an unsubscribe URL in html+text', async () => {
-    await notifySandboxNudge({
+  it('notifyCreateFirstVideo carries List-Unsubscribe + List-Unsubscribe-Post headers and an unsubscribe URL in html+text', async () => {
+    await notifyCreateFirstVideo({
       to: 'agent@example.com',
       userId: 'user-77',
       locale: 'en',
@@ -877,22 +818,6 @@ describe('notify*: Resend send path (subject + plain-text alternative)', () => {
     expect(String(sent.text)).toContain('/api/email/unsubscribe?token=');
     // CAN-SPAM: the physical postal address is in the footer (env set here).
     expect(String(sent.html)).toContain('Av. Corrientes 1234');
-  });
-
-  it('notifyCreateFirstVideo carries the List-Unsubscribe headers + unsubscribe URL', async () => {
-    await notifyCreateFirstVideo({
-      to: 'agent@example.com',
-      userId: 'user-88',
-      locale: 'es-AR',
-      appUrl: 'https://example.com',
-    });
-    expect(sentEmails).toHaveLength(1);
-    const sent = sentEmails[0]!;
-    const headers = sent.headers as Record<string, string>;
-    expect(headers['List-Unsubscribe']).toContain('/api/email/unsubscribe?token=');
-    expect(headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
-    // es-AR voseo footer copy.
-    expect(String(sent.html)).toContain('Para darte de baja');
   });
 
   it('TRANSACTIONAL sends (lead-arrived, welcome) carry NO unsubscribe footer or List-Unsubscribe headers', async () => {
@@ -945,17 +870,6 @@ describe('notify*: Resend send path (subject + plain-text alternative)', () => {
     expect(res).toMatchObject({ sent: true });
   });
 
-  it('notifySignInLink throws when Resend returns an error result', async () => {
-    resendErrorMode.fail = true;
-    await expect(
-      notifySignInLink({
-        to: 'agent@example.com',
-        url: 'https://example.com/api/auth/callback/resend?token=xyz',
-        locale: 'en',
-      }),
-    ).rejects.toThrow();
-  });
-
   it('notifyLeadArrived throws when Resend returns an error result', async () => {
     resendErrorMode.fail = true;
     await expect(
@@ -970,10 +884,10 @@ describe('notify*: Resend send path (subject + plain-text alternative)', () => {
     ).rejects.toThrow();
   });
 
-  it('notifySandboxNudge (promotional) throws when Resend returns an error result', async () => {
+  it('notifyCreateFirstVideo (promotional) throws when Resend returns an error result', async () => {
     resendErrorMode.fail = true;
     await expect(
-      notifySandboxNudge({
+      notifyCreateFirstVideo({
         to: 'agent@example.com',
         userId: 'user-77',
         locale: 'en',
@@ -1026,17 +940,6 @@ describe('notify*: CAN-SPAM fail-closed on missing postal address', () => {
     mockEnv.BUSINESS_POSTAL_ADDRESS = SET_ADDRESS;
   });
 
-  it('notifySandboxNudge does NOT send when BUSINESS_POSTAL_ADDRESS is unset', async () => {
-    mockEnv.BUSINESS_POSTAL_ADDRESS = undefined;
-    await notifySandboxNudge({
-      to: 'agent@example.com',
-      userId: 'user-77',
-      locale: 'en',
-      appUrl: 'https://example.com',
-    });
-    expect(sentEmails).toHaveLength(0);
-  });
-
   it('notifyCreateFirstVideo does NOT send when BUSINESS_POSTAL_ADDRESS is unset', async () => {
     mockEnv.BUSINESS_POSTAL_ADDRESS = undefined;
     await notifyCreateFirstVideo({
@@ -1046,18 +949,6 @@ describe('notify*: CAN-SPAM fail-closed on missing postal address', () => {
       appUrl: 'https://example.com',
     });
     expect(sentEmails).toHaveLength(0);
-  });
-
-  it('notifySandboxNudge DOES send (with the address in the footer) when it is set', async () => {
-    mockEnv.BUSINESS_POSTAL_ADDRESS = 'Realtor, Av. Corrientes 1234, C1043 CABA, Argentina';
-    await notifySandboxNudge({
-      to: 'agent@example.com',
-      userId: 'user-77',
-      locale: 'en',
-      appUrl: 'https://example.com',
-    });
-    expect(sentEmails).toHaveLength(1);
-    expect(String(sentEmails[0]!.html)).toContain('Av. Corrientes 1234');
   });
 
   it('notifyCreateFirstVideo DOES send (with the address in the footer) when it is set', async () => {
@@ -1090,133 +981,39 @@ describe('notify*: CAN-SPAM fail-closed on missing postal address', () => {
   });
 });
 
-// ── Upcoming renewal notice: never quote a number we cannot vouch for ────────
-// The email exists to stop the unannounced-renewal chargeback. That only works
-// if the figure is the customer's REAL charge, so the amount comes off the
-// Stripe invoice (coupon-aware, in the invoice's own currency) and is dropped
-// entirely when there is no invoice in hand.
-describe('notifyRenewalUpcoming', () => {
-  beforeEach(() => {
-    sentEmails.length = 0;
-    resendErrorMode.fail = false;
-    __notifyResetForTests();
-  });
+describe('notices about a visit', () => {
+  const visit = {
+    to: 'agent@example.com',
+    agentName: 'Ana',
+    timezone: 'America/Argentina/Buenos_Aires',
+    buyerName: 'Carla <b>',
+    listingLabel: 'San Telmo',
+    startAt: new Date('2027-03-02T02:30:00Z'),
+    appUrl: 'https://example.com',
+    brand: 'Mi Marca',
+  };
+  const kinds = ['request', 'reminder', 'outcome', 'buyer_not_told'] as const;
 
-  afterEach(() => {
-    __notifyResetForTests();
-  });
-
-  it('renders the invoice amount in the invoice currency, not a hardcoded $', async () => {
-    await notifyRenewalUpcoming({
-      to: 'agent@example.com',
-      locale: 'es-AR',
-      planName: 'Pro',
-      interval: 'year',
-      amount: { amountMinor: 179_000, currency: 'ars' },
-      renewsOn: new Date('2026-08-05T00:00:00.000Z'),
-    });
-    expect(sentEmails).toHaveLength(1);
-    const sent = sentEmails[0]!;
-    const html = String(sent.html);
-    // 1_790.00 ARS, formatted for es-AR (never "US$" and never a bare "$1790").
-    expect(html).toContain('1.790,00');
-    expect(html).not.toContain('US$');
-    expect(String(sent.subject)).toContain('2026');
-  });
-
-  it('formats a zero-decimal currency without inventing cents', async () => {
-    await notifyRenewalUpcoming({
-      to: 'agent@example.com',
-      locale: 'en',
-      planName: 'Solo',
-      interval: 'month',
-      // JPY has no minor unit: 5900 means ¥5,900, not ¥59.00.
-      amount: { amountMinor: 5_900, currency: 'jpy' },
-      renewsOn: new Date('2026-08-05T00:00:00.000Z'),
-    });
-    const html = String(sentEmails[0]!.html);
-    expect(html).toContain('5,900');
-    expect(html).not.toContain('59.00');
-  });
-
-  it('omits the figure entirely when no invoice amount is available', async () => {
-    await notifyRenewalUpcoming({
-      to: 'agent@example.com',
-      locale: 'en',
-      planName: 'Pro',
-      interval: 'year',
-      renewsOn: new Date('2026-08-05T00:00:00.000Z'),
-    });
-    const sent = sentEmails[0]!;
-    const text = String(sent.text);
-    expect(text).toContain('your Realtor Pro plan');
-    expect(text).toContain('exact amount in Billing');
-    // No currency symbol and no digits-with-decimals anywhere in the body.
-    expect(text).not.toMatch(/\d[.,]\d{2}/);
-  });
-
-  it('falls back to the no-amount copy for an unformattable currency', async () => {
-    await notifyRenewalUpcoming({
-      to: 'agent@example.com',
-      locale: 'pt-BR',
-      planName: 'Solo',
-      interval: 'month',
-      amount: { amountMinor: 5_900, currency: 'not-a-currency' },
-      renewsOn: new Date('2026-08-05T00:00:00.000Z'),
-    });
-    const text = String(sentEmails[0]!.text);
-    expect(text).toContain('seu plano Solo da Realtor');
-    expect(text).toContain('Faturamento');
-  });
-
-  it('names the plan generically when there is no plan label (custom accounts)', async () => {
-    await notifyRenewalUpcoming({
-      to: 'agent@example.com',
-      locale: 'es-AR',
-      planName: null,
-      interval: 'year',
-      renewsOn: new Date('2026-08-05T00:00:00.000Z'),
-    });
-    const text = String(sentEmails[0]!.text);
-    expect(text).toContain('tu plan de Realtor');
-  });
-
-  it('links to the recipient locale billing page and carries a text alternative', async () => {
-    await notifyRenewalUpcoming({
-      to: 'agent@example.com',
-      locale: 'pt-BR',
-      planName: 'Pro',
-      interval: 'month',
-      amount: { amountMinor: 17_900, currency: 'usd' },
-      renewsOn: new Date('2026-08-05T00:00:00.000Z'),
-      appUrl: 'https://example.com',
-    });
-    const sent = sentEmails[0]!;
-    expect(String(sent.html)).toContain(
-      'https://example.com/pt-BR/app/billing',
+  it.each(['en', 'es-AR', 'pt-BR'])('each kind says its own thing in %s', (locale) => {
+    const emails = kinds.map((kind) =>
+      buildViewingNoticeEmail({
+        ...visit,
+        kind,
+        locale,
+        undelivered: kind === 'buyer_not_told' ? '¡Confirmado! <i>' : null,
+      }),
     );
-    expect(String(sent.text)).toContain('/pt-BR/app/billing');
-    expect(String(sent.text)).not.toContain('<');
-  });
-
-  it('resolves to { sent: false } (no throw) when EMAIL_PROVIDER=resend is unconfigured', async () => {
-    mockEnv.RESEND_API_KEY = undefined;
-    process.env.EMAIL_PROVIDER = 'resend';
-    __notifyResetForTests();
-    try {
-      const res = await notifyRenewalUpcoming({
-        to: 'agent@example.com',
-        locale: 'en',
-        planName: 'Solo',
-        interval: 'month',
-        renewsOn: new Date('2026-08-05T00:00:00.000Z'),
-      });
-      expect(res).toEqual({ sent: false, skipped: 'no_client' });
-      expect(sentEmails).toHaveLength(0);
-    } finally {
-      delete process.env.EMAIL_PROVIDER;
-      mockEnv.RESEND_API_KEY = 're_test_key';
-      __notifyResetForTests();
+    expect(new Set(emails.map((e) => e.subject)).size).toBe(kinds.length);
+    for (const { subject, html } of emails) {
+      // The agenda at the day of the visit, where the agent is.
+      expect(html).toContain(`https://example.com/${locale}/app/agenda`);
+      expect(html).toContain('2027-03-0');
+      expect(html).toContain('Carla &lt;b&gt;');
+      expect(html).toContain('23:30');
+      expect(html).toContain('Mi Marca');
+      expect(`${subject}${html}`).not.toContain('Realtor');
+      expect(html).not.toMatch(/\b1\b.*\b2\b.*\b3\b/s);
     }
+    expect(emails[3]!.html).toContain('¡Confirmado! &lt;i&gt;');
   });
 });

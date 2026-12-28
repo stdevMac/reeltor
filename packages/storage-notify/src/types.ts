@@ -5,6 +5,8 @@ export interface ListingMeta {
   city?: string;
   country?: string;
   price: string;
+  /** Absent when unknown: the narration then names no operation. */
+  operationType?: 'sale' | 'rent' | 'temporary';
   currency?: string;
   beds?: number;
   baths?: number;

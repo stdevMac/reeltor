@@ -3,6 +3,8 @@ import type { Locale } from "@reeltor/i18n";
 import {
   detectLocale,
   detectOptOut,
+  isBareCancel,
+  detectViewingIntent,
   formatListingPrice,
   isChatLocale,
   isLocalBaseUrl,
@@ -16,21 +18,28 @@ import {
   type ChatLocale,
   type LlmClient,
 } from "@reeltor/conversation";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import {
   actorRecordPredicate,
   agentProfile,
   conversations,
   db,
+  followMergedLead,
   getSettings,
   insertOutbox,
   leads,
   listingPhotos,
   listings,
   messages,
+  inThreadWorkspace,
   resolveWorkspaceScope,
   setMemberAvailability,
+  countMemberUsage,
+  memberCapReached,
+  notifyMemberCapReached,
+  returnMemberUsage,
   users,
+  loadWhatsappPairing,
   videos,
   viewingFlowSessions,
   workspaceOrgId,
@@ -45,45 +54,66 @@ import {
   CAROUSEL_CARD_BODY_MAX_CHARS,
   type CarouselCard,
 } from "@reeltor/messaging";
-import {
+import { upcomingVisit,
+  closeChoice,
   computeOpenSlots,
-  findPendingOutcomeViewing,
+  lastSuggestion,
+  openChoice,
+  openViewingOffer,
   getOrCreateSchedulingSettings,
-  parseOutcomeReply,
-  recordViewingOutcome,
   requestViewing as requestViewingDb,
   buildViewingFlowPayload,
   parseViewingFlowReply,
 } from "@reeltor/scheduling";
 import {
+  excludeSamplesAndDrafts,
   getMarketProfile,
   isFieldPublic,
+  knownMarket,
   M2_TO_SQFT,
   projectPublic,
   publicListingTitle,
   rankListingsForLead,
   scoreLeadAgainstListing,
+  viewingLabelForBuyer,
 } from "@reeltor/listings";
-import { publicAssetUrl, putObject } from "@reeltor/storage-notify/r2";
 import {
-  appLink,
+  channelMediaUrl,
+  putObject,
+} from "@reeltor/storage-notify/r2";
+import {
+  viewingLink,
   notifyEscalation,
 } from "@reeltor/storage-notify/notify";
-import { ConversationHandlerPolicy } from "./conversation-policy";
+import { type FollowedListing, ConversationHandlerPolicy } from "./conversation-policy";
 import { createDrizzleConversationLookup } from "./conversation-lookup-drizzle";
+import { inThreadOf, locateThread } from "./thread-holder";
 import { decideViewing as decideViewingCore } from "./viewing-policy";
+import type { AgentAlert } from "./agent-alerts";
+import type { AlertEmail } from "./formatter";
+import { buyerOwnWords } from "./buyer-turn-text";
+import type { SentMeta } from "./policy";
 import {
   Engine,
   HUMAN_CADENCE_JITTER,
+  type AgentIdentity,
   type ContextLabelForBuyer,
+  type EngineOptions,
   type RelayTranslator,
 } from "./engine";
-import { isNoneOfTheseReply } from "@reeltor/conversation";
-import {
+import { isNoneOfTheseReply, pickedListingIndex } from "@reeltor/conversation";
+import { type ActiveListingSummary,
   extractListingSlugFromText,
   listAgentActiveListings,
+  listingsNamedIn,
+  listingsToName,
+  backToCurrent,
+  namesThisOne,
+  otherListingsMeant,
   resolveConversationListing,
   resolveListingIdFromSlug,
+  rosterLabel,
+  rosterLabels,
   selectListingFromReply,
 } from "./listing-anchor";
 import { LeadExtractor } from "./lead-extractor";
@@ -93,12 +123,14 @@ import {
   MAX_INBOUND_MEDIA_BYTES,
   type StoredMedia,
 } from "./media-store";
+import { createOutcomeInterceptor } from "./viewing-outcome-reply";
 import { DrizzleMessageRecorder } from "./message-recorder";
 import { DrizzleConversationStorage } from "./storage-drizzle";
 import type { EscalationPolicy } from "./policy";
 import { e164ToJid, type WhatsappTransport } from "./transport/index";
 import { EscalationRateMonitor, alertMalformedLlmOutput } from "./ai-alerts";
 import type { Logger } from "pino";
+import { FALLBACK_BUYER } from "../viewing-sweep";
 import { resolveWaServiceAccess } from "./subscription-gate";
 
 type ConversationCreditScope = { userId: string; orgId: string | null };
@@ -126,8 +158,12 @@ export async function resolveConversationCreditScope(
     .from(conversations)
     .where(
       and(
-        eq(conversations.userId, assignedUserId),
-        eq(conversations.buyerJid, buyerJid),
+        inThreadWorkspace()
+          ? await ownThread(assignedUserId, buyerJid)
+          : and(
+              eq(conversations.userId, assignedUserId),
+              eq(conversations.buyerJid, buyerJid),
+            ),
       ),
     )
     .limit(2);
@@ -157,13 +193,14 @@ async function resolveRecordedMessageCreditScope(
   return row;
 }
 
-export interface AgentEngineDeps {
+type RequiredIdentity = "agentLocale" | "agentWorkOwnJid" | "agentPersonalJid";
+
+export interface AgentEngineDeps
+  extends Pick<AgentIdentity, RequiredIdentity>,
+    Partial<Omit<AgentIdentity, RequiredIdentity>> {
+  /** The identity as saved right now; the fields here are where it starts. */
+  loadIdentity?: () => Promise<AgentIdentity>;
   userId: string;
-  agentLocale: Locale;
-  /** IANA timezone for escalation timestamps (agent market clock). */
-  agentTimezone?: string | null;
-  agentWorkOwnJid: string;
-  agentPersonalJid: string;
   transport: WhatsappTransport;
   /** Null when no model is configured: replies use the no-model fallback. */
   llm: LlmClient | null;
@@ -178,18 +215,10 @@ export interface AgentEngineDeps {
   /** ESC-4: buyer-preference resolver for the escalation summary. */
   leadPrefsForBuyer?: (buyerJid: string) => Promise<import('./lead-prefs-drizzle').EscalationPrefs | null>;
   onError?: (err: unknown) => void;
-  /** Email address to send usage warnings to. If absent, warnings are skipped. */
-  agentEmail?: string;
   /** Monthly message grant for usage % calculation. If absent, warnings are skipped. */
   monthlyMessageGrant?: number;
-  /** Agent display name → buyer-facing holding message (ESC-3). */
-  agentName?: string;
-  /** 0115: assistant display name for first-contact disclosure prefixes. */
-  aiName?: string | null;
   /** App base URL → escalation deep-link (ESC-4). */
   appUrl?: string;
-  /** Same-number agent → route escalation out-of-band (ESC-1 / Decision B). */
-  sameNumberMode?: boolean;
   /** Approved template for 131047 outside-window personal pings. */
   escalationTemplate?: { name: string; language: string } | null;
   /** Inbox base URL for the out-of-band escalation email CTA. */
@@ -219,9 +248,11 @@ export interface AgentEngineDeps {
    * Omit in tests (→ always ping immediately — today's default behaviour).
    */
   enqueueDeferredEscalation?: (
-    job: { userId: string; summary: string },
+    job: AgentAlert,
     deferUntil: number,
   ) => Promise<void>;
+  /** The engine of a teammate, started if need be. */
+  engineOf?: (userId: string) => Promise<Engine | null>;
 }
 
 /**
@@ -231,6 +262,22 @@ export interface AgentEngineDeps {
  * Override via WA_BUYER_DAILY_CAP; defaults to 40 (a generous real-buyer cadence).
  */
 const WA_BUYER_DAILY_CAP = Number(process.env.WA_BUYER_DAILY_CAP) || 40;
+
+/** "2026-03-14 22:30" on the agent's clock, or marked as UTC without one. */
+export function noteTime(at: Date, timeZone: string | null): string {
+  try {
+    if (timeZone) {
+      return new Intl.DateTimeFormat("sv-SE", {
+        timeZone,
+        dateStyle: "short",
+        timeStyle: "short",
+      }).format(at);
+    }
+  } catch {
+    // An unknown zone reads as none.
+  }
+  return `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
 
 /** PIPE-08: YYYY-MM-DD in an IANA timezone (falls back to UTC on invalid). */
 export function calendarDayInTimezone(
@@ -342,18 +389,16 @@ function agentWhenText(
  * (apps/web/src/app/api/listings/[id]/viewings/route.ts) so an in-chat AI hold
  * reaches the agent through the identical durable path.
  *
- * Channel choice: a hold created over WhatsApp means the agent HAS a live
- * WhatsApp session, so the personal-number ping is the right (and free)
- * channel and we deliberately do NOT also email. When there is no personal
- * number, handleViewingNotification returns early with nothing sent
+ * Channel choice: the caller passes the personal number only while the agent's
+ * WhatsApp works, and then the ping is the right (and free) channel and we
+ * deliberately do NOT also email. Without a personal number,
+ * handleViewingNotification returns early with nothing sent
  * (viewing-notify-subscriber.ts), so the email block becomes the only channel
  * and is attached instead.
  *
- * The email block additionally requires a buyer name: the worker's
- * parseViewingNotificationOutboxPayload rejects an email block with an empty
- * buyerName, and 'viewing-notification' is an indefinite-retry topic, so
- * emitting one would wedge the row forever. The WhatsApp copy tolerates a null
- * buyerName, so the notification half is always emitted.
+ * The email block needs a non-empty buyer name (the worker's
+ * parseViewingNotificationOutboxPayload rejects it otherwise, and this topic
+ * retries forever), so a buyer without a name gets the generic label.
  */
 export function buildAgentNewRequestOutboxEvent(input: AgentNewRequestInput): {
   topic: "viewing-notification";
@@ -388,7 +433,11 @@ export function buildAgentNewRequestOutboxEvent(input: AgentNewRequestInput): {
     emailDelivery?: { state: "pending"; idempotencyKey: string };
   };
 } {
-  const inboxHref = appLink(input.appUrl, input.ownerLocale, "/app/inbox");
+  const inboxHref = viewingLink(
+    input.appUrl,
+    input.ownerLocale,
+    input.startAt,
+  );
   const agentPersonalJid = e164ToJid(input.personalE164);
   const agentLocale: "en" | "es-AR" | "pt-BR" =
     input.ownerLocale === "es-AR" || input.ownerLocale === "pt-BR"
@@ -396,8 +445,7 @@ export function buildAgentNewRequestOutboxEvent(input: AgentNewRequestInput): {
       : "en";
   const dedupeKey = `viewing-request_${input.viewingId}`;
   const emailTo = input.ownerEmail;
-  const emailBuyerName = input.buyerName;
-  const needsEmail = !agentPersonalJid && !!emailTo && !!emailBuyerName;
+  const emailBuyerName = input.buyerName?.trim() || FALLBACK_BUYER[agentLocale];
   return {
     topic: "viewing-notification",
     dedupeKey,
@@ -414,7 +462,7 @@ export function buildAgentNewRequestOutboxEvent(input: AgentNewRequestInput): {
         agentTimezone: input.agentTimezone,
         locale: input.ownerLocale,
       },
-      ...(needsEmail && emailTo && emailBuyerName
+      ...(!agentPersonalJid && emailTo
         ? {
             email: {
               to: emailTo,
@@ -470,7 +518,9 @@ export function pickDeliverableVideoKey(row: {
   return row.whatsappKey ?? row.masterKey ?? null;
 }
 
-export function buildAgentEngine(deps: AgentEngineDeps): Engine {
+export function buildAgentEngine(initial: AgentEngineDeps): Engine {
+  /** Everything below reads the identity from here when it needs it. */
+  const deps = { ...initial };
   const storage = new DrizzleConversationStorage(deps.userId);
   const recorder = new DrizzleMessageRecorder(deps.userId);
   const lookup = createDrizzleConversationLookup(deps.userId);
@@ -479,7 +529,7 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
   // to short-circuit translation in the common single-market case. Hoisted above
   // the policy so loadDisambiguation can use it as the disambiguation-question
   // locale fallback.
-  const agentMarketLocale: ChatLocale =
+  const agentMarketLocale = (): ChatLocale =>
     deps.agentLocale === "es-AR"
       ? "es"
       : deps.agentLocale === "pt-BR"
@@ -497,13 +547,19 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
     // Returns null (→ escalate) when there's no conv, the thread is already
     // anchored, or the agent has ≤1 active listing. The question is rendered in
     // the buyer's stored locale, falling back to the agent's market locale.
+    hasVisitAhead: (buyerJid) => hasVisitAhead(deps.userId, buyerJid),
+    timesOffered: async (conversationId, listingId) =>
+      (await openViewingOffer(conversationId, listingId)) !== null,
     loadDisambiguation: async (buyerJid) => {
       const [conv] = await db
         .select({
+          id: conversations.id,
           listingId: conversations.listingId,
           buyerLocale: conversations.buyerLocale,
+          autonomyLevel: agentProfile.autonomyLevel,
         })
         .from(conversations)
+        .leftJoin(agentProfile, eq(agentProfile.userId, conversations.userId))
         .where(
           and(
             eq(conversations.userId, deps.userId),
@@ -516,19 +572,26 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
       if (roster.length <= 1) return null;
       const locale = isChatLocale(conv.buyerLocale)
         ? conv.buyerLocale
-        : agentMarketLocale;
+        : agentMarketLocale();
       return {
         locale,
-        listings: roster.map((r) => ({
-          label: r.neighborhood ?? r.addressPublicPart ?? r.slug,
+        autonomyLevel: conv.autonomyLevel === "suggest" ? "suggest" : "auto",
+        listings: rosterLabels(roster, locale).map((label, i) => ({
+          id: roster[i]!.id,
+          label,
         })),
+        asked: (await openListingQuestion(conv.id))?.length ?? null,
       };
     },
+    followNamedListing: (buyerJid, ownWords) =>
+      followNamedListing(deps.userId, buyerJid, ownWords),
     countActiveListings: async () => {
       const roster = await listAgentActiveListings(deps.userId, 2);
       return roster.length;
     },
-    loadPortfolio: async ({ userId, buyerJid, excludeListingId, locale }) => {
+    // What this agent offers, also in a thread about a teammate's listing.
+    loadPortfolio: async ({ buyerJid, excludeListingId, locale }) => {
+      const { userId } = deps;
       const roster = await listAgentActiveListings(userId);
       const others = roster.filter((r) => r.id !== excludeListingId);
       if (others.length === 0) return [];
@@ -539,24 +602,30 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
       // Deterministic, explainable ranking: reuse the SAME scorer the leads
       // matching panel uses, against this buyer's already-extracted preferences.
       // No embeddings: the agent must be able to see why a property was offered.
-      const [lead] = await db
+      const [byAddress] = await db
         .select()
         .from(leads)
         .where(and(eq(leads.userId, userId), eq(leads.buyerJid, buyerJid)))
         .limit(1);
+      const lead = byAddress && (await followMergedLead(db, byAddress));
       const ranked = lead
         ? rows
             .map((l) => ({ l, score: scoreLeadAgainstListing(l, lead).total }))
             .sort((a, b) => b.score - a.score)
             .map((r) => r.l)
         : rows;
+      const [agent] = await db
+        .select({ market: agentProfile.market })
+        .from(agentProfile)
+        .where(eq(agentProfile.userId, userId))
+        .limit(1);
       const intl = locale === "es" ? "es-AR" : locale === "pt" ? "pt-BR" : "en";
       return ranked.slice(0, MAX_PORTFOLIO_CANDIDATES).map((l) => {
-        const sqft = getMarketProfile(l.market).areaUnit === "sqft";
+        const sqft = getMarketProfile(knownMarket(l.market, agent?.market)).areaUnit === "sqft";
         const area = l.m2 == null ? null : sqft ? Math.round(l.m2 * M2_TO_SQFT) : l.m2;
         return {
           id: l.id,
-          label: publicListingTitle(projectPublic(l)),
+          label: publicListingTitle(projectPublic(l), intl),
           operation: isFieldPublic("operationType", l.fieldVisibility)
             ? l.operationType
             : null,
@@ -565,7 +634,12 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
             : null,
           priceText:
             isFieldPublic("priceCents", l.fieldVisibility) && l.priceCents != null
-              ? formatListingPrice(l.priceCents, l.currency ?? "USD", intl)
+              ? formatListingPrice(
+                  l.priceCents,
+                  l.currency ?? "USD",
+                  intl,
+                  isFieldPublic("operationType", l.fieldVisibility) ? l.operationType : null,
+                )
               : null,
           beds: isFieldPublic("beds", l.fieldVisibility) ? l.beds : null,
           baths: isFieldPublic("baths", l.fieldVisibility) ? l.baths : null,
@@ -596,17 +670,23 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
     // booking route. Before this, only the public page notified, so an AI hold
     // could expire (holdExpiryHours, default 24h) before the agent ever learned
     // a buyer had asked to visit.
-    decideViewing: (args) =>
-      decideViewingCore(
+    decideViewing: async (args) => {
+      let sentMeta: SentMeta | undefined;
+      let offer: Awaited<ReturnType<typeof openViewingOffer>> = null;
+      let settled = false;
+      const decision = await decideViewingCore(
         {
           userId: args.userId,
           buyerJid: args.buyerJid,
           conversationId: args.conversationId,
           listingId: args.listingId,
           text: args.text,
+          wantsToVisit: args.wantsToVisit,
         },
         {
           locale: args.locale,
+          bookedVisit: async (conversationId, listingId) =>
+            conversationId ? upcomingVisit(conversationId, listingId) : null,
           acceptsViewings: (listingId) =>
             listingAcceptsActiveViewings(listingId),
           timezone: async (userId) => {
@@ -619,41 +699,26 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
           },
           computeOpenSlots: (userId) => computeOpenSlots(userId),
           settings: (userId) => getOrCreateSchedulingSettings(userId),
-          lastOfferedSlots: async (conversationId) => {
-            if (!conversationId) return null;
-            const [c] = await db
-              .select({ offer: conversations.pendingViewingOffer })
-              .from(conversations)
-              .where(eq(conversations.id, conversationId))
-              .limit(1);
-            const offer = c?.offer as
-              | {
-                  slots?: { startAt: string; endAt: string }[];
-                  offeredAt?: string;
-                }
-              | null
-              | undefined;
-            if (!offer?.slots?.length || !offer.offeredAt) return null;
-            // Expire stale offers (older than 60 min) so a much-later stray
-            // number can't book.
-            if (
-              Date.now() - new Date(offer.offeredAt).getTime() >
-              60 * 60 * 1000
-            )
-              return null;
-            return offer.slots;
+          openOffer: async (conversationId, listingId) => {
+            offer = await openViewingOffer(conversationId, listingId);
+            return offer;
           },
-          rememberOffer: async (conversationId, slots) => {
-            if (!conversationId) return;
-            await db
-              .update(conversations)
-              .set({
-                pendingViewingOffer: {
-                  slots,
-                  offeredAt: new Date().toISOString(),
-                },
-              })
-              .where(eq(conversations.id, conversationId));
+          listingName: async (listingId) => {
+            const [row] = listingId
+              ? await db
+                  .select()
+                  .from(listings)
+                  .where(eq(listings.id, listingId))
+                  .limit(1)
+              : [];
+            return row
+              ? viewingLabelForBuyer(row, false, chatToCatalogLocale(args.locale))
+              : null;
+          },
+          onOffer: (slots) => {
+            sentMeta = {
+              choices: { of: "times", listingId: args.listingId, slots },
+            };
           },
           requestViewing: async (a) => {
             // Load the notification's presentation data BEFORE the booking
@@ -673,6 +738,10 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
               .from(users)
               .where(eq(users.id, a.userId))
               .limit(1);
+            // The visit is on the calendar of the listing's agent, who may be a
+            // teammate with a setup of their own.
+            const onWhatsapp =
+              (await loadWhatsappPairing(a.userId)).noticesTo === "whatsapp";
             const [listingRow] = a.listingId
               ? await db
                   .select({ label: listings.addressPublicPart })
@@ -686,12 +755,19 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
               owner?.locale === "en"
                 ? owner.locale
                 : null;
+            const [conv] = a.conversationId
+              ? await db
+                  .select({ buyerName: conversations.buyerName })
+                  .from(conversations)
+                  .where(eq(conversations.id, a.conversationId))
+                  .limit(1)
+              : [];
             const res = await requestViewingDb({
               userId: a.userId,
               listingId: a.listingId,
               conversationId: a.conversationId,
               buyerJid: a.buyerJid,
-              buyerName: null,
+              buyerName: conv?.buyerName ?? null,
               buyerWhatsappE164: null,
               startAt: a.startAt,
               endAt: a.endAt,
@@ -710,7 +786,9 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
                     buyerName: viewing.buyerName,
                     startAt: a.startAt,
                     endAt: a.endAt,
-                    personalE164: profile?.personalE164 ?? null,
+                    personalE164: onWhatsapp
+                      ? (profile?.personalE164 ?? null)
+                      : null,
                     agentDisplayName: profile?.displayName ?? null,
                     agentTimezone: profile?.timezone ?? null,
                     ownerLocale,
@@ -720,15 +798,10 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
                 );
               },
             });
-            // Clear the pending offer after a successful book so a repeated
-            // number can't double-book.
-            if (res.ok && a.conversationId) {
-              await db
-                .update(conversations)
-                .set({ pendingViewingOffer: null })
-                .where(eq(conversations.id, a.conversationId));
-            }
-            return { ok: res.ok };
+            // A repeated number must not book again.
+            if (res.ok && offer) await closeChoice(offer.messageId);
+            settled = res.ok;
+            return res.ok ? { ok: true } : { ok: false, reason: res.reason };
           },
           // Outbound Flow is shipped; inbound nfm_reply is not wired through
           // KapsoTransport.dispatchInbound yet. Offering a Flow the engine
@@ -747,11 +820,11 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
               .limit(1);
             const [listingRow] = args.listingId
               ? await db
-                  .select({ label: listings.addressPublicPart })
+                  .select()
                   .from(listings)
                   .where(eq(listings.id, args.listingId))
                   .limit(1)
-              : [{ label: null as string | null }];
+              : [];
             const flowLocale =
               args.locale === 'pt' ? 'pt' : args.locale === 'en' ? 'en' : 'es';
             await db.insert(viewingFlowSessions).values({
@@ -770,7 +843,9 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
               flowId,
               flowToken: token,
               locale: flowLocale,
-              listingLabel: listingRow?.label ?? null,
+              listingLabel: listingRow
+                ? viewingLabelForBuyer(listingRow, false, flowLocale)
+                : null,
               timezone: profile?.tz ?? 'UTC',
               slots,
             });
@@ -783,7 +858,11 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
             }
           },
         },
-      ),
+      );
+      return decision?.kind === "answer"
+        ? { ...decision, sentMeta, settled }
+        : decision;
+    },
   });
 
   const policy: EscalationPolicy = realPolicy;
@@ -797,14 +876,17 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
   // WhatsApp case too (when the personal number is outside WhatsApp's 24h
   // window). In same-number mode it's the only delivery channel; in
   // distinct-number mode the engine tries WhatsApp first and falls back here.
-  const outOfBandEscalate = deps.agentEmail
-    ? async (summary: string) => {
+  const outOfBandEscalate = deps.agentEmail || deps.loadIdentity
+    ? async (email: AlertEmail, buyerJid: string) => {
+        if (!deps.agentEmail) throw new Error("the agent has no email");
         await notifyEscalation({
-          to: deps.agentEmail!,
+          to: deps.agentEmail,
           agentDisplayName: deps.agentName ?? "",
           agentLocale: deps.agentLocale as "en" | "es-AR" | "pt-BR",
-          buyerName: null,
-          summaryText: summary,
+          buyerName: await loadBuyerName(
+            await ownThread(deps.userId, buyerJid),
+          ),
+          ...email,
           // Locale-prefixed: the escalation email link must resolve directly
           // to [locale]/app/inbox rather than rely on the middleware cookie
           // back-fill (absent on a fresh device opening the email).
@@ -825,18 +907,23 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
     const buyerLocale = await resolveBuyerLocale(
       deps.userId,
       buyerJid,
-      agentMarketLocale,
+      agentMarketLocale(),
     );
     return translateAgentReply({
       agentReply,
       buyerLocale,
       llm: deps.llm,
-      agentMarketLocale,
+      agentMarketLocale: agentMarketLocale(),
       onError: deps.onError,
     });
   };
 
-  // Open-source unlimited billing adapter: verifies workspace access only.
+  // Counts the replies the model wrote against the monthly cap a manager can
+  // set for an agent. Nothing else limits them.
+  const aiReplyOf = async (buyerJid: string) => ({
+    ...(await resolveConversationCreditScope(deps.userId, buyerJid)),
+    kind: "message" as const,
+  });
   const billing = {
     preflight: async (_buyerJid: string, _resolvedListingId?: string | null) => {},
     balance: async (_buyerJid: string) => Number.MAX_SAFE_INTEGER,
@@ -845,8 +932,18 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
       await assertWaServiceAccess(scope);
     },
     spend: async (_refId: string, _buyerJid: string) => {},
-    reserve: async (_refId: string, _buyerJid: string): Promise<boolean> => true,
-    refund: async (_refId: string, _buyerJid: string) => {},
+    reserve: async (refId: string, buyerJid: string): Promise<boolean> => {
+      if (!deps.llm || deps.isDemo) return true;
+      const reply = await aiReplyOf(buyerJid);
+      const { allowed } = await countMemberUsage(reply);
+      if (allowed) return true;
+      await notifyMemberCapReached(reply.userId, "message");
+      // The agent said yes to this one, and the model has already written it.
+      return refId.startsWith("wa-approved:");
+    },
+    refund: async (_refId: string, buyerJid: string) => {
+      if (deps.llm && !deps.isDemo) await returnMemberUsage(await aiReplyOf(buyerJid));
+    },
     confirm: async (_refId: string, _buyerJid: string) => {},
     nextAttemptRef: async (refId: string) => refId,
   };
@@ -866,6 +963,11 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
     : deps.commandRedis
       ? async (buyerJid: string) => {
           try {
+            // Before the model runs: a reply over the cap would not be sent.
+            if (deps.llm && (await memberCapReached(await aiReplyOf(buyerJid)))) {
+              await notifyMemberCapReached(deps.userId, "message");
+              return false;
+            }
             const [tzRow] = await db
               .select({ tz: agentProfile.timezone })
               .from(agentProfile)
@@ -883,6 +985,25 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
       : undefined;
 
   return new Engine({
+    loadIdentity:
+      deps.loadIdentity &&
+      (async () => {
+        const saved = await deps.loadIdentity!();
+        Object.assign(deps, saved);
+        return saved;
+      }),
+    engineHolding: async (buyer) => {
+      const thread = await locateThread(deps.userId, buyer);
+      if (!thread || thread.holder === deps.userId) return null;
+      return {
+        engine:
+          (await deps.engineOf?.(thread.holder).catch((err: unknown) => {
+            deps.onError?.(err);
+            return null;
+          })) ?? null,
+      };
+    },
+    inThreadOf: (buyer, work) => inThreadOf(deps.userId, buyer, work),
     transport: deps.transport,
     storage,
     messages: recorder,
@@ -899,29 +1020,14 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
       });
       return "ok";
     },
-    // Post-viewing outcome capture. The prompt asks a numbered question on the
-    // agent's personal number; this consumes an unambiguous answer and writes
-    // it. Anything else returns false and the message continues to the normal
-    // relay/takeover parsing, so the command channel is not narrowed.
-    interceptCommand: async (text: string) => {
-      const outcome = parseOutcomeReply(text);
-      if (!outcome) return false;
-      const pending = await findPendingOutcomeViewing(deps.userId, new Date());
-      if (!pending) return false;
-      const scope = await resolveWorkspaceScope(deps.userId);
-      const result = await recordViewingOutcome({
-        viewingId: pending.id,
-        scope,
-        outcome,
-        source: 'agent_whatsapp',
-      });
-      return result !== null;
-    },
+    interceptCommand: createOutcomeInterceptor(deps.userId),
     // A4: inject locale detection so buyerLocale is persisted on first inbound.
     // Uses the agent's market locale as the fallback prior (same as the policy)
     // so a terse first message still picks the right language.
-    detectLocale: (text) =>
-      detectLocale(text, { priorLocale: agentMarketLocale }),
+    detectLocale: (text, prior) =>
+      detectLocale(text, { priorLocale: prior ?? agentMarketLocale() }),
+    storedLocale: (buyerJid) =>
+      resolveBuyerLocale(deps.userId, buyerJid, agentMarketLocale()),
     // FIX 1 (CAN-SPAM): text-first opt-out detection run BEFORE the mode
     // early-return so a STOP/BAJA on an escalated/taken_over/paused thread is
     // honored (the policy's own opt-out check only runs on the 'auto' path).
@@ -932,6 +1038,8 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
     // DemoConversationPolicy converts it to a reset. The thread stays auto;
     // demo never escalates/opts-out, so the hard path has no other purpose here.
     detectOptOut: deps.isDemo ? undefined : (text) => detectOptOut(text),
+    cancelsVisit: async (buyerJid, text) =>
+      isBareCancel(text) && (await hasVisitAhead(deps.userId, buyerJid)),
     // WA-c (L48): cheap dedup probe run BEFORE processInboundMedia so a
     // redelivered media message (Kapso retry / pub-sub-plus-backlog double
     // delivery) short-circuits without re-downloading the blob to R2 or
@@ -947,8 +1055,7 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
         .innerJoin(conversations, eq(messages.conversationId, conversations.id))
         .where(
           and(
-            eq(conversations.userId, deps.userId),
-            eq(conversations.buyerJid, buyerJid),
+            await ownThread(deps.userId, buyerJid),
             eq(messages.waMessageId, providerMessageId),
           ),
         )
@@ -1006,7 +1113,7 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
           // when the denied non-STOP inbound is intentionally not recorded.
           ...(ctx.complianceOnly ? { put: async () => {} } : {}),
         });
-      } else if (mediaId && deps.transport.downloadMedia) {
+      } else if (mediaId && (ctx.downloadMedia ?? deps.transport.downloadMedia)) {
         // Meta Cloud API and Telegram emit `media.url = null` + `media.mediaId`,
         // requiring a 2-step authenticated download via the active transport.
         try {
@@ -1015,7 +1122,9 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
             !Number.isFinite(media.sizeBytes) ||
             media.sizeBytes <= MAX_INBOUND_MEDIA_BYTES
           ) {
-            const downloaded = await deps.transport.downloadMedia(mediaId);
+            const downloaded = await (ctx.downloadMedia
+              ? ctx.downloadMedia(mediaId)
+              : deps.transport.downloadMedia!(mediaId));
             const buf = downloaded.buffer;
             if (buf.length > 0 && buf.length <= MAX_INBOUND_MEDIA_BYTES) {
               const effectiveMime = downloaded.mimeType ?? media.mimeType;
@@ -1165,20 +1274,14 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
       if (!profile?.enabled || !deps.appUrl) return [];
       const scope = await resolveWorkspaceScope(deps.userId);
       const rows = await db
-        .select({
-          id: listings.id,
-          slug: listings.slug,
-          addressPublicPart: listings.addressPublicPart,
-          neighborhood: listings.neighborhood,
-          priceCents: listings.priceCents,
-          currency: listings.currency,
-        })
+        .select()
         .from(listings)
         .where(
           and(
             actorRecordPredicate(scope, listings),
-            eq(listings.status, "active"),
-            eq(listings.isSample, false),
+            // Each card links to the public page, which only these have.
+            excludeSamplesAndDrafts(listings),
+            isNotNull(listings.publicSlug),
           ),
         )
         .orderBy(asc(listings.createdAt))
@@ -1192,14 +1295,11 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
         ? chatToCatalogLocale(locale)
         : deps.agentLocale;
       const cards: CarouselCard[] = [];
-      for (const row of rows) {
-        const photos = await listPublicPhotos(row.id);
+      for (const row of rows.map(projectPublic)) {
+        const photos = await listPublicPhotos(row.id, 1);
         const cover = photos[0]?.url;
         if (!cover) continue; // a card with no image is not a card
-        const label =
-          row.neighborhood?.trim() ||
-          row.addressPublicPart?.trim() ||
-          row.slug;
+        const label = rosterLabel(row, uiLocale);
         const price =
           row.priceCents !== null
             ? ` · ${row.currency} ${Math.round(row.priceCents / 100).toLocaleString(uiLocale)}`
@@ -1209,7 +1309,7 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
           headerUrl: cover,
           bodyText: `${label}${price}`.slice(0, CAROUSEL_CARD_BODY_MAX_CHARS),
           ctaLabel: CAROUSEL_CTA_LABEL[deps.agentLocale],
-          ctaUrl: `${deps.appUrl.replace(/\/+$/, "")}/${uiLocale}/p/${row.slug}`,
+          ctaUrl: `${deps.appUrl.replace(/\/+$/, "")}/${uiLocale}/p/${row.publicSlug}`,
         });
       }
       return cards;
@@ -1221,7 +1321,19 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
         orgId === null
           ? and(eq(leads.userId, deps.userId), sql`${leads.orgId} IS NULL`)
           : eq(leads.orgId, orgId);
-      const stamped = `[${new Date().toISOString().slice(0, 16).replace("T", " ")}] ${note}`;
+      const [byAddress] = await db
+        .select()
+        .from(leads)
+        .where(and(identity, eq(leads.buyerJid, buyerJid)))
+        .limit(1);
+      if (!byAddress) return false;
+      const lead = await followMergedLead(db, byAddress);
+      const [profile] = await db
+        .select({ tz: agentProfile.timezone })
+        .from(agentProfile)
+        .where(eq(agentProfile.userId, deps.userId))
+        .limit(1);
+      const stamped = `[${noteTime(new Date(), profile?.tz ?? null)}] ${note}`;
       // Newest-last, and bounded: keep the trailing 4000 characters so a chatty
       // agent can never grow one jsonb value without limit.
       const rows = await db
@@ -1240,7 +1352,7 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
           )`,
           lastUpdatedAt: new Date(),
         })
-        .where(and(identity, eq(leads.buyerJid, buyerJid)))
+        .where(eq(leads.id, lead.id))
         .returning({ id: leads.id });
       return rows.length > 0;
     },
@@ -1310,55 +1422,36 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
       const [conv] = await db
         .select({ id: conversations.id, listingId: conversations.listingId })
         .from(conversations)
-        .where(
-          and(
-            eq(conversations.userId, agentUserId),
-            eq(conversations.buyerJid, buyerJid),
-          ),
-        )
+        .where(await ownThread(agentUserId, buyerJid))
         .limit(1);
       if (!conv || conv.listingId) return null; // no conv or already anchored
       const roster = await listAgentActiveListings(agentUserId);
       if (roster.length <= 1) return null; // single-listing path handles it
-      // D2 (conservative anchoring): only treat a bare number / neighborhood as
-      // a SELECTION if we actually asked. In the unanchored-multi state the only
-      // outbound the AI ever sends is the disambiguation question, so a prior
-      // 'out' message means the buyer is replying to it. Without this gate a
-      // buyer's FIRST message of "2 ambientes"-style text could wrongly anchor
-      // the thread to the wrong property forever (anchoring is permanent).
-      const [priorOut] = await db
-        .select({ id: messages.id })
-        .from(messages)
-        .where(
-          and(
-            eq(messages.conversationId, conv.id),
-            eq(messages.direction, "out"),
-          ),
-        )
-        .limit(1);
-      if (!priorOut) return null; // we haven't asked yet → don't anchor on a stray number
-      // A "none of these" reply is explicitly NOT a selection: anchoring on it
-      // would bind the thread to a property the buyer just rejected, and
-      // anchoring is permanent. Leave the thread unanchored so the policy's
-      // escape-hatch branch escalates.
-      if (isNoneOfTheseReply(text)) return null;
-      return selectListingFromReply(text, roster);
+      // Only an answer to the question is a choice. Otherwise "2 ambientes", or
+      // the "2" that tells the agent how many are coming, would set the listing.
+      const shown = await openListingQuestion(conv.id, { arriving: true });
+      if (!shown || isNoneOfTheseReply(text, shown.length)) return null;
+      const picked = pickedListingIndex(text, shown.length);
+      if (picked === undefined) return selectListingFromReply(text, roster);
+      // The numbers are those of the question, whatever was listed since.
+      const id = picked === null ? null : shown[picked];
+      return roster.some((r) => r.id === id) ? id! : null;
     },
     // C3: resolve up to `count` public photo URLs (cover first) for the buyer's
     // anchored listing. DB/R2-coupled, so it lives here in the composition layer
     // — the Engine core carries no @reeltor/db / @reeltor/pipeline dependency.
     // Returns [] when the conversation has no anchored listing or the listing
     // has no public, publicly-resolvable photos (→ the engine escalates).
-    resolveListingPhotos: async (buyerJid, count) => {
+    resolveListingPhotos: async (buyerJid, count, about) => {
       if (count <= 0) return [];
-      const listingId = await resolveAnchoredListingId(deps.userId, buyerJid);
+      const listingId =
+        about ?? (await resolveAnchoredListingId(deps.userId, buyerJid));
       if (!listingId) return [];
       // Mirror the public gallery (services.ts): only isPublic photos, cover
       // first by orderIndex, preferring the touched-up render when present.
+      if (!deps.isDemo) return listPublicPhotos(listingId, count);
       const all = await listPublicPhotos(listingId);
       if (all.length === 0) return [];
-
-      if (!deps.isDemo) return all.slice(0, count);
 
       // Demo: send a fuller batch and ADVANCE a per-buyer cursor so a repeated
       // "got other photos?" surfaces different shots instead of re-sending the
@@ -1379,18 +1472,22 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
     },
     // Cover photo per picked listing, capped at 3. Mirrors listPublicPhotos so
     // the same visibility rules apply as the single-listing photo send.
-    resolvePortfolioPhotos: async (listingIds: string[]) => {
+    resolvePortfolioPhotos: async (listingIds, buyerLocale) => {
       const out: Array<{ url: string; caption: string }> = [];
       for (const id of listingIds.slice(0, 3)) {
-        const photos = await listPublicPhotos(id);
+        const photos = await listPublicPhotos(id, 1);
         const cover = photos[0];
         if (!cover) continue;
         const [row] = await db
-          .select({ label: listings.neighborhood, slug: listings.slug })
+          .select()
           .from(listings)
           .where(eq(listings.id, id))
           .limit(1);
-        out.push({ url: cover.url, caption: row?.label ?? row?.slug ?? "" });
+        // Named as in the text beside it: no hidden field, and never the slug.
+        out.push({
+          url: cover.url,
+          caption: row ? publicListingTitle(projectPublic(row), buyerLocale) : "",
+        });
       }
       return out;
     },
@@ -1402,8 +1499,9 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
     // short-circuits before realPolicy.decide, so propose_video never surfaces
     // in the demo). Returns null when the thread has no anchored listing or the
     // listing has no ready, publicly-resolvable video.
-    resolveListingVideo: async (buyerJid, locale) => {
-      const listingId = await resolveAnchoredListingId(deps.userId, buyerJid);
+    resolveListingVideo: async (buyerJid, locale, about) => {
+      const listingId =
+        about ?? (await resolveAnchoredListingId(deps.userId, buyerJid));
       if (!listingId) return null;
       const rows = await db
         .select({
@@ -1425,9 +1523,10 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
         masterKey: pick.key,
         whatsappKey: pick.whatsappKey,
       });
-      const url = key ? publicAssetUrl(key) : null;
+      const url = key ? await channelMediaUrl(key) : null;
       return url ? { url } : null;
     },
+    noModel: deps.llm === null,
     // PRODUCT.md compliance: AI replies look human-cadence (1–3s jitter).
     jitter: HUMAN_CADENCE_JITTER,
     onBuyerHandled: async ({ buyerJid }) => {
@@ -1445,26 +1544,156 @@ export function buildAgentEngine(deps: AgentEngineDeps): Engine {
     },
     onSideEffectError: deps.onError ?? (() => {}),
     usageWarning,
-    // Once-per-user funnel: first confirmed AI outbound that reached a buyer.
-    onAiReplySent: async () => {
-      try {
-        await db.execute(sql`
-          INSERT INTO funnel_events (user_id, kind, metadata)
-          SELECT ${deps.userId}::uuid, 'first_ai_reply', NULL
-          WHERE NOT EXISTS (
-            SELECT 1 FROM funnel_events
-            WHERE user_id = ${deps.userId}::uuid AND kind = 'first_ai_reply'
-          )`);
-      } catch (err) {
-        deps.onError?.(err);
-      }
-    },
     billing,
     checkBuyerDailyCap,
     debounce: deps.debounce,
     // A2: deferred off-hours escalation producer. Omit → always ping immediately.
     enqueueDeferredEscalation: deps.enqueueDeferredEscalation,
+    threadListing: (buyerJid) => resolveAnchoredListingId(deps.userId, buyerJid),
   });
+}
+
+/** For a notice that must go out either way: a failed lookup is no name. */
+export async function loadBuyerName(
+  thread: SQL | undefined,
+): Promise<string | null> {
+  const rows = await db
+    .select({ name: conversations.buyerName })
+    .from(conversations)
+    .where(thread)
+    .limit(1)
+    .catch(() => []);
+  return rows[0]?.name ?? null;
+}
+
+/** The agent's thread with this buyer in the workspace at hand. */
+async function ownThread(userId: string, buyerJid: string) {
+  return and(
+    actorRecordPredicate(await resolveWorkspaceScope(userId), conversations),
+    eq(conversations.buyerJid, buyerJid),
+  );
+}
+
+/** "La 2", "number 2", not "2 baños". */
+const SAYS_A_NUMBER =
+  /(?<!\p{L})(?:la|el|a|o|the|opci[oó]n|op[cç][aã]o|option|n[uú]mero|number)\s+#?\d(?!\d|\s*(?:de|da|do)(?!\p{L}))/iu;
+
+/**
+ * The listing the buyer asks to visit: moves the thread to it, or returns the
+ * ones it could be, for us to ask.
+ */
+async function followNamedListing(
+  userId: string,
+  buyerJid: string,
+  ownWords: string,
+): Promise<FollowedListing> {
+  const stay = { moved: false };
+  // The link they tapped says which one they mean.
+  if (extractListingSlugFromText(ownWords)) return stay;
+  const [conv] = await db
+    .select({ id: conversations.id, listingId: conversations.listingId })
+    .from(conversations)
+    .where(await ownThread(userId, buyerJid))
+    .limit(1);
+  if (!conv?.listingId) return stay;
+  const roster = await listingsToName(userId, conv.listingId);
+  const question = await visitQuestionAnswer(conv.id, ownWords, roster);
+  if (question === "none") return { moved: false, none: true };
+  const answered = question?.picked ?? [];
+  if (answered.length === 0 && !detectViewingIntent(ownWords)) {
+    // A number we cannot place is still an answer: "I'd say the 2, no?"
+    return question && SAYS_A_NUMBER.test(ownWords)
+      ? { moved: false, unclear: question.asked }
+      : stay;
+  }
+  let suggestion = answered.length > 0 ? null : await lastSuggestion(conv.id);
+  if (
+    suggestion &&
+    !suggestion.justNow &&
+    backToCurrent(suggestion.since, roster, conv.listingId, suggestion.ids)
+  ) {
+    suggestion = null;
+  }
+  const meant = answered.length > 0
+    ? answered
+    : otherListingsMeant(
+        ownWords,
+        roster,
+        conv.listingId,
+        suggestion?.ids ?? [],
+        suggestion?.justNow,
+      );
+  if (meant.length === 0 && question && !namesThisOne(ownWords)) {
+    // A visit, but to which one is still open: ask again.
+    return { moved: false, unclear: question.asked };
+  }
+  if (meant.length > 1) {
+    const ids = [...new Set([...meant, conv.listingId])];
+    return { moved: false, unclear: ids.map((id) => roster.find((r) => r.id === id)!) };
+  }
+  const listingId = meant[0];
+  if (!listingId) return stay;
+  // They picked the one we were talking about.
+  if (listingId === conv.listingId) return { moved: true };
+  const moved = await db
+    .update(conversations)
+    .set({ listingId })
+    .where(
+      and(
+        eq(conversations.id, conv.id),
+        // Unless they tapped a listing's button meanwhile.
+        eq(conversations.listingId, conv.listingId),
+      ),
+    )
+    .returning({ id: conversations.id });
+  return { moved: moved.length > 0 };
+}
+
+/**
+ * What a buyer picks when "a visit to which one?" was our last question. Several
+ * when they name an area that two of them share. Null when
+ * the question is not open, "none" when it is none of them.
+ */
+async function visitQuestionAnswer(
+  conversationId: string,
+  text: string,
+  roster: ActiveListingSummary[],
+): Promise<{ picked: string[]; asked: ActiveListingSummary[] } | "none" | null> {
+  const open = await openChoice(conversationId);
+  if (open?.choices.of !== "listings" || !open.choices.toVisit || open.askedSince) {
+    return null;
+  }
+  const shown = open.choices.ids;
+  if (isNoneOfTheseReply(text, shown.length)) return "none";
+  const asked = shown.flatMap((id) => roster.find((r) => r.id === id) ?? []);
+  const picked = pickedListingIndex(text, shown.length);
+  const named =
+    picked === undefined
+      ? listingsNamedIn(text, asked)
+      : // The numbers are those of the question, whatever was listed since.
+        asked.filter((r) => picked !== null && r.id === shown[picked]);
+  return { picked: named.map((r) => r.id), asked };
+}
+
+/** Whether the buyer of this chat has a visit ahead. */
+async function hasVisitAhead(userId: string, buyerJid: string): Promise<boolean> {
+  const [conv] = await db
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(await ownThread(userId, buyerJid))
+    .limit(1);
+  return conv ? (await upcomingVisit(conv.id)) !== null : false;
+}
+
+/** The listings a number stands for, while "which property?" waits for one. */
+async function openListingQuestion(
+  conversationId: string,
+  when?: { arriving: boolean },
+): Promise<string[] | null> {
+  const open = await openChoice(conversationId, when);
+  return open?.choices.of === "listings" && !open.askedSince
+    ? open.choices.ids
+    : null;
 }
 
 /**
@@ -1508,12 +1737,7 @@ async function resolveAnchoredListingId(
   const [conv] = await db
     .select({ listingId: conversations.listingId })
     .from(conversations)
-    .where(
-      and(
-        eq(conversations.userId, userId),
-        eq(conversations.buyerJid, buyerJid),
-      ),
-    )
+    .where(await ownThread(userId, buyerJid))
     .limit(1);
   if (!conv) return null;
   const resolved = await resolveConversationListing(userId, conv.listingId);
@@ -1522,14 +1746,15 @@ async function resolveAnchoredListingId(
 
 /**
  * Mirror the public gallery (services.ts): only isPublic photos, cover first by
- * orderIndex, preferring the touched-up render when present. Returns ALL such
- * photos (the demo rotates a window over them; the real path slices the first
- * N). Drops rows whose key has no resolvable public URL.
+ * orderIndex, preferring the touched-up render when present. Without `limit`
+ * returns ALL such photos (the demo rotates a window over them). Drops rows
+ * whose key has no resolvable public URL.
  */
 async function listPublicPhotos(
   listingId: string,
+  limit?: number,
 ): Promise<Array<{ url: string; aiEnhanced: boolean }>> {
-  const rows = await db
+  const query = db
     .select({
       r2Key: sql<string>`coalesce(${listingPhotos.touchedUpR2Key}, ${listingPhotos.r2Key})`,
       aiEnhanced: sql<boolean>`${listingPhotos.touchedUpR2Key} is not null`,
@@ -1542,9 +1767,16 @@ async function listPublicPhotos(
       ),
     )
     .orderBy(asc(listingPhotos.orderIndex));
-  return rows
-    .map((r) => ({ url: publicAssetUrl(r.r2Key), aiEnhanced: r.aiEnhanced }))
-    .filter((p): p is { url: string; aiEnhanced: boolean } => p.url !== null);
+  const rows = await (limit === undefined ? query : query.limit(limit));
+  const photos = await Promise.all(
+    rows.map(async (r) => ({
+      url: await channelMediaUrl(r.r2Key),
+      aiEnhanced: r.aiEnhanced,
+    })),
+  );
+  return photos.filter(
+    (p): p is { url: string; aiEnhanced: boolean } => p.url !== null,
+  );
 }
 
 const BUYER_LOCALE_HISTORY_LIMIT = 8;
@@ -1566,12 +1798,7 @@ async function resolveBuyerLocale(
   const [conv] = await db
     .select({ id: conversations.id, buyerLocale: conversations.buyerLocale })
     .from(conversations)
-    .where(
-      and(
-        eq(conversations.userId, userId),
-        eq(conversations.buyerJid, buyerJid),
-      ),
-    )
+    .where(await ownThread(userId, buyerJid))
     .limit(1);
   if (!conv) return agentMarketLocale;
 
@@ -1580,7 +1807,7 @@ async function resolveBuyerLocale(
   }
 
   const rows = await db
-    .select({ bodyText: messages.bodyText })
+    .select({ bodyText: messages.bodyText, aiMeta: messages.aiMeta })
     .from(messages)
     .where(
       and(eq(messages.conversationId, conv.id), eq(messages.direction, "in")),
@@ -1592,8 +1819,8 @@ async function resolveBuyerLocale(
   rows.reverse();
 
   const buyerTurns = rows
-    .map((r) => r.bodyText)
-    .filter((t): t is string => typeof t === "string" && t.trim().length > 0);
+    .map(buyerOwnWords)
+    .filter((t) => t.trim().length > 0);
   if (buyerTurns.length === 0) return agentMarketLocale;
 
   const latest = buyerTurns[buyerTurns.length - 1]!;

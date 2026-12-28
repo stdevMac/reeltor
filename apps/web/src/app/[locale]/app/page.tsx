@@ -25,7 +25,7 @@ import { NeedsYouStrip } from './_components/needs-you-strip';
 import { TodayCard } from './_components/today-card';
 import { RecentConversations, RecentListings } from './_components/recent-activity';
 import { publicProfileUrlAbsolute } from '@/lib/public-url';
-import { getCoverPhotos } from '@reeltor/listings';
+import { getCoverPhotos, isPubliclyServeable } from '@reeltor/listings';
 import { publicDownload } from '@reeltor/storage-notify/r2';
 import { listMembershipsForUser } from '@reeltor/db';
 import { loadSamplePreview } from '@/lib/sample-preview';
@@ -96,7 +96,11 @@ export default async function AppDashboardPage({
   const recentListingIds = data.recent.listings.map((l) => l.id);
   const [samplePreview, coverKeys] = await Promise.all([
     data.hasListings ? Promise.resolve(null) : loadSamplePreview(user.id, locale),
-    getCoverPhotos(recentListingIds),
+    getCoverPhotos(
+      data.recent.ownListingId
+        ? [...recentListingIds, data.recent.ownListingId]
+        : recentListingIds,
+    ),
   ]);
   const coverUrls: Record<string, string> = {};
   await Promise.all(
@@ -105,7 +109,7 @@ export default async function AppDashboardPage({
       if (url) coverUrls[listingId] = url;
     }),
   );
-  const recentListingId = recentListingIds[0] ?? null;
+  const recentListingId = data.recent.ownListingId;
   const recentListingHasPhotos = recentListingId ? Boolean(coverKeys[recentListingId]) : false;
 
   const firstName =
@@ -170,14 +174,15 @@ export default async function AppDashboardPage({
     },
   };
 
-  const firstActiveListing = data.recent.listings.find((l) => l.status === 'active');
+  const firstActiveListing = data.recent.listings.find(isPubliclyServeable);
   const storefrontTestHref =
     firstActiveListing?.publicSlug
       ? `/${locale}/p/${firstActiveListing.publicSlug}`
       : profile?.slug
         ? `/${locale}/u/${profile.slug}`
         : null;
-  const hasConversations = data.recent.conversations.length > 0;
+  // Opening the inbox adds an example thread.
+  const hasConversations = data.recent.conversations.some((c) => !c.isDemo);
 
   const activationMilestones = whatsappEnabled
     ? [
@@ -245,7 +250,7 @@ export default async function AppDashboardPage({
         sameNumberNote: t('activation.sameNumberNote'),
         listing: {
           title: t('activation.listing.title'),
-          description: t('activation.listing.description'),
+          description: t(instance.capabilities.ai ? 'activation.listing.description' : 'activation.listing.descriptionNoAi'),
         },
         workWhatsapp: {
           title: t('activation.workWhatsapp.title'),
@@ -256,7 +261,11 @@ export default async function AppDashboardPage({
           description: t('activation.testStorefront.description'),
         },
         celebrationTitle: t('activation.celebrationTitle'),
-        celebrationBody: t('activation.celebrationBody'),
+        celebrationBody: t(
+          whatsappEnabled
+            ? 'activation.celebrationBody'
+            : 'activation.celebrationBodyNoWhatsapp',
+        ),
         celebrationDismiss: t('activation.celebrationDismiss'),
         dismissChecklist: t('activation.dismissChecklist'),
         nextStep: t('setup.nextStep'),
@@ -266,11 +275,19 @@ export default async function AppDashboardPage({
   );
 
   if (!data.hasListings) {
-    const steps = [
-      { title: t('empty.step1Title'), body: t('empty.step1') },
-      { title: t('empty.step2Title'), body: t('empty.step2') },
-      { title: t('empty.step3Title'), body: t('empty.step3', { slug }) },
-    ].map((s) => ({ ...s, body: s.body.replace(/^\d+\.\s*/, '') }));
+    const steps = (
+      whatsappEnabled
+        ? [
+            { title: t('empty.step1Title'), body: t('empty.step1') },
+            { title: t('empty.step2Title'), body: t('empty.step2') },
+            { title: t('empty.step3Title'), body: t('empty.step3', { slug }) },
+          ]
+        : [
+            { title: t('empty.webStep1Title'), body: t('empty.webStep1') },
+            { title: t('empty.webStep2Title'), body: t('empty.webStep2', { slug }) },
+            { title: t('empty.webStep3Title'), body: t('empty.webStep3') },
+          ]
+    ).map((s) => ({ ...s, body: s.body.replace(/^\d+\.\s*/, '') }));
 
     return (
       <section className="max-w-4xl">
@@ -384,7 +401,7 @@ export default async function AppDashboardPage({
           whatsappEnabled={whatsappEnabled}
           storefrontHref={storefrontTestHref}
           labels={{
-            title: t('testAi.title'),
+            title: t(instance.capabilities.ai ? 'testAi.title' : 'testAi.titleNoAi'),
             body: t('testAi.body'),
             step1: t('testAi.step1'),
             step1WebChat: t('testAi.step1WebChat'),
@@ -429,7 +446,9 @@ export default async function AppDashboardPage({
             viewingsToday={data.today.viewings.length}
             labels={{
               title: t('needsYou.title'),
-              allClear: t('needsYou.allClear'),
+              allClear: t(
+                instance.capabilities.ai ? 'needsYou.allClear' : 'needsYou.allClearNoAi',
+              ),
               hotLeads: t('needsYou.hotLeads'),
               hotLeadsHint: t('needsYou.hotLeadsHint'),
               awaitingReply: t('needsYou.awaitingReply'),
@@ -464,10 +483,10 @@ export default async function AppDashboardPage({
           speed={data.valueProof.speed}
           stats={data.valueProof.stats}
           labels={{
-            title: t('valueProof.title'),
+            title: t(instance.capabilities.ai ? 'valueProof.title' : 'valueProof.titleNoAi'),
             since: t('valueProof.since'),
             speedTitle: t('valueProof.speedTitle'),
-            speedAi: t('valueProof.speedAi'),
+            speedAi: t(instance.capabilities.ai ? 'valueProof.speedAi' : 'valueProof.speedAiNoAi'),
             speedHuman: t('valueProof.speedHuman'),
             speedIndustry: t('valueProof.speedIndustry'),
             speedNoData: t('valueProof.speedNoData'),
@@ -475,7 +494,7 @@ export default async function AppDashboardPage({
             resolved: t('valueProof.resolved'),
             offHours: t('valueProof.offHours'),
             viewings: t('valueProof.viewings'),
-            empty: t('valueProof.empty'),
+            empty: t(instance.capabilities.ai ? 'valueProof.empty' : 'valueProof.emptyNoAi'),
             unit: {
               seconds: t.raw('valueProof.unit.seconds'),
               minutes: t.raw('valueProof.unit.minutes'),
@@ -513,14 +532,15 @@ export default async function AppDashboardPage({
             title: t('recentConversations'),
             viewAll: t('viewAllConversations').replace(/\s*→\s*$/, ''),
             emptyTitle: t('recent.emptyTitle'),
-            emptyBody: t('recent.emptyBody'),
+            emptyBody: t(whatsappEnabled ? 'recent.emptyBody' : 'recent.emptyBodyNoWhatsapp'),
             emptyCtaWhatsapp: t('recent.emptyCtaWhatsapp'),
             emptyCtaListing: t('recent.emptyCtaListing'),
             emptyCtaShare: t('recent.emptyCtaShare'),
             webBuyer: tInbox('webBuyer'),
             waBuyer: tInbox('waBuyer'),
             awaiting: t('recent.awaiting'),
-            aiHandling: t('recent.aiHandling'),
+            aiHandling: instance.capabilities.ai ? t('recent.aiHandling') : null,
+            idle: t('recent.idle'),
           }}
         />
         <RecentListings

@@ -76,6 +76,13 @@ jobs:
       - name: Installer dry-run contract
         run: ./deploy/install.sh --dry-run --domain example.com --admin-email admin@example.com --yes
 
+      - name: Installer and backup script tests
+        run: |
+          ./scripts/install.test.sh
+          ./scripts/backup-restore.test.sh
+          # macOS still ships bash 3.2.
+          docker run --rm -v "$PWD:/repo:ro" -w /repo bash:3.2 bash scripts/install.test.sh
+
       - name: Dockerfile policy checks
         run: |
           if grep -Eq '^[[:space:]]*ARG[[:space:]]+NEXT_PUBLIC_' apps/web/Dockerfile; then
@@ -171,7 +178,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Bootstrap test databases via genesis migration
+      - name: Bootstrap test databases with the SQL migrations
         run: |
           set -euo pipefail
           PGPASSWORD=reeltor createdb -h localhost -p 5433 -U reeltor reeltor_migrate_it

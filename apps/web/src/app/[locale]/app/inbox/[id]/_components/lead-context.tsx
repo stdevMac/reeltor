@@ -20,9 +20,11 @@ function friendlyLocale(raw: string, uiLocale: string): string {
 export interface LeadContextProps {
   locale: string;
   // Listing fields — all null when the conversation has no linked listing
-  listingId: string | null;
+  hasListing: boolean;
+  /** Null when this person may not open the listing. */
+  listingHref: string | null;
   listingSlug: string | null;
-  listingAddress: string | null;
+  listingName: string | null;
   listingPriceCents: number | null;
   listingCurrency: string | null;
   listingStatus: string | null;
@@ -51,9 +53,10 @@ export interface LeadContextProps {
 
 export function LeadContext({
   locale,
-  listingId,
+  hasListing,
+  listingHref,
   listingSlug,
-  listingAddress,
+  listingName,
   listingPriceCents,
   listingCurrency,
   listingStatus,
@@ -66,8 +69,52 @@ export function LeadContext({
   waText,
   labels,
 }: LeadContextProps) {
-  const hasListing = !!listingId;
   const hasVideo = !!videoPublicSlug && !!videoPublicUrl && !!waText;
+  const listingCard = (
+    <>
+      {/* Cover thumbnail */}
+      <div className="relative aspect-video w-full overflow-hidden bg-surface-elevated">
+        {thumbnailUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={thumbnailUrl}
+            alt=""
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <div
+            aria-hidden="true"
+            className="flex h-full w-full items-center justify-center text-neutral-400"
+          >
+            <House size={28} />
+          </div>
+        )}
+      </div>
+
+      {/* Listing meta */}
+      <div className="p-4">
+        <div className="line-clamp-2 font-display text-sm font-medium leading-snug tracking-tight text-neutral-50 transition-colors duration-150 ease-out group-hover:text-sand-100">
+          {listingName ?? listingSlug ?? '—'}
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {listingStatus && (
+            <StatusBadge
+              status={listingStatus as ListingStatus}
+              label={
+                labels.statusLabels[listingStatus] ?? listingStatus
+              }
+              size="sm"
+            />
+          )}
+          {listingPriceCents != null && (
+            <span className="font-mono text-xs tabular-nums text-neutral-300">
+              {formatPrice(listingPriceCents, listingCurrency, locale)}
+            </span>
+          )}
+        </div>
+      </div>
+    </>
+  );
 
   return (
     <aside
@@ -82,53 +129,15 @@ export function LeadContext({
           </span>
         </div>
 
-        {hasListing ? (
+        {listingHref ? (
           <Link
-            href={`/${locale}/app/listings/${listingId}`}
+            href={listingHref}
             className="group block transition-colors duration-150 ease-out hover:bg-surface-hover/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
           >
-            {/* Cover thumbnail */}
-            <div className="relative aspect-video w-full overflow-hidden bg-surface-elevated">
-              {thumbnailUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={thumbnailUrl}
-                  alt=""
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div
-                  aria-hidden="true"
-                  className="flex h-full w-full items-center justify-center text-neutral-400"
-                >
-                  <House size={28} />
-                </div>
-              )}
-            </div>
-
-            {/* Listing meta */}
-            <div className="p-4">
-              <div className="line-clamp-2 font-display text-sm font-medium leading-snug tracking-tight text-neutral-50 transition-colors duration-150 ease-out group-hover:text-sand-100">
-                {listingAddress ?? listingSlug ?? '—'}
-              </div>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                {listingStatus && (
-                  <StatusBadge
-                    status={listingStatus as ListingStatus}
-                    label={
-                      labels.statusLabels[listingStatus] ?? listingStatus
-                    }
-                    size="sm"
-                  />
-                )}
-                {listingPriceCents != null && (
-                  <span className="font-mono text-xs tabular-nums text-neutral-300">
-                    {formatPrice(listingPriceCents, listingCurrency, locale)}
-                  </span>
-                )}
-              </div>
-            </div>
+            {listingCard}
           </Link>
+        ) : hasListing ? (
+          listingCard
         ) : (
           <div className="flex items-center justify-center px-4 py-10">
             <span className="text-sm text-neutral-400">—</span>
@@ -150,13 +159,17 @@ export function LeadContext({
                 }}
                 size="sm"
               />
-            ) : (
+            ) : listingHref ? (
               <Link
-                href={`/${locale}/app/listings/${listingId}`}
+                href={listingHref}
                 className="-my-1 inline-flex min-h-8 items-center text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 rounded"
               >
                 {labels.noVideoYet}
               </Link>
+            ) : (
+              <span className="text-xs font-medium text-neutral-400">
+                {labels.noVideoYet}
+              </span>
             )}
           </div>
         )}

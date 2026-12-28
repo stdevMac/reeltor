@@ -1,12 +1,9 @@
 import Link from "next/link";
-import { eq } from "drizzle-orm";
 import { getTranslations, setRequestLocale } from "next-intl/server";
-import { db, whatsappSessions } from "@reeltor/db";
-import { getAgentProfileByUserId } from "@reeltor/listings";
+import { loadWhatsappPairing } from "@reeltor/db";
+import { getAgentProfileByUserId, workJidToE164 } from "@reeltor/listings";
 import { ensureUserCached as ensureUser } from "@/lib/ensure-user";
 import { mapDisconnectReasonKey } from "@/lib/whatsapp-disconnect";
-import { isWhatsappPaired } from "../listings/[id]/_pairing";
-import { phonesMatch } from "../settings/schema";
 import { ConnectButton } from "./_components/connect-button";
 import { DisconnectButton } from "./_components/disconnect-button";
 import { PersonalNumberForm } from "./_components/personal-number-form";
@@ -37,22 +34,6 @@ export async function generateMetadata({
 }
 
 export const dynamic = "force-dynamic";
-
-type ConnState = "connected" | "disconnected" | "no_session";
-
-export function deriveState(
-  row: typeof whatsappSessions.$inferSelect | undefined,
-): ConnState {
-  if (!row) return "no_session";
-  // A disconnect reason is authoritative — identifiers (phoneNumberId/workJid)
-  // are deliberately retained after disconnect so Reconnect can reuse them, so
-  // they must NOT keep us in 'connected'. This mirrors isWhatsappPaired
-  // (listings/[id]/_pairing.ts), which the activation checklist uses; keeping
-  // the two in sync stops the page and the checklist contradicting each other.
-  if (row.lastDisconnectReason) return "disconnected";
-  if (isWhatsappPaired(row)) return "connected";
-  return "no_session";
-}
 
 function formatDate(d: Date | null, locale: string, timeZone?: string | null): string {
   if (!d) return "—";
@@ -87,10 +68,11 @@ export default async function WhatsappPage({
     numberSaved,
     sameNumber: sameNumberParam,
   } = await searchParams;
-  const [t, tCommon, tHelp, instance] = await Promise.all([
+  const [t, tCommon, tHelp, tListings, instance] = await Promise.all([
     getTranslations({ locale, namespace: "whatsapp" }),
     getTranslations({ locale, namespace: "common" }),
     getTranslations({ locale, namespace: "help" }),
+    getTranslations({ locale, namespace: "listings" }),
     getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
   ]);
   const waTransport = instance.capabilities.messaging.whatsapp;
@@ -98,12 +80,9 @@ export default async function WhatsappPage({
   const brand = instance.productName || "Realtor";
   const user = await ensureUser();
   const profile = await getAgentProfileByUserId(user.id);
-  const [session] = await db
-    .select()
-    .from(whatsappSessions)
-    .where(eq(whatsappSessions.userId, user.id));
-
-  const state = deriveState(session);
+  const pairing = await loadWhatsappPairing(user.id);
+  const { page: state, session } = pairing;
+  const workNumber = workJidToE164(pairing.ownJid);
   const support = resolveSupportChannel({
     plan: "solo" as SupportPlan,
     timezone: profile?.timezone ?? null,
@@ -113,14 +92,10 @@ export default async function WhatsappPage({
   const hasPersonalNumber = Boolean(profile?.personalWhatsappE164);
   const preflightReady = hasPersonalNumber;
 
-  // H7: personal == business → sameNumberMode in wa-runner (email-only
-  // escalations). Detect from live data OR the kapso/return redirect flag so
-  // the banner cannot be silent for cohort-one solo agents.
-  const businessPhone =
-    session?.displayPhoneNumber?.trim() || session?.workJid?.trim() || null;
-  const sameNumberMode =
-    sameNumberParam === "1" ||
-    phonesMatch(profile?.personalWhatsappE164, businessPhone);
+  // H7: personal == business → email-only escalations. Detect from live data OR
+  // the kapso/return redirect flag so the banner cannot be silent for
+  // cohort-one solo agents.
+  const sameNumberMode = sameNumberParam === "1" || pairing.sameNumber;
 
   // The personal number can now be entered inline (no Settings detour). The
   // editable field lives in ONE place at a time so two inputs never fight over
@@ -135,9 +110,11 @@ export default async function WhatsappPage({
       ? t("numberInvalid")
       : numberError === "same_number"
         ? t("numberSameAsBusiness", { brand })
-        : numberError === "generic"
-          ? t("numberSaveError")
-          : null;
+        : numberError === "viewer_read_only"
+          ? tListings("viewerReadOnly")
+          : numberError === "generic"
+            ? t("numberSaveError")
+            : null;
   const numberSavedMessage = numberSaved === "1" ? t("numberSaved") : null;
 
   const statusKey = connectionStatusKey(state, sameNumberMode);
@@ -245,7 +222,12 @@ export default async function WhatsappPage({
       </div>
 
       {waTransport === "evolution" && (
-        <EvolutionQrPanel locale={locale} initialPaired={state === "connected"} />
+        // The key starts it over when a phone was linked or unlinked.
+        <EvolutionQrPanel
+          key={String(pairing.usable)}
+          locale={locale}
+          initialPaired={pairing.usable}
+        />
       )}
 
       {/* Connection failure surfaced from the Kapso return redirect — the user
@@ -353,9 +335,9 @@ export default async function WhatsappPage({
               )}
             </div>
 
-            {session?.workJid && (
+            {workNumber && state !== "no_session" && (
               <div className="mt-4 font-mono text-xs tabular-nums text-neutral-300">
-                {session.workJid.split("@")[0]?.replace(/^/, "+")}
+                {workNumber}
               </div>
             )}
 
@@ -376,11 +358,6 @@ export default async function WhatsappPage({
                       ? t("connectedBodySameNumber", { brand })
                       : t("connectedBody", { brand })}
                   </p>
-                  {session?.displayPhoneNumber && (
-                    <div className="font-mono text-sm tabular-nums text-neutral-100">
-                      {session.displayPhoneNumber}
-                    </div>
-                  )}
                   <div className="flex flex-wrap items-center gap-3 pt-2">
                     {/* When connected, the primary action is to re-auth (secondary
                         styling — don't compete with the primary connected state). */}

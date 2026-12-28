@@ -19,7 +19,7 @@
  */
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import type { WorkspaceScope } from '@reeltor/db';
+import { ImportCapExceededError, type WorkspaceScope } from '@reeltor/db';
 import { ensureUser } from '@/lib/ensure-user';
 import { assertNotViewer, ViewerReadOnlyError } from '@/lib/org-context';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -108,10 +108,17 @@ export async function POST(req: Request) {
       userId: user.id,
       url: parsed.data.url,
       scope: importScope,
+      maxImports: cap.cap,
     });
   } catch (err) {
     if (err instanceof ImportWorkspaceAuthorizationError) {
       return NextResponse.json({ error: 'viewer_read_only' }, { status: 403 });
+    }
+    if (err instanceof ImportCapExceededError) {
+      return NextResponse.json(
+        { error: 'import_limit_exceeded', cap: err.cap, used: err.used },
+        { status: 429 },
+      );
     }
     throw err;
   }

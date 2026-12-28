@@ -29,7 +29,7 @@ overrides:
 
 patchedDependencies:
   next@15.5.31:
-    hash: bmov664et5xufbxvpdldrzzjua
+    hash: hvl27nwmiq4gzfs7teo6a7lk6e
     path: patches/next@15.5.31.patch
 
 importers:
@@ -92,7 +92,7 @@ importers:
         version: link:../../packages/storage-notify
       '@sentry/nextjs':
         specifier: ^10.78.2
-        version: 10.78.2(@opentelemetry/core@2.12.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.9.1))(next@15.5.31(patch_hash=bmov664et5xufbxvpdldrzzjua)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react@19.2.6)(webpack@5.107.1(postcss@8.5.35))
+        version: 10.78.2(@opentelemetry/core@2.12.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.9.1))(next@15.5.31(patch_hash=hvl27nwmiq4gzfs7teo6a7lk6e)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react@19.2.6)(webpack@5.107.1(postcss@8.5.35))
       altcha-lib:
         specifier: ^1.2.0
         version: 1.4.1
@@ -107,22 +107,25 @@ importers:
         version: 12.40.0(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       geist:
         specifier: ^1.7.1
-        version: 1.7.1(next@15.5.31(patch_hash=bmov664et5xufbxvpdldrzzjua)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))
+        version: 1.7.1(next@15.5.31(patch_hash=hvl27nwmiq4gzfs7teo6a7lk6e)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))
       ioredis:
         specifier: ^5.11.1
         version: 5.11.1
       leaflet:
         specifier: ^1.9.4
         version: 1.9.4
+      libphonenumber-js:
+        specifier: 1.13.19
+        version: 1.13.19
       next:
         specifier: ^15.5.31
-        version: 15.5.31(patch_hash=bmov664et5xufbxvpdldrzzjua)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+        version: 15.5.31(patch_hash=hvl27nwmiq4gzfs7teo6a7lk6e)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       next-auth:
         specifier: 5.0.0-beta.32
-        version: 5.0.0-beta.32(next@15.5.31(patch_hash=bmov664et5xufbxvpdldrzzjua)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react@19.2.6)
+        version: 5.0.0-beta.32(next@15.5.31(patch_hash=hvl27nwmiq4gzfs7teo6a7lk6e)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react@19.2.6)
       next-intl:
         specifier: ^4.13.0
-        version: 4.13.0(next@15.5.31(patch_hash=bmov664et5xufbxvpdldrzzjua)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react@19.2.6)(typescript@5.9.3)
+        version: 4.13.0(next@15.5.31(patch_hash=hvl27nwmiq4gzfs7teo6a7lk6e)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react@19.2.6)(typescript@5.9.3)
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4
@@ -4074,6 +4077,9 @@ packages:
     resolution: {integrity: sha512-+bT2uH4E5LGE7h/n3evcS/sQlJXCpIp6ym8OWJ5eV6+67Dsql/LaaT7qJBAt2rzfoa/5QBGBhxDix1dMt2kQKQ==}
     engines: {node: '>= 0.8.0'}
 
+  libphonenumber-js@1.13.19:
+    resolution: {integrity: sha512-8M4x3urCocM+QsOy5jX4GQkWFBMCBQEw9GUO8ydnWmeiZhRV9cRLFAnDR/dkwEnlJWNGfe8sBL2/xaAiOf4yNw==}
+
   libsql@0.5.29:
     resolution: {integrity: sha512-8lMP8iMgiBzzoNbAPQ59qdVcj6UaE/Vnm+fiwX4doX4Narook0a4GPKWBEv+CR8a1OwbfkgL18uBfBjWdF0Fzg==}
     cpu: [x64, arm64, wasm32, arm]
@@ -6884,7 +6890,7 @@ snapshots:
     dependencies:
       '@sentry/core': 10.78.2
 
-  '@sentry/nextjs@10.78.2(@opentelemetry/core@2.12.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.9.1))(next@15.5.31(patch_hash=bmov664et5xufbxvpdldrzzjua)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react@19.2.6)(webpack@5.107.1(postcss@8.5.35))':
+  '@sentry/nextjs@10.78.2(@opentelemetry/core@2.12.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.9.1))(next@15.5.31(patch_hash=hvl27nwmiq4gzfs7teo6a7lk6e)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react@19.2.6)(webpack@5.107.1(postcss@8.5.35))':
     dependencies:
       '@opentelemetry/api': 1.9.1
       '@rollup/plugin-commonjs': 28.0.1(rollup@4.60.4)
@@ -6898,7 +6904,7 @@ snapshots:
       '@sentry/server-utils': 10.78.2
       '@sentry/vercel-edge': 10.78.2
       '@sentry/webpack-plugin': 5.4.1(rollup@4.60.4)(webpack@5.107.1(postcss@8.5.35))
-      next: 15.5.31(patch_hash=bmov664et5xufbxvpdldrzzjua)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      next: 15.5.31(patch_hash=hvl27nwmiq4gzfs7teo6a7lk6e)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       rollup: 4.60.4
       stacktrace-parser: 0.1.11
     transitivePeerDependencies:
@@ -8529,9 +8535,9 @@ snapshots:
 
   functions-have-names@1.2.3: {}
 
-  geist@1.7.1(next@15.5.31(patch_hash=bmov664et5xufbxvpdldrzzjua)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)):
+  geist@1.7.1(next@15.5.31(patch_hash=hvl27nwmiq4gzfs7teo6a7lk6e)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)):
     dependencies:
-      next: 15.5.31(patch_hash=bmov664et5xufbxvpdldrzzjua)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      next: 15.5.31(patch_hash=hvl27nwmiq4gzfs7teo6a7lk6e)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
 
   generator-function@2.0.1: {}
 
@@ -8952,6 +8958,8 @@ snapshots:
       prelude-ls: 1.2.1
       type-check: 0.4.0
 
+  libphonenumber-js@1.13.19: {}
+
   libsql@0.5.29:
     dependencies:
       '@neon-rs/load': 0.0.4
@@ -9086,22 +9094,22 @@ snapshots:
 
   neo-async@2.6.2: {}
 
-  next-auth@5.0.0-beta.32(next@15.5.31(patch_hash=bmov664et5xufbxvpdldrzzjua)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react@19.2.6):
+  next-auth@5.0.0-beta.32(next@15.5.31(patch_hash=hvl27nwmiq4gzfs7teo6a7lk6e)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react@19.2.6):
     dependencies:
       '@auth/core': 0.41.3
-      next: 15.5.31(patch_hash=bmov664et5xufbxvpdldrzzjua)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      next: 15.5.31(patch_hash=hvl27nwmiq4gzfs7teo6a7lk6e)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       react: 19.2.6
 
   next-intl-swc-plugin-extractor@4.13.0: {}
 
-  next-intl@4.13.0(next@15.5.31(patch_hash=bmov664et5xufbxvpdldrzzjua)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react@19.2.6)(typescript@5.9.3):
+  next-intl@4.13.0(next@15.5.31(patch_hash=hvl27nwmiq4gzfs7teo6a7lk6e)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(react@19.2.6)(typescript@5.9.3):
     dependencies:
       '@formatjs/intl-localematcher': 0.8.10
       '@parcel/watcher': 2.5.6
       '@swc/core': 1.15.40
       icu-minify: 4.13.0
       negotiator: 1.0.0
-      next: 15.5.31(patch_hash=bmov664et5xufbxvpdldrzzjua)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      next: 15.5.31(patch_hash=hvl27nwmiq4gzfs7teo6a7lk6e)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       next-intl-swc-plugin-extractor: 4.13.0
       po-parser: 2.1.1
       react: 19.2.6
@@ -9111,7 +9119,7 @@ snapshots:
     transitivePeerDependencies:
       - '@swc/helpers'
 
-  next@15.5.31(patch_hash=bmov664et5xufbxvpdldrzzjua)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6):
+  next@15.5.31(patch_hash=hvl27nwmiq4gzfs7teo6a7lk6e)(@babel/core@7.29.21)(@opentelemetry/api@1.9.1)(@types/node@22.19.19)(react-dom@19.2.6(react@19.2.6))(react@19.2.6):
     dependencies:
       '@next/env': 15.5.31
       '@swc/helpers': 0.5.15

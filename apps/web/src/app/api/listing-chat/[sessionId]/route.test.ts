@@ -124,6 +124,22 @@ describe('GET /api/listing-chat/[sessionId]', () => {
     expect(collected).toContain('Live agent reply!');
   });
 
+  it('sends the panel to polling while there is no conversation yet', async () => {
+    const { GET } = await import('./route');
+    const { db } = await import('@reeltor/db');
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => ({ limit: async () => [] }) }),
+    } as never);
+    const res = await GET(
+      new Request(`http://localhost/api/listing-chat/${SESSION_ID}`, {
+        headers: { Accept: 'text/event-stream' },
+      }),
+      { params: Promise.resolve({ sessionId: SESSION_ID }) },
+    );
+    expect(res.headers.get('content-type')).toContain('text/event-stream');
+    expect(await res.text()).toContain('event: fallback');
+  });
+
   it('replays a reply saved while the Redis subscription was being set up', async () => {
     const late = { ...MSG_2, id: '88888888-8888-4888-8888-888888888888', bodyText: 'Late reply' };
     const { db } = await import('@reeltor/db');

@@ -13,6 +13,7 @@ export interface LeadClaimSweepDeps {
     orgId: string;
     leadId: string;
     assignedUserId: string;
+    at: Date;
   }): Promise<void>;
   writeEvent(args: {
     leadId: string;
@@ -39,6 +40,7 @@ export async function runLeadClaimSweep(
         orgId: row.orgId,
         leadId: row.id,
         assignedUserId: row.userId,
+        at: now,
       });
     } catch (err) {
       console.error(
@@ -66,12 +68,13 @@ export async function runLeadClaimSweep(
 export const defaultLeadClaimSweepDeps: LeadClaimSweepDeps = {
   now: () => new Date(),
   claimEscalations: claimUnclaimedEscalations,
-  async notifyOwner({ orgId, leadId, assignedUserId }) {
+  async notifyOwner({ orgId, leadId, assignedUserId, at }) {
     await notifyOrgOwner(
       orgId,
       'lead_unclaimed',
       { leadId, assignedUserId },
-      `lead_unclaimed:${leadId}`,
+      // A reassigned lead can go unclaimed again, and that is a new alert.
+      `lead_unclaimed:${leadId}:${at.toISOString()}`,
     );
   },
   async writeEvent({ leadId, assignedUserId }) {

@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { agentProfile, db, listings, users, type Listing } from '@reeltor/db';
-import { getListingPublicBySlug, listPublicListings } from '../src/services';
+import {
+  getListingPublicBySlug,
+  listPublicListings,
+  projectPublic,
+  viewingLabelForBuyer,
+} from '../src/services';
 import {
   excludeSamplesAndDrafts,
   isPublicListingVisible,
@@ -77,6 +82,77 @@ describe('isPubliclyServeable', () => {
 
   it('keeps active non-sample non-demo listings publicly serveable', () => {
     expect(isPubliclyServeable({ isSample: false, isDemo: false, isPublished: true, status: 'active' })).toBe(true);
+  });
+});
+
+describe('projectPublic', () => {
+  const row = makeListing({
+    slug: 's',
+    title: 'Divorce sale',
+    addressFull: 'Secret 123',
+    addressPublicPart: 'Av. Quintana 200',
+    neighborhood: 'Recoleta',
+    priceCents: 100_00,
+    currency: 'ARS',
+    lat: -34.5,
+    lng: -58.4,
+    fieldVisibility: {},
+  });
+  const project = (fieldVisibility: Listing['fieldVisibility']) =>
+    projectPublic({ ...row, fieldVisibility });
+
+  it("never carries the agent's own title", () => {
+    const all = Object.fromEntries(
+      Object.keys(row).map((k) => [k, 'public' as const]),
+    );
+    expect(JSON.stringify(project(all))).not.toContain('Divorce');
+  });
+
+  it('shows the pin only while an address is public', () => {
+    expect(project({})).toMatchObject({ lat: -34.5, lng: -58.4 });
+    expect(project({ addressPublicPart: 'private' })).toMatchObject({
+      neighborhood: 'Recoleta',
+      lat: null,
+      lng: null,
+    });
+    // Nothing filled in is nothing shown.
+    for (const addressPublicPart of [null, '  ']) {
+      expect(projectPublic({ ...row, addressPublicPart })).toMatchObject({
+        lat: null,
+        lng: null,
+      });
+    }
+    expect(
+      projectPublic({
+        ...row,
+        addressPublicPart: null,
+        fieldVisibility: { addressFull: 'public' },
+      }),
+    ).toMatchObject({ lat: -34.5 });
+  });
+
+  it('never shows a price without its currency', () => {
+    // Listings saved while the currency had its own switch may still hide it.
+    expect(project({ currency: 'private' })).toMatchObject({
+      priceCents: 100_00,
+      currency: 'ARS',
+    });
+    expect(project({ priceCents: 'private' })).toMatchObject({
+      priceCents: null,
+      currency: null,
+    });
+  });
+
+  it('names a viewing without the hidden address until it is confirmed', () => {
+    const hidden = {
+      ...row,
+      fieldVisibility: { addressPublicPart: 'private' as const },
+    };
+    expect(viewingLabelForBuyer(hidden, false)).toBe('Recoleta');
+    expect(viewingLabelForBuyer(hidden, true)).toBe('Av. Quintana 200');
+    expect(
+      viewingLabelForBuyer({ ...hidden, neighborhood: null }, false),
+    ).toBeNull();
   });
 });
 

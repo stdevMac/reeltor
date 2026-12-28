@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { isChallengePage, usableListingOrThrow } from '../../src/scrapers/challenge';
-import type { ScrapedListing } from '../../src/scrapers/types';
+import { normalizeListing } from '../../src/scrapers/normalize-listing';
 
-const ok: ScrapedListing = { source: 's', address: 'Calle 1', photos: ['https://cdn/x.jpg'] };
-const empty: ScrapedListing = { source: 's', address: 'Unknown address', photos: [] };
+const ok = normalizeListing({ source: 's', address: 'Calle 1', photos: ['https://cdn/x.jpg'] });
+const empty = normalizeListing({ source: 's', address: 'Unknown address', photos: [] });
 
 describe('challenge', () => {
   it('detects a Cloudflare interstitial', () => {

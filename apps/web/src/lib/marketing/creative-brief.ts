@@ -415,9 +415,14 @@ function fallbackSubheadline(
     shown.includes('price') ? '' : input.price,
   ].filter(Boolean);
   if (bits.length) return bits.join(' · ');
-  if (isPortuguese(lang)) return 'Conteúdo pronto para publicar.';
-  if (isSpanish(lang)) return 'Contenido listo para publicar.';
-  return 'Publish-ready marketing creative.';
+  return contactLine(lang);
+}
+
+/** For a poster with nothing else to say. Buyers read it, not the agent. */
+function contactLine(lang: MarketingDialect): string {
+  if (isPortuguese(lang)) return 'Fale comigo para tirar qualquer dúvida.';
+  if (isSpanish(lang)) return 'Consultas por mensaje.';
+  return 'Message me with any questions.';
 }
 
 function fontPresetForStyle(
@@ -469,7 +474,7 @@ export function fallbackCreativeBrief(
         featureBadge: isPortuguese(lang)
           ? 'Agende uma visita'
           : isSpanish(lang)
-            ? 'Coordiná una visita'
+            ? 'Coordinemos una visita'
             : 'Book a tour',
         proofLine: '',
       };
@@ -505,7 +510,7 @@ export function fallbackCreativeBrief(
             : isSpanish(lang)
               ? `${input.brandName} preparó la estrategia.`
               : `${input.brandName} handled the launch.`
-          : fallbackSubheadline(input, lang),
+          : fallbackSubheadline(input, lang, ['price']),
         featureBadge: stats,
         proofLine: isPortuguese(lang)
           ? 'Mais um imóvel com plano de marketing'
@@ -586,31 +591,10 @@ function emotionalHeadline(lang: MarketingDialect, where: string): string {
   return where ? `A calmer way to live in ${where}` : 'A calmer way to live';
 }
 
-function emotionalSubheadline(
-  input: CreativeBriefInput,
-  lang: MarketingDialect,
-): string {
-  const amenity = primaryAmenity(input);
-  const stats = statsLine(input.stats, lang);
-  if (isPortuguese(lang)) {
-    return amenity
-      ? `${amenity} e uma apresentação pronta para chamar atenção.`
-      : `${stats || 'Detalhes do imóvel'} com apresentação pronta para publicar.`;
-  }
-  if (isSpanish(lang)) {
-    return amenity
-      ? `${amenity} y una presentación lista para destacar.`
-      : `${stats || 'Detalles de la propiedad'} con presentación lista para publicar.`;
-  }
-  return amenity
-    ? `${amenity} and a launch that feels ready to notice.`
-    : `${stats || 'Property details'} with publish-ready presentation.`;
-}
-
 function directFeatureBadge(lang: MarketingDialect, template: CreativeBriefInput['template']): string {
   if (template === 'open_house') {
     if (isPortuguese(lang)) return 'Agende uma visita';
-    if (isSpanish(lang)) return 'Coordiná una visita';
+    if (isSpanish(lang)) return 'Coordinemos una visita';
     return 'Book a tour';
   }
   if (template === 'price_improved') {
@@ -619,7 +603,7 @@ function directFeatureBadge(lang: MarketingDialect, template: CreativeBriefInput
     return 'New price';
   }
   if (isPortuguese(lang)) return 'Peça os detalhes';
-  if (isSpanish(lang)) return 'Pedí más detalles';
+  if (isSpanish(lang)) return 'Más detalles por mensaje';
   return 'Ask for details';
 }
 
@@ -635,6 +619,14 @@ export function fallbackCampaignCreativeBrief(
     input.template === 'price_improved'
       ? priceHeadline(lang, input.price)
       : input.price || newPostHeadline(lang, where);
+  // A post about the agent has no home, price or address to tell.
+  const brand = input.template === 'brand_card';
+  // These announce one thing, and every variant has to say it.
+  const announced =
+    input.template === 'open_house' || input.template === 'just_sold'
+      ? recommended.headline
+      : undefined;
+  const sold = input.template === 'just_sold';
 
   const variants: CampaignCreativeVariant[] = [
     {
@@ -681,9 +673,9 @@ export function fallbackCampaignCreativeBrief(
           : 'Frames the property as a lifestyle choice, not only a spec sheet.',
       creative: {
         fontPreset: 'editorial',
-        headline: cleanText(emotionalHeadline(lang, where), FIELD_LIMITS.headline),
+        headline: cleanText(announced || emotionalHeadline(lang, where), FIELD_LIMITS.headline),
         subheadline: cleanText(
-          emotionalSubheadline(input, lang),
+          [amenity, stats].filter(Boolean).join(' · ') || contactLine(lang),
           FIELD_LIMITS.subheadline,
         ),
         featureBadge: cleanText(amenity || stats || where, FIELD_LIMITS.featureBadge),
@@ -712,19 +704,28 @@ export function fallbackCampaignCreativeBrief(
           : 'Prioritizes price, facts, and a clear next step.',
       creative: {
         fontPreset: 'bold',
-        headline: cleanText(directHeadline, FIELD_LIMITS.headline),
+        headline: cleanText(announced || directHeadline, FIELD_LIMITS.headline),
         subheadline: cleanText(
           [where, stats].filter(Boolean).join(' · '),
           FIELD_LIMITS.subheadline,
         ),
         featureBadge: cleanText(
-          directFeatureBadge(lang, input.template),
+          sold ? stats : directFeatureBadge(lang, input.template),
           FIELD_LIMITS.featureBadge,
         ),
-        proofLine: cleanText(input.price || stats || where, FIELD_LIMITS.proofLine),
+        proofLine: cleanText((sold ? '' : input.price) || stats || where, FIELD_LIMITS.proofLine),
       },
     },
   ];
+
+  if (brand) {
+    // Only the look differs: what it says is about the agent in all three.
+    const { headline, subheadline, featureBadge, proofLine } = requiredCreative(recommended);
+    for (const v of variants) {
+      v.angle = 'agent_brand';
+      Object.assign(v.creative, { headline, subheadline, featureBadge, proofLine });
+    }
+  }
 
   return {
     recommendedVariantId: 'recommended',
@@ -887,6 +888,21 @@ export async function generateCreativeBrief(
 }
 
 /** Generate three distinct campaign creative directions; never throws. */
+/** An open house poster without its day and hour is no use. */
+function withEvent<T extends MarketingPosterCreative>(input: CreativeBriefInput, creative: T): T {
+  const when = input.template === 'open_house' ? input.templateInputs?.openHouseWhen : null;
+  if (typeof when !== 'string' || !when) return creative;
+  const { headline, subheadline, featureBadge, proofLine } = creative;
+  const plain = (text: string) => text.replace(/\s+/g, ' ');
+  if ([headline, subheadline, featureBadge, proofLine].some((text) => text && plain(text).includes(plain(when)))) {
+    return creative;
+  }
+  return {
+    ...creative,
+    subheadline: cleanText([when, subheadline].filter(Boolean).join(' · '), FIELD_LIMITS.subheadline),
+  };
+}
+
 export async function generateCampaignCreativeBrief(
   llm: LlmClient,
   input: CreativeBriefInput,
@@ -921,6 +937,10 @@ export async function generateCampaignCreativeBrief(
     }
     return {
       ...campaign,
+      variants: campaign.variants.map((variant) => ({
+        ...variant,
+        creative: withEvent(input, variant.creative),
+      })),
       meta: { fallback: false, model: res.model, costUsd: res.costUsd },
     };
   } catch {

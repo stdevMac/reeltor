@@ -21,9 +21,10 @@ vi.mock("@/components/instance-provider", () => ({
 }));
 
 const search = vi.hoisted(() => ({ value: "" }));
+const refresh = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(search.value),
-  useRouter: () => ({ replace: vi.fn() }),
+  useRouter: () => ({ replace: vi.fn(), refresh }),
 }));
 
 import { MediaManager, type MediaManagerLabels } from "./media-manager";
@@ -74,6 +75,7 @@ const labels: MediaManagerLabels = {
     blemish_removal: "Blemish removal",
   },
   fileTooLargeTemplate: "__NAME__ is too large",
+  unsupportedTypeTemplate: "__NAME__ is not supported",
   tooManyAtOnce: "Too many",
   uploadUrlFailed: "Upload URL failed",
   r2UploadFailedTemplate: "Upload failed __STATUS__",
@@ -460,6 +462,17 @@ describe("MediaManager", () => {
     await waitFor(() =>
       expect(screen.getByText("Touch-up still processing")).toBeTruthy(),
     );
+  });
+
+  it("reloads the publish button after a photo is made public", async () => {
+    refresh.mockClear();
+    const hidden = { ...photo("p1", 0), isPublic: false };
+    vi.stubGlobal("fetch", vi.fn(async () => json({ photos: [hidden] })));
+    render(
+      <MediaManager listingId="l1" labels={labels} initialPhotos={[hidden]} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Private" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
 
   it("a failed visibility toggle reverts AND tells the user why", async () => {

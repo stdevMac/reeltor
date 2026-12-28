@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { escapeCsv, CSV_BOM } from './csv';
+import { csvDate, escapeCsv, CSV_BOM } from './csv';
 
 describe('escapeCsv', () => {
   it('returns empty string for null/undefined', () => {
@@ -55,4 +55,12 @@ describe('escapeCsv', () => {
   it('exports a UTF-8 BOM constant', () => {
     expect(CSV_BOM).toBe('﻿');
   });
+});
+
+it('writes dates on the clock of the agent, in a form that sorts', () => {
+  const at = new Date('2026-12-28T02:03:00Z');
+  expect(csvDate(at, 'America/Argentina/Buenos_Aires')).toBe('2026-12-27 23:03');
+  expect(csvDate(at, null)).toBe('2026-12-28 02:03');
+  expect(csvDate(at, 'Nowhere/Land')).toBe('2026-12-28 02:03');
+  expect(csvDate(null, 'UTC')).toBe('');
 });

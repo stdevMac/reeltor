@@ -11,22 +11,29 @@ import {
   orgMembers,
   users,
 } from '@reeltor/db';
+import { ensureWebChatConversation } from '@reeltor/listings';
 import type { NextRequest } from 'next/server';
 
 vi.mock('@reeltor/storage-notify/notify', () => ({
   notifyLeadArrived: vi.fn(),
   notifyFirstLead: vi.fn(),
+  notifyEscalation: vi.fn(),
 }));
+const rateLimitCounts = vi.hoisted(() => new Map<string, number>());
 vi.mock('@/lib/rate-limit', async (importActual) => {
   const actual = await importActual<typeof import('@/lib/rate-limit')>();
   return {
     ...actual,
-    checkRateLimit: async () => ({ allowed: true, count: 1, retryAfter: 60 }),
+    checkRateLimit: async (key: string, limit: number) => {
+      const count = (rateLimitCounts.get(key) ?? 0) + 1;
+      rateLimitCounts.set(key, count);
+      return { allowed: count <= limit, count, retryAfter: 60 };
+    },
   };
 });
 
 import { POST } from './route';
-import { notifyLeadArrived } from '@reeltor/storage-notify/notify';
+import { notifyEscalation, notifyLeadArrived } from '@reeltor/storage-notify/notify';
 
 function rnd(): string {
   return Math.random().toString(36).slice(2);
@@ -71,26 +78,20 @@ async function seed(opts?: { market?: 'AR' | 'BR' | 'UAE' | 'US' }) {
       addressFull: '123 Main St',
     })
     .returning();
-  const [conv] = await db
-    .insert(conversations)
-    .values({
-      userId: u.id,
-      listingId: listing!.id,
-      buyerJid: `web:${SESSION_ID}`,
-      channel: 'web',
-      pendingContact: true,
-      mode: 'auto',
-      lastMessageAt: new Date(),
-    })
-    .returning();
+  const conv = await ensureWebChatConversation({
+    agentUserId: u.id,
+    listingId: listing!.id,
+    sessionId: SESSION_ID,
+  });
   // The escalated question the buyer asked before the capture card appeared.
   await db.insert(messages).values({
-    conversationId: conv!.id,
+    conversationId: conv.id,
     direction: 'in',
+    senderJid: conv.buyerJid,
     bodyText: 'hasta cuando podemos negociar?',
     aiMeta: { source: 'web_chat' },
   });
-  return { userId: u.id, listingId: listing!.id, conversationId: conv!.id };
+  return { userId: u.id, listingId: listing!.id, conversationId: conv.id };
 }
 
 describe('POST /api/listing-chat/contact', () => {
@@ -102,6 +103,8 @@ describe('POST /api/listing-chat/contact', () => {
     await db.delete(agentProfile);
     await db.delete(users);
     vi.mocked(notifyLeadArrived).mockClear();
+    vi.mocked(notifyEscalation).mockClear();
+    rateLimitCounts.clear();
   });
 
   it('promotes the conversation, forwards the pending question, and confirms in-chat', async () => {
@@ -128,6 +131,10 @@ describe('POST /api/listing-chat/contact', () => {
       .where(eq(conversations.id, conversationId));
     expect(conv!.pendingContact).toBe(false);
     expect(conv!.buyerName).toBe('Juan');
+    // The agent is reminded of it while it stays open.
+    expect(conv!.lastEscalatedAt).not.toBeNull();
+    // No model here: nobody to keep asking.
+    expect(body.reply).toMatch(/dejá más detalles por acá/);
 
     // Lead row carries the normalized AR phone (the WhatsApp '9' inserted).
     const leadRows = await db
@@ -154,7 +161,7 @@ describe('POST /api/listing-chat/contact', () => {
     expect(outs).toHaveLength(1);
   });
 
-  it('maps a cross-assignee Team lead collision to 409 without half-promoting', async () => {
+  it('keeps a teammate lead theirs but still shows the thread and details to the listing agent', async () => {
     const seeded = await seed();
     const { org } = await createOrganization({
       ownerUserId: seeded.userId,
@@ -198,18 +205,73 @@ describe('POST /api/listing-chat/contact', () => {
       }),
     );
 
-    expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({
-      error: 'contact_assigned_to_another_agent',
-    });
+    expect(res.status).toBe(200);
+    expect(notifyLeadArrived).toHaveBeenCalledOnce();
+    const leadRows = await db.select().from(leads);
+    expect(leadRows).toHaveLength(1);
+    expect(leadRows[0]!.userId).toBe(other!.id);
+    const inbound = await db
+      .select({ bodyText: messages.bodyText })
+      .from(messages)
+      .where(eq(messages.direction, 'in'));
+    expect(inbound.map((m) => m.bodyText)).toContain('Juan · +5491155554444');
     const [conversation] = await db
       .select()
       .from(conversations)
       .where(eq(conversations.id, seeded.conversationId));
     expect(conversation).toMatchObject({
-      pendingContact: true,
-      buyerName: null,
+      pendingContact: false,
+      buyerName: 'Juan',
     });
+  });
+
+  it('replaces a number picked up earlier with the one the buyer submits', async () => {
+    const { conversationId } = await seed();
+    const submit = (phone: string) =>
+      POST(
+        buildRequest({
+          sessionId: SESSION_ID,
+          listingSlug: 'my-listing',
+          name: 'Juan',
+          phone,
+        }),
+      );
+    await submit('11 4444 0000');
+    expect((await submit('11 5555 4444')).status).toBe(200);
+    const leadRows = await db.select().from(leads);
+    expect(leadRows).toHaveLength(1);
+    expect(leadRows[0]).toMatchObject({
+      conversationId,
+      preferences: { phone: '+5491155554444' },
+    });
+    expect(notifyLeadArrived).toHaveBeenCalledTimes(1);
+    expect(notifyEscalation).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(notifyEscalation).mock.calls[0]![0].note).toBe(
+      'Juan · +5491155554444',
+    );
+    // The same number again is no news, and a second change waits for the hour.
+    await submit('11 5555 4444');
+    await submit('11 6666 4444');
+    expect(notifyEscalation).toHaveBeenCalledTimes(1);
+    // The chat counts corrections under the same key.
+    expect(
+      [...rateLimitCounts.keys()].filter((k) => k.startsWith('listing-chat-escalation-phone:')),
+    ).toHaveLength(1);
+  });
+
+  it("reads a local number in the listing's market, then the agent's", async () => {
+    const submit = (phone: string) =>
+      POST(
+        buildRequest({ sessionId: SESSION_ID, listingSlug: 'my-listing', name: 'Ana', phone }),
+      );
+    const { userId, listingId } = await seed({ market: 'AR' });
+    await db.update(listings).set({ market: 'US' }).where(eq(listings.id, listingId));
+    expect((await submit('305 555 1234')).status).toBe(200);
+    expect((await db.select().from(leads))[0]!.preferences.phone).toBe('+13055551234');
+
+    // An agent who never set a market.
+    await db.update(agentProfile).set({ market: null }).where(eq(agentProfile.userId, userId));
+    expect((await submit('305 555 1235')).status).toBe(200);
   });
 
   it('uses listingId as authority when Personal and Team listings share a workspace slug and session', async () => {
@@ -276,7 +338,9 @@ describe('POST /api/listing-chat/contact', () => {
     await db.insert(messages).values(seededConversations.map((conversation) => ({
       conversationId: conversation.id,
       direction: 'in' as const,
+      senderJid: conversation.buyerJid,
       bodyText: 'Please contact me',
+      aiMeta: { source: 'web_chat' },
     })));
 
     const res = await POST(buildRequest({
@@ -326,7 +390,9 @@ describe('POST /api/listing-chat/contact', () => {
     await db.insert(messages).values({
       conversationId: secondConv!.id,
       direction: 'in',
+      senderJid: secondConv!.buyerJid,
       bodyText: 'Please contact the second agent',
+      aiMeta: { source: 'web_chat' },
     });
 
     const res = await POST(buildRequest({
@@ -609,5 +675,7 @@ describe('POST /api/listing-chat/contact', () => {
       }),
     );
     expect(((await res.json()) as { reply: string }).reply).toMatch(/^Done!/);
+    // The notices of a later visit are written in it.
+    expect((await db.select().from(conversations))[0]!.buyerLocale).toBe('en');
   });
 });

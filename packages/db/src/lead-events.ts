@@ -7,7 +7,7 @@ import {
   type LeadEventSource,
 } from './schema';
 
-type Executor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Executor = Pick<typeof db, 'insert'>;
 
 export interface RecordLeadEventInput {
   leadId: string;

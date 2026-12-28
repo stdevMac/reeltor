@@ -92,8 +92,8 @@ describe('listingChatNoSlotsEscalation', () => {
       listingLabel: 'Palermo loft',
     });
     expect(mail.to).toBe('agent@example.com');
-    expect(mail.summaryText).toMatch(/no hay horarios de visita/i);
-    expect(mail.summaryText).toContain('Palermo loft');
+    expect(mail.note).toMatch(/no hay horarios de visita/i);
+    expect(mail.note).toContain('Palermo loft');
     expect(mail.buyerName).toBe('Un comprador');
     expect(mail.inboxHref).toContain('/app/inbox/c1');
   });

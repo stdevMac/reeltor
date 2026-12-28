@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { isUuid } from "@/lib/uuid";
 import { Suspense } from "react";
 import { eq, desc, asc, inArray } from "drizzle-orm";
@@ -6,7 +6,7 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { getInstanceConfig } from "@/lib/instance-config";
 import {
   db,
-  whatsappSessions,
+  loadWhatsappPairing,
   videos,
   listingPhotos,
   conversations,
@@ -17,14 +17,18 @@ import { ensureUserCached as ensureUser } from "@/lib/ensure-user";
 import {
   buildFirstTouchDraft,
   getAgentProfileByUserId,
+  getListingForViewers,
   getListingPrivate,
   getStoredMatchesForListing,
   isFieldPublic,
   isPublicListingVisible,
+  isPublishable,
   MARKET_CODES,
   pickFirstTouchLocale,
   PUBLIC_FIELDS,
+  slugGivesAwayAddress,
   summarizeMatchReason,
+  videoSlugGivesAwayAddress,
   type PublicFieldName,
 } from "@reeltor/listings";
 import { publicDownload } from "@reeltor/storage-notify/r2";
@@ -38,15 +42,20 @@ import {
 } from "../_actions";
 import {
   deleteListingAction,
+  renewPublicLinkAction,
   setAcceptsViewingsAction,
   togglePublishAction,
 } from "./_actions";
-import { isWhatsappPaired } from "./_pairing";
 import { MediaManager } from "./_components/media-manager";
 import { generativeTouchupAvailable } from "@/lib/generative-touchup";
 import { SUPPORTED_IMPORT_PORTALS_DISPLAY } from "@/lib/supported-portals";
 import type { Photo } from "./_components/media-types";
 import { SavedBanner } from "../../settings/_components/saved-banner";
+import { listingLabel } from "@/lib/listing-label";
+import { publicFacts } from "@/lib/public-facts";
+import { publicListingTitle } from "@reeltor/listings/public-title";
+import { feeLabels } from "@/lib/fee-labels";
+import { saveErrors } from "../_save-errors";
 import { ListingTabs, type ListingTab } from "./_components/listing-tabs";
 import { ListingPostCta } from "./_components/listing-post-cta";
 import { ListingWorkflowHint } from "./_components/listing-workflow-hint";
@@ -84,12 +93,11 @@ export async function generateMetadata({
   const { locale, id } = await params;
   const t = await getTranslations({ locale, namespace: "nav" });
   if (!isUuid(id)) return { title: t("listings") };
-  // Agents keep several listings open at once; the address is the only tab
+  // Agents keep several listings open at once; its name is the only tab
   // title that tells them apart. Single-row PK lookup, so cheap to repeat.
   const user = await ensureUser();
   const listing = await getListingPrivate(user.id, id);
-  const address = listing?.addressPublicPart ?? listing?.addressFull;
-  return { title: address ?? t("listings") };
+  return { title: (listing && listingLabel(listing)) ?? t("listings") };
 }
 
 export default async function EditListingPage({
@@ -121,7 +129,15 @@ export default async function EditListingPage({
   if (!isUuid(id)) notFound();
   const user = await ensureUser();
   const listing = await getListingPrivate(user.id, id);
-  if (!listing) notFound();
+  if (!listing) {
+    // Lists and leads of the whole team link here. A teammate's listing opens
+    // in its read-only page.
+    const { scope, canSeeAll } = await getVisibleScope();
+    if (canSeeAll && (await getListingForViewers(scope, id))) {
+      redirect(`/${locale}/app/listings/company/${id}`);
+    }
+    notFound();
+  }
   const matchingEnabled = true;
   // Read-only team members (role 'viewer') see the listing but cannot mutate or
   // spend the org pool. Pre-disable the media/video controls for them (the
@@ -137,6 +153,7 @@ export default async function EditListingPage({
     listing.id,
   );
   const togglePublish = togglePublishAction.bind(null, locale, listing.id);
+  const renewPublicLink = renewPublicLinkAction.bind(null, locale, listing.id);
   const toggleAcceptsViewings = setAcceptsViewingsAction.bind(
     null,
     locale,
@@ -152,21 +169,20 @@ export default async function EditListingPage({
       const [
         matches,
         profile,
-        session,
+        pairing,
         listingVideos,
         photoRows,
         listingAnalytics,
       ] = await Promise.all([
         getStoredMatchesForListing(user.id, listing.id, 5),
         getAgentProfileByUserId(user.id),
+        loadWhatsappPairing(user.id),
         db
-          .select()
-          .from(whatsappSessions)
-          .where(eq(whatsappSessions.userId, user.id))
-          .limit(1)
-          .then((rows) => rows[0]),
-        db
-          .select({ id: videos.id, status: videos.status })
+          .select({
+            id: videos.id,
+            status: videos.status,
+            publicSlug: videos.publicSlug,
+          })
           .from(videos)
           .where(eq(videos.listingId, listing.id))
           .orderBy(desc(videos.createdAt))
@@ -181,7 +197,7 @@ export default async function EditListingPage({
       return {
         matches,
         profile,
-        session,
+        pairing,
         listingVideos,
         photoRows,
         listingAnalytics,
@@ -193,7 +209,6 @@ export default async function EditListingPage({
   const realData = detailData.kind === "real" ? detailData.data : null;
   const matches = realData?.matches ?? [];
   const profile = realData?.profile ?? null;
-  const session = realData?.session;
   const listingVideos = realData?.listingVideos ?? [];
   const photoRows = realData?.photoRows ?? [];
   const listingAnalytics = realData?.listingAnalytics ?? {
@@ -201,7 +216,7 @@ export default async function EditListingPage({
     counts: { view: 0, wa_click: 0, contact_open: 0 },
     daily: [],
   };
-  const whatsappPaired = isWhatsappPaired(session);
+  const whatsappPaired = realData?.pairing.usable ?? false;
 
   const samplePhotos: Photo[] = (samplePreview?.photos ?? []).map((photo) => ({
     id: photo.id,
@@ -218,6 +233,14 @@ export default async function EditListingPage({
     classifiedAt: null,
   }));
   const photoCount = samplePreview ? samplePhotos.length : photoRows.length;
+  // Hidden photos are not on the public page, so they do not count for it.
+  const canPublish = photoRows.some((photo) => photo.isPublic);
+  const hasPage = isPublishable(listing.status);
+  const ai = instance?.capabilities.ai === true;
+  const publishHint =
+    photoCount === 0
+      ? tListings("unpublishedBannerAddPhotoHint")
+      : tListings("unpublishedBannerPublicPhotoHint");
   const realPhotos: Photo[] = await Promise.all(
     photoRows.map(async (photo) => {
       const [url, touchedUrl] = await Promise.all([
@@ -265,7 +288,7 @@ export default async function EditListingPage({
 
   const listingHeadline = listing.isSample
     ? tListings("sampleTitle")
-    : (listing.addressPublicPart ?? listing.addressFull ?? listing.slug);
+    : (listingLabel(listing) ?? listing.slug);
   const agentDisplayName =
     profile?.displayName ?? tListings("defaultAgentName");
   const agentLanguages = profile?.languages ?? [];
@@ -288,7 +311,7 @@ export default async function EditListingPage({
       : null;
     const buyerLabel = matchingBuyerLabel({
       buyerJid: m.lead.buyerJid,
-      buyerName: nameFromConvo ?? null,
+      buyerName: nameFromConvo?.trim() || m.lead.preferences?.name || null,
       webFallback: tInbox("webBuyer"),
     });
     // The buyer's own language is extracted into preferences.languages by the
@@ -305,7 +328,8 @@ export default async function EditListingPage({
       conversationId: m.lead.conversationId,
       defaultDraft: buildFirstTouchDraft({
         agentDisplayName,
-        listingHeadline,
+        // This text goes to a buyer, so it never carries the private address.
+        listingHeadline: publicListingTitle(publicFacts(listing), draftLocale),
         reason: summarizeMatchReason(m.breakdown, draftLocale),
         agentLanguages,
         buyerLocale,
@@ -339,6 +363,8 @@ export default async function EditListingPage({
       "modal.errorTeamSubscriptionRequired",
     ),
     modalErrorOutsideWindow: tMatching("modal.errorOutsideWindow"),
+    modalErrorAlreadyContacted: tMatching("modal.errorAlreadyContacted"),
+    modalErrorUnsupportedPeer: tMatching("modal.errorUnsupportedPeer"),
     upgradeCta: tMatching("modal.upgradeCta"),
   };
 
@@ -378,6 +404,7 @@ export default async function EditListingPage({
     // server→client boundary (Next 15 forbids function props).
     // Resolve here with placeholders and let the client swap in
     // the runtime values via String.replace.
+    unsupportedTypeTemplate: tPhotos("unsupportedType", { name: "__NAME__" }),
     fileTooLargeTemplate: tPhotos("fileTooLarge", {
       name: "__NAME__",
       limit: 20,
@@ -505,6 +532,8 @@ export default async function EditListingPage({
     closingCardPreview: tVideo("closingCardPreview"),
     profileNudge: tVideo("profileNudge"),
     errNoPhotos: tVideo("errNoPhotos"),
+    errNoPublicPhotos: tVideo("errNoPublicPhotos"),
+    errInProgress: tVideo("errInProgress"),
     errInsufficient: tVideo("errInsufficient"),
     errGeneric: tVideo("errGeneric"),
     errCap: tVideo("errCap", { cap: "__CAP__" }),
@@ -530,11 +559,14 @@ export default async function EditListingPage({
 
   const formLabels = {
     title: tListings("field.title"),
+    titleHint: tListings("titleHint"),
     status: tListings("statusLabel"),
     fields: {
       addressFull: tListings("field.addressFull"),
       addressPublicPart: tListings("field.addressPublicPart"),
       priceCents: tListings("field.priceCents"),
+      monthlyRent: tListings("field.monthlyRent"),
+      monthlyRentHint: tListings("field.monthlyRentHint"),
       currency: tListings("field.currency"),
       market: tListings("field.market"),
       beds: tListings("field.beds"),
@@ -552,14 +584,8 @@ export default async function EditListingPage({
       descriptionLong: tListings("field.descriptionLong"),
       notes: tListings("field.notes"),
     },
-    fees: {
-      expensas: tListings("fees.expensas"),
-      condominio: tListings("fees.condominio"),
-      iptu: tListings("fees.iptu"),
-      service_charge: tListings("fees.service_charge"),
-      hoa: tListings("fees.hoa"),
-      property_tax: tListings("fees.property_tax"),
-    },
+    fees: feeLabels(tListings),
+    errors: saveErrors(tListingsNew),
     perMonth: tListings("perMonth"),
     perYear: tListings("perYear"),
     // L2: build the dict over ALL markets so the form never falls back to a
@@ -637,6 +663,9 @@ export default async function EditListingPage({
       security: tListings("amenity.security"),
       storage: tListings("amenity.storage"),
       rooftop: tListings("amenity.rooftop"),
+      terrace: tListings("amenity.terrace"),
+      patio: tListings("amenity.patio"),
+      bbq: tListings("amenity.bbq"),
       garden: tListings("amenity.garden"),
       ac: tListings("amenity.ac"),
       heating: tListings("amenity.heating"),
@@ -666,11 +695,13 @@ export default async function EditListingPage({
               status={listing.status}
               detailsHref={`/${locale}/app/listings/${listing.id}?tab=details`}
               labels={{
-                draftTitle: tResumen("aiReady.draftTitle"),
-                draftBody: tResumen("aiReady.draftBody", { brand }),
+                draftTitle: tResumen(ai ? "aiReady.draftTitle" : "aiReady.draftTitleNoAi"),
+                draftBody: ai
+                  ? tResumen("aiReady.draftBody", { brand })
+                  : tResumen("aiReady.draftBodyNoAi"),
                 draftCta: tResumen("aiReady.draftCta"),
                 otherTitle: tResumen("aiReady.otherTitle"),
-                otherBody: tResumen("aiReady.otherBody"),
+                otherBody: tResumen(ai ? "aiReady.otherBody" : "aiReady.otherBodyNoAi"),
                 otherCta: tResumen("aiReady.otherCta"),
               }}
             />
@@ -679,11 +710,12 @@ export default async function EditListingPage({
             <ListingQualityGate
               priceCents={listing.priceCents}
               beds={listing.beds}
+              propertyType={listing.propertyType}
               status={listing.status}
               detailsHref={`/${locale}/app/listings/${listing.id}?tab=details`}
               labels={{
-                title: tResumen("quality.title"),
-                body: tResumen("quality.body"),
+                title: tResumen(ai ? "quality.title" : "quality.titleNoAi"),
+                body: tResumen(ai ? "quality.body" : "quality.bodyNoAi"),
                 missingPrice: tResumen("quality.missingPrice"),
                 missingBeds: tResumen("quality.missingBeds"),
                 cta: tResumen("quality.cta"),
@@ -710,7 +742,7 @@ export default async function EditListingPage({
                 {
                   href: `/${locale}/app/listings/${listing.id}?tab=publishing`,
                   label: tResumen("workflowStep3"),
-                  done: listing.isPublished,
+                  done: isPublicListingVisible(listing),
                 },
               ]}
             />
@@ -728,7 +760,7 @@ export default async function EditListingPage({
           <ResumenPanel
             coverUrl={coverUrl}
             headline={
-              listing.addressPublicPart ?? listing.addressFull ?? listing.slug
+              listingLabel(listing) ?? listing.slug
             }
             priceLabel={priceLabel}
             statusLabel={tListings(
@@ -874,11 +906,11 @@ export default async function EditListingPage({
             <form action={togglePublish}>
               <button
                 type="submit"
-                // Publishing without a photo is refused server-side.
-                disabled={!listing.isPublished && photoCount === 0}
+                // Publishing without a public photo is refused server-side.
+                disabled={!listing.isPublished && !(canPublish && hasPage)}
                 title={
-                  !listing.isPublished && photoCount === 0
-                    ? tListings("unpublishedBannerAddPhotoHint")
+                  !listing.isPublished && !canPublish && hasPage
+                    ? publishHint
                     : undefined
                 }
                 className={
@@ -908,7 +940,35 @@ export default async function EditListingPage({
                 />
               </>
             )}
+            {!hasPage && (
+              <p className="basis-full text-sm text-neutral-400">
+                {tListings("noPageForStatus")}
+              </p>
+            )}
           </div>
+          {isPublicListingVisible(listing) &&
+            listing.publicSlug &&
+            (slugGivesAwayAddress(listing.publicSlug, listing) ||
+              listingVideos.some(
+                (v) =>
+                  v.publicSlug &&
+                  videoSlugGivesAwayAddress(v.publicSlug, listing),
+              )) && (
+              <div className={`${APP_PANEL} flex flex-wrap items-center gap-3`}>
+                <p className="max-w-[60ch] flex-1 text-sm leading-relaxed text-neutral-400">
+                  {tEditor("linkShowsAddress")}
+                </p>
+                <form action={renewPublicLink}>
+                  <button
+                    type="submit"
+                    disabled={isViewer}
+                    className={APP_BTN_SECONDARY}
+                  >
+                    {tEditor("newPublicLink")}
+                  </button>
+                </form>
+              </div>
+            )}
           {/* Autonomous viewing bookings. When on, buyers can request a
               viewing from the public page / in-chat AI within the agent's
               availability windows (configured at /app/availability). */}
@@ -972,6 +1032,8 @@ export default async function EditListingPage({
               caucao: tEditor("guaranteeCaucao"),
               titulo_capitalizacao: tEditor("guaranteeTituloCapitalizacao"),
               security_deposit: tEditor("guaranteeSecurityDeposit"),
+              aval_bancario: tEditor("guaranteeAvalBancario"),
+              nomina: tEditor("guaranteeNomina"),
               guarantor: tEditor("guaranteeGuarantor"),
               post_dated_cheques: tEditor("guaranteePostDatedCheques"),
               credit_check: tEditor("guaranteeCreditCheck"),
@@ -1009,7 +1071,7 @@ export default async function EditListingPage({
             </h2>
             <div className="mt-4">
               <DeleteListingDialog
-                listingTitle={listing.addressPublicPart ?? listing.addressFull}
+                listingTitle={listingLabel(listing) ?? listing.slug}
                 deleteAction={deleteListing}
                 labels={{
                   trigger: tEditor("deleteListing"),
@@ -1149,9 +1211,7 @@ export default async function EditListingPage({
           >
             {sp.error === "viewer_read_only"
               ? tListings("viewerReadOnly")
-              : sp.error === "invalid_input"
-                ? tListingsNew("error.invalid_input")
-                : tListingsNew("error.generic")}
+              : tListingsNew("error.generic")}
           </div>
         )}
       {!listing.isSample &&
@@ -1166,13 +1226,17 @@ export default async function EditListingPage({
                 {tListings("unpublishedBannerTitle")}
               </p>
               <p className="mt-1 max-w-[58ch] text-xs leading-relaxed text-neutral-300">
-                {photoCount === 0
-                  ? tListings("unpublishedBannerAddPhotoHint")
-                  : tListings("unpublishedBannerBody")}
+                {!canPublish
+                  ? publishHint
+                  : tListings(
+                      instance?.capabilities.ai
+                        ? "unpublishedBannerBody"
+                        : "unpublishedBannerBodyNoAi",
+                    )}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              {photoCount === 0 && (
+              {!canPublish && (
                 <Link
                   href={`/${locale}/app/listings/${listing.id}?tab=photos`}
                   className={APP_BTN_SECONDARY}
@@ -1183,7 +1247,7 @@ export default async function EditListingPage({
               <form action={togglePublish}>
                 <button
                   type="submit"
-                  disabled={photoCount === 0}
+                  disabled={!canPublish}
                   className={APP_BTN_PRIMARY}
                 >
                   {tListings("publishNow")}

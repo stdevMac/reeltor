@@ -34,19 +34,19 @@ function req(): Request {
     method: "POST",
   });
 }
-const ctx = { params: Promise.resolve({ id: "v1" }) };
+const ctx = { params: Promise.resolve({ id: "00000000-0000-4000-8000-000000000001" }) };
 
 describe("POST /api/admin/videos/[id]/retry", () => {
   let txSelectCall = 0;
   const selectWhere = vi.fn(async () => [
-    { id: "v1", status: "failed", userId: "agent-1", orgId: null },
+    { id: "00000000-0000-4000-8000-000000000001", status: "failed", userId: "agent-1", orgId: null },
   ]);
 
   beforeEach(() => {
     vi.clearAllMocks();
     txSelectCall = 0;
     selectWhere.mockResolvedValue([
-      { id: "v1", status: "failed", userId: "agent-1", orgId: null },
+      { id: "00000000-0000-4000-8000-000000000001", status: "failed", userId: "agent-1", orgId: null },
     ]);
     const tx = {
       select: () => ({
@@ -63,7 +63,7 @@ describe("POST /api/admin/videos/[id]/retry", () => {
       }),
       update: () => ({
         set: () => ({
-          where: () => ({ returning: async () => [{ id: "v1" }] }),
+          where: () => ({ returning: async () => [{ id: "00000000-0000-4000-8000-000000000001" }] }),
         }),
       }),
     };
@@ -93,7 +93,7 @@ describe("POST /api/admin/videos/[id]/retry", () => {
       expect.objectContaining({
         topic: "process-video",
         payload: {
-          videoId: "v1",
+          videoId: "00000000-0000-4000-8000-000000000001",
           attemptToken: expect.stringMatching(/^[0-9a-f-]+$/),
         },
       }),
@@ -107,7 +107,7 @@ describe("POST /api/admin/videos/[id]/retry", () => {
       emailVerified: new Date("2026-01-01"),
     } as never);
     selectWhere.mockResolvedValue([
-      { id: "v1", status: "ready", userId: "agent-1", orgId: null },
+      { id: "00000000-0000-4000-8000-000000000001", status: "ready", userId: "agent-1", orgId: null },
     ]);
     const res = await POST(req(), ctx);
     expect(res.status).toBe(409);

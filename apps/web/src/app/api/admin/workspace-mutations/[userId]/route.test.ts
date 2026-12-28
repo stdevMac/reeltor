@@ -28,7 +28,7 @@ vi.mock('@/lib/provider-mutation', () => ({
 
 import { GET, POST } from './route';
 
-const ctx = { params: Promise.resolve({ userId: 'user-1' }) };
+const ctx = { params: Promise.resolve({ userId: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f' }) };
 const status = {
   state: 'active',
   phase: 'resolution_required',
@@ -95,7 +95,7 @@ describe('workspace mutation operator reconciliation', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, alreadyReconciled: true });
     expect(mocks.reconcileMarketing).toHaveBeenCalledWith({
-      userId: 'user-1',
+      userId: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f',
       generationReference,
       authorityEpoch: '7',
       leaseReference,
@@ -177,7 +177,7 @@ describe('workspace mutation operator reconciliation', () => {
       metadata: expect.not.objectContaining({ leaseReference: expect.anything() }),
     }));
     expect(mocks.reconcile).toHaveBeenCalledWith({
-      userId: 'user-1',
+      userId: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f',
       ...body,
       completionAudit: {
         actorUserId: 'admin-1',
@@ -306,7 +306,7 @@ describe('workspace mutation operator reconciliation', () => {
 
     expect(res.status).toBe(200);
     expect(mocks.reconcile).toHaveBeenCalledWith({
-      userId: 'user-1',
+      userId: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f',
       ...body,
       completionAudit: {
         actorUserId: 'admin-1',

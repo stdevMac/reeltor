@@ -81,7 +81,6 @@ function renderChat(overrides: Partial<ChatProps> = {}) {
     userId: 'test-user',
     initial: null,
     labels,
-    marketDetectedLabel: 'Detected: {market}',
     marketLabels,
     sampleVideoUrl: null,
     paid: false,
@@ -112,6 +111,23 @@ const filledProfile = {
 };
 
 describe('InterviewChat', () => {
+  it('reads a local number with the country the agent picks, and shows the result', async () => {
+    seedDraft('test-user', { ...filledProfile, name: 'Ana', city: 'Doral', step: 'lang' });
+    const { props } = renderChat();
+    const country = await screen.findByRole('combobox');
+    fireEvent.change(country, { target: { value: 'US' } });
+    fireEvent.click(screen.getByRole('button', { name: labels.next }));
+    const phone = await screen.findByLabelText(labels.phoneLabel);
+    fireEvent.change(phone, { target: { value: '305 555 0123' } });
+    expect(screen.getByText(/\+13055550123 \(United States\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: labels.next }));
+    await waitFor(() =>
+      expect(props.action).toHaveBeenCalledWith(
+        expect.objectContaining({ market: 'US', personalWhatsappE164: '+13055550123' }),
+      ),
+    );
+  });
+
   it('normalizes a local market phone before saving the interview', async () => {
     const action = vi.fn().mockResolvedValue({ ok: true });
     renderChat({ action });

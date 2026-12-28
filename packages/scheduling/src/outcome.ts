@@ -1,9 +1,9 @@
 import { and, eq, gte, inArray, sql } from 'drizzle-orm';
 import {
   actorRecordPredicate,
-  aggregateRecordPredicate,
   db,
   viewings,
+  visibleConversationsPredicate,
   type WorkspaceScope,
   type WorkspaceScopeExecutor,
 } from '@reeltor/db';
@@ -26,16 +26,17 @@ export function statusForOutcome(
 }
 
 // Numbered options first (the WhatsApp prompt lists them), then unambiguous
-// plain-language answers in the three market languages. Deliberately NOT
-// matching a bare "no"/"si": the agent's personal number is a general command
-// channel, so a one-word answer to some other question must not be swallowed.
-const ATTENDED = /^(1|yes|yep|yeah|si|sí|vino|vinieron|asistio|asistió|veio|vieram|compareceu|came|showed up|show)$/i;
-const NO_SHOW = /^(2|no show|no-show|noshow|no vino|no vinieron|no asistio|no asistió|nao veio|não veio|nao compareceu|não compareceu|didn'?t show|did not show)$/i;
-const CANCELLED_ONSITE = /^(3|cancelled|canceled|cancelada|cancelado|cancelou|se cancelo|se canceló)$/i;
+// plain-language answers in the three market languages. Never a bare "sí", "yes"
+// or "no": the agent's personal number is a general command channel, where that
+// answers the question of some buyer.
+const ATTENDED = /^(1|vino|vinieron|asistio|asistió|veio|vieram|compareceu|compareceram|came|(they|he|she) came|they showed up|showed up)$/i;
+const NO_SHOW = /^(2|no show|no-show|noshow|no vino|no vinieron|no asistio|no asistió|nao veio|não veio|nao compareceu|não compareceu|didn['’]?t show( up)?|did not show( up)?|(they )?didn['’]?t come)$/i;
+const CANCELLED_ONSITE = /^(3|cancelled|canceled|cancelada|cancelado|cancelou|se cancelo|se canceló|se cancel[oó] en el lugar|cancell?ed on site|cancelada no local)$/i;
 
 /** Parse an agent's reply to the post-viewing prompt, or null to fall through. */
 export function parseOutcomeReply(text: string): ViewingOutcome | null {
-  const t = text.trim().replace(/\s+/g, ' ');
+  if (text.length > 200) return null;
+  const t = text.trim().replace(/\s+/g, ' ').replace(/[.!)]+$/, '');
   if (t.length === 0) return null;
   if (ATTENDED.test(t)) return 'attended';
   if (NO_SHOW.test(t)) return 'no_show';
@@ -88,14 +89,14 @@ export async function recordViewingOutcome(args: {
   return { ok: true, viewingId: row.id, outcome };
 }
 
-/** The single confirmed viewing an agent was last prompted about, or null. */
-export async function findPendingOutcomeViewing(
+/** The visits an agent was asked about and has not answered yet, newest first. */
+export async function findPendingOutcomeViewings(
   userId: string,
   now: Date,
   maxAgeMs = 48 * 60 * 60 * 1000,
-): Promise<{ id: string; listingId: string | null } | null> {
-  const rows = await db
-    .select({ id: viewings.id, listingId: viewings.listingId })
+): Promise<{ id: string; orgId: string | null }[]> {
+  return db
+    .select({ id: viewings.id, orgId: viewings.orgId })
     .from(viewings)
     .where(
       and(
@@ -106,9 +107,7 @@ export async function findPendingOutcomeViewing(
         gte(viewings.outcomePromptedAt, new Date(now.getTime() - maxAgeMs)),
       ),
     )
-    .orderBy(sql`${viewings.outcomePromptedAt} DESC`)
-    .limit(1);
-  return rows[0] ?? null;
+    .orderBy(sql`${viewings.outcomePromptedAt} DESC`);
 }
 
 /** Pure ratio helper so the stat is testable without a database. */
@@ -137,7 +136,7 @@ export async function noShowStats(
     .from(viewings)
     .where(
       and(
-        aggregateRecordPredicate(scope, viewings),
+        await visibleConversationsPredicate(scope, viewings),
         gte(viewings.outcomeAt, since),
         inArray(viewings.outcome, ['attended', 'no_show']),
       ),

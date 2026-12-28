@@ -14,6 +14,18 @@ export const CSV_BOM = '﻿';
 // numbers still read fine with the leading quote.
 const FORMULA_LEAD_CHARS = new Set(['=', '+', '-', '@', '\t', '\r']);
 
+/** "2026-12-27 23:03" on the agent's clock: spreadsheets read and sort it. */
+export function csvDate(at: Date | null, timeZone: string | null | undefined): string {
+  if (!at) return '';
+  const format = (zone: string) =>
+    new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short', timeZone: zone }).format(at);
+  try {
+    return format(timeZone || 'UTC');
+  } catch {
+    return format('UTC');
+  }
+}
+
 /**
  * Escape a single CSV cell.
  *  - null/undefined → empty string.

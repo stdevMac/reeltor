@@ -13,6 +13,7 @@
  */
 import { asc, eq } from 'drizzle-orm';
 import { conversations, db, listings, messages } from '../packages/db/src';
+import { messageSpeaker } from '../packages/db/src/message-kind';
 import { createRedactor } from '../tools/evals/src/redact';
 import { safeAiMeta } from '../tools/evals/src/export-helpers';
 
@@ -58,9 +59,7 @@ async function main(): Promise<void> {
             m.direction === 'in'
               ? 'buyer'
               : m.direction === 'out'
-                ? ((meta as { source?: string } | null)?.source === 'ai_assist'
-                    ? 'ai'
-                    : 'agent')
+                ? (messageSpeaker(m) ?? 'not_delivered')
                 : m.direction, // escalation_out / agent_reply_in / system kept verbatim for analysis
           text: redactor.redact(rawText),
           ...(aiMeta ? { aiMeta } : {}),

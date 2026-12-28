@@ -53,7 +53,7 @@ export const reeltorJsonMapper: PortalFeedMapper = {
       currency: listing.currency,
       bedrooms: listing.beds,
       bathrooms: listing.baths,
-      areaM2: listing.m2,
+      areaM2: listing.m2 === null ? null : Math.round(listing.m2 * 10) / 10,
       market: listing.market,
       neighborhood: listing.neighborhood,
       address: listing.addressPublicPart,

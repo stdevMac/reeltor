@@ -106,6 +106,33 @@ describe('mergeLeads', () => {
     expect(winner!.state).toBe('qualified');
   });
 
+  it('leaves neither chat able to renumber the merged lead', async () => {
+    const originConversationId = '11111111-2222-3333-4444-555555555555';
+    for (const id of [survivorId, mergedId]) {
+      await db
+        .update(leads)
+        .set({ preferences: { originConversationId } })
+        .where(eq(leads.id, id));
+    }
+    await mergeLeads({ survivorId, mergedId, actorUserId: userId });
+    const [winner] = await db.select().from(leads).where(eq(leads.id, survivorId));
+    expect(winner!.preferences.originConversationId).toBeUndefined();
+  });
+
+  it('keeps the notes the agent wrote on both leads', async () => {
+    await db
+      .update(leads)
+      .set({ preferences: { agentNotes: 'Calls after 18h' } })
+      .where(eq(leads.id, survivorId));
+    await db
+      .update(leads)
+      .set({ preferences: { agentNotes: 'Has a dog' } })
+      .where(eq(leads.id, mergedId));
+    await mergeLeads({ survivorId, mergedId, actorUserId: userId });
+    const [winner] = await db.select().from(leads).where(eq(leads.id, survivorId));
+    expect(winner!.preferences.agentNotes).toBe('Calls after 18h\nHas a dog');
+  });
+
   it('moves events and dedupes match scores onto the survivor', async () => {
     await mergeLeads({
       survivorId,
@@ -131,6 +158,30 @@ describe('mergeLeads', () => {
       .from(matchScores)
       .where(eq(matchScores.leadId, mergedId));
     expect(loserScores).toHaveLength(0);
+  });
+
+  it('wakes a sleeping lead and takes the further stage from an active duplicate', async () => {
+    await db
+      .update(leads)
+      .set({ dormantAt: new Date(), stage: 'contacted' })
+      .where(eq(leads.id, survivorId));
+    await db.update(leads).set({ stage: 'offer' }).where(eq(leads.id, mergedId));
+    await mergeLeads({ survivorId, mergedId, actorUserId: userId });
+    const [winner] = await db.select().from(leads).where(eq(leads.id, survivorId));
+    expect(winner).toMatchObject({ dormantAt: null, stage: 'offer' });
+    const events = await db.select().from(leadEvents).where(eq(leadEvents.leadId, survivorId));
+    expect(events.map((e) => e.kind)).toEqual(expect.arrayContaining(['woken', 'stage_change']));
+  });
+
+  it('leaves a lost lead lost, and an active one awake', async () => {
+    await db.update(leads).set({ stage: 'lost' }).where(eq(leads.id, survivorId));
+    await db
+      .update(leads)
+      .set({ stage: 'offer', dormantAt: new Date() })
+      .where(eq(leads.id, mergedId));
+    await mergeLeads({ survivorId, mergedId, actorUserId: userId });
+    const [winner] = await db.select().from(leads).where(eq(leads.id, survivorId));
+    expect(winner).toMatchObject({ dormantAt: null, stage: 'lost' });
   });
 
   it('refuses a cross-workspace merge', async () => {

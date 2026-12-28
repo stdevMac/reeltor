@@ -42,7 +42,7 @@ export default async function SetupPage({
   ]).catch(() => ({} as Record<string, string | undefined>));
 
   return (
-    <div className="min-h-[100dvh] bg-canvas text-neutral-100">
+    <main className="min-h-[100dvh] bg-canvas text-neutral-100">
       <div className="mx-auto max-w-[680px] px-6 py-12 md:py-16">
         <SetupWizard
           locale={locale}
@@ -55,6 +55,6 @@ export default async function SetupPage({
           }}
         />
       </div>
-    </div>
+    </main>
   );
 }

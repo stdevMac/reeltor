@@ -39,6 +39,8 @@ export async function register() {
       try {
         const { ensureSettingsPubSubWired } = await import('@/lib/instance-config');
         ensureSettingsPubSubWired();
+        const { applyLiveAppUrl } = await import('@reeltor/db');
+        await applyLiveAppUrl();
       } catch {
         // Non-fatal.
       }

@@ -4,12 +4,10 @@ import {
   db,
   listings,
   agentProfile,
-  whatsappSessions,
+  loadWhatsappPairing,
   videos,
   resolveWorkspaceScope,
 } from '@reeltor/db';
-import { isWhatsappPaired } from '@/app/[locale]/app/listings/[id]/_pairing';
-import { phonesMatch } from '@/app/[locale]/app/settings/schema';
 
 export interface ActivationState {
   profile: boolean;
@@ -34,7 +32,7 @@ export async function getActivationState(
   userId: string,
 ): Promise<ActivationState> {
   const scope = await resolveWorkspaceScope(userId);
-  const [profileRow, listingRow, waRow, videoRow, latestListingRow] =
+  const [profileRow, listingRow, pairing, videoRow, latestListingRow] =
     await Promise.all([
       db
         .select({
@@ -51,20 +49,13 @@ export async function getActivationState(
           and(
             actorRecordPredicate(scope, listings),
             eq(listings.isSample, false),
+            // Without a photo it is not published, and buyers do not see it.
             eq(listings.status, 'active'),
+            eq(listings.isPublished, true),
           ),
         )
         .limit(1),
-      db
-        .select({
-          workJid: whatsappSessions.workJid,
-          displayPhoneNumber: whatsappSessions.displayPhoneNumber,
-          lastConnectedAt: whatsappSessions.lastConnectedAt,
-          lastDisconnectReason: whatsappSessions.lastDisconnectReason,
-        })
-        .from(whatsappSessions)
-        .where(eq(whatsappSessions.userId, userId))
-        .limit(1),
+      loadWhatsappPairing(userId),
       db
         .select({ id: videos.id })
         .from(videos)
@@ -93,13 +84,9 @@ export async function getActivationState(
   const profile = profileRow.length > 0;
   const personalWhatsapp = Boolean(profileRow[0]?.personalWhatsappE164);
   const listing = listingRow.length > 0;
-  const workWhatsapp = isWhatsappPaired(waRow[0] ?? null);
+  const { usable: workWhatsapp, sameNumber } = pairing;
   const firstVideo = videoRow.length > 0;
   const latestListingId = latestListingRow[0]?.id ?? null;
-  const sameNumber = phonesMatch(
-    profileRow[0]?.personalWhatsappE164,
-    waRow[0]?.displayPhoneNumber ?? waRow[0]?.workJid,
-  );
   return {
     profile,
     personalWhatsapp,

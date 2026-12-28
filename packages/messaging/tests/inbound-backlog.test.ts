@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   backlogKey,
+  TelegramTransport,
   WaInboundPublisher,
   WaInboundBacklog,
   WA_INBOUND_BACKLOG_CAP,
@@ -55,6 +56,14 @@ function makeFakeRedis(opts?: { subscribers?: number }) {
       const list = lists.get(key) ?? [];
       const end = stop < 0 ? list.length + stop + 1 : stop + 1;
       return list.slice(start, end);
+    },
+    async lrem(key, count, value) {
+      expect(count).toBe(-1);
+      const list = lists.get(key) ?? [];
+      const at = list.lastIndexOf(value);
+      if (at === -1) return 0;
+      list.splice(at, 1);
+      return 1;
     },
   };
   return {
@@ -226,5 +235,30 @@ describe('WaInboundBacklog', () => {
     // A transient dispatch error must not consume the backlog.
     const remaining = fake.list(backlogKey('u1')).map((s) => JSON.parse(s).text);
     expect(remaining).toEqual(['two', 'one']);
+  });
+
+  it('delivers Telegram while WhatsApp messages wait for their transport', async () => {
+    const fake = makeFakeRedis();
+    const backlog = new WaInboundBacklog(fake.redis);
+    const telegram = new TelegramTransport({
+      botToken: 'test',
+      mode: 'webhook',
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ ok: true, result: { id: 1, username: 'bot' } })),
+    } as never);
+    const seen: string[] = [];
+    telegram.onMessage((m) => {
+      seen.push(m.text);
+    });
+    await telegram.connect();
+    await backlog.push('u1', sample({ text: 'wa 1' }));
+    await backlog.push('u1', sample({ fromE164: 'tg:77', text: 'tg 1', channel: 'telegram' }));
+    await backlog.push('u1', sample({ text: 'wa 2' }));
+    await backlog.push('u1', sample({ fromE164: 'tg:77', text: 'tg 2', channel: 'telegram' }));
+    expect(await backlog.drain('u1', (m) => telegram.deliverInbound(m))).toBe(2);
+    expect(seen).toEqual(['tg 1', 'tg 2']);
+    const remaining = fake.list(backlogKey('u1')).map((s) => JSON.parse(s).text);
+    expect(remaining).toEqual(['wa 2', 'wa 1']);
+    await telegram.disconnect();
   });
 });

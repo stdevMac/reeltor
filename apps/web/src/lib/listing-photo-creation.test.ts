@@ -1,17 +1,27 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import {
   agentProfile,
+  classificationCapForWorkspace,
   dataCleanupJobs,
   db,
   issueWorkspaceUploadIntent,
   jobOutbox,
   listingPhotos,
   listings,
+  reserveClassifications,
   users,
   workspaceUploadIntents,
 } from '@reeltor/db';
 import { attachCreatedListingPhotos } from './listing-photo-creation';
+
+const stored = vi.hoisted(() => ({ missing: new Set<string>() }));
+vi.mock('@reeltor/storage-notify/r2', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@reeltor/storage-notify/r2')>()),
+  // The head call also returns null when storage is only unreachable.
+  headObject: async () => null,
+  isObjectMissing: async (key: string) => stored.missing.has(key),
+}));
 
 async function seedListing() {
   const [user] = await db.insert(users).values({
@@ -47,6 +57,43 @@ describe('attachCreatedListingPhotos', () => {
   afterEach(async () => {
     await db.delete(workspaceUploadIntents);
     await db.delete(dataCleanupJobs);
+  });
+
+  it('skips an imported photo whose file was erased with an earlier listing', async () => {
+    const { user, listing } = await seedListing();
+    stored.missing.add('imports/erased.webp');
+    await expect(
+      attachCreatedListingPhotos({
+        userId: user.id,
+        listingId: listing.id,
+        imported: [{ r2Key: 'imports/erased.webp' }, { r2Key: 'imports/kept.webp' }],
+        uploaded: [],
+      }),
+    ).resolves.toEqual({ ok: true, attached: 1 });
+    const photos = await db.select().from(listingPhotos);
+    expect(photos.map((p) => p.r2Key)).toEqual(['imports/kept.webp']);
+  });
+
+  it('attaches the photo without a classify job when the monthly AI pool is empty', async () => {
+    const { user, listing } = await seedListing();
+    await db.transaction((tx) =>
+      reserveClassifications(tx, {
+        userId: user.id,
+        orgId: null,
+        count: classificationCapForWorkspace(),
+        cap: classificationCapForWorkspace(),
+      }),
+    );
+
+    await expect(
+      attachCreatedListingPhotos({
+        userId: user.id,
+        listingId: listing.id,
+        imported: [{ r2Key: 'imports/trusted.webp' }],
+        uploaded: [],
+      }),
+    ).resolves.toEqual({ ok: true, attached: 1 });
+    expect(await db.select().from(jobOutbox)).toEqual([]);
   });
 
   it('atomically consumes uploads, inserts photos, and publishes one durable classify job each', async () => {

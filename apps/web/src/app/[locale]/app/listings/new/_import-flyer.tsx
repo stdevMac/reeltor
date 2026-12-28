@@ -5,7 +5,7 @@
  * ?importId=<id> so the server component pre-fills the form. The agent
  * confirms every field; nothing is published from here.
  */
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useRef, useState, useTransition, type ChangeEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { APP_BTN_SECONDARY, APP_CARD } from '@/components/app-chrome';
 
@@ -41,7 +41,10 @@ export function ImportFromFlyer({
 }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [pending, setPending] = useState(false);
+  const [sending, setPending] = useState(false);
+  // The page stays the same one, so this ends when the filled form is there.
+  const [opening, startOpening] = useTransition();
+  const pending = sending || opening;
   const [error, setError] = useState<string | null>(null);
 
   async function onPick(e: ChangeEvent<HTMLInputElement>) {
@@ -71,8 +74,11 @@ export function ImportFromFlyer({
       setError(labels.errors[ERRORS[data.error ?? ''] ?? 'failed']);
       return;
     }
-    router.replace(`/${locale}/app/listings/new?importId=${data.id}`);
-    router.refresh();
+    setPending(false);
+    startOpening(() => {
+      router.replace(`/${locale}/app/listings/new?importId=${data.id}`);
+      router.refresh();
+    });
   }
 
   return (

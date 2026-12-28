@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
-import { and, asc, eq, gt } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import IORedis from 'ioredis';
 import { conversations, db, messages } from '@reeltor/db';
+import { messageDeliveredSql } from '@reeltor/db/message-kind';
 import { webChatChannel } from '@reeltor/messaging';
 import { env } from '@/env';
 
@@ -73,12 +74,13 @@ async function fetchMessagesAfter(
     })
     .from(messages)
     .where(
-      afterCreatedAt
-        ? and(
-            eq(messages.conversationId, conversationId),
-            gt(messages.createdAt, afterCreatedAt),
-          )
-        : eq(messages.conversationId, conversationId),
+      and(
+        eq(messages.conversationId, conversationId),
+        // Alerts to the agent and bookkeeping are none of the buyer's business.
+        inArray(messages.direction, ['in', 'out']),
+        messageDeliveredSql(),
+        afterCreatedAt ? gt(messages.createdAt, afterCreatedAt) : undefined,
+      ),
     )
     .orderBy(asc(messages.createdAt))
     .limit(HISTORY_PAGE);
@@ -122,6 +124,16 @@ export async function GET(
     .limit(1);
 
   if (!conv) {
+    // Nothing to stream before the first message. A JSON answer would be an
+    // error to EventSource; this event sends the panel to polling.
+    if (request.headers.get('accept')?.includes('text/event-stream')) {
+      return new NextResponse('event: fallback\ndata: {"reason":"no_conversation"}\n\n', {
+        headers: {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+        },
+      });
+    }
     return NextResponse.json(
       { sessionId, conversationId: null, mode: null, messages: [] },
       { status: 200 },

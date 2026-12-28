@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import {
   accounts,
   agentProfile,
@@ -16,6 +16,7 @@ import {
   listingImports,
   listingPhotos,
   listings,
+  lockBuyers,
   lockWorkspaceTransition,
   marketingBrandMemory,
   marketingEvents,
@@ -42,6 +43,8 @@ import {
   type NewCleanupJob,
   type Tx,
 } from '@reeltor/db';
+import { isAdmin } from '@/lib/admin';
+import { notifyViewingsCancelled } from '@/lib/cancel-listing-viewings';
 
 // Account deletion — GDPR/CCPA "right to be forgotten".
 //
@@ -54,7 +57,10 @@ export type DeleteAccountResult =
   | { ok: true }
   | {
       ok: false;
-      reason: 'workspace_mutation_in_progress' | 'db_error';
+      reason:
+        | 'workspace_mutation_in_progress'
+        | 'last_admin'
+        | 'db_error';
       detail?: string;
     };
 
@@ -72,6 +78,51 @@ interface ResidualScope {
   videoIds: string[];
   marketingPostIds: string[];
   opsThreadIds: string[];
+}
+
+class LastAdminError extends Error {}
+
+/**
+ * Erasing an owner erases the team's shared work too. Self-service deletion
+ * asks for the teammates to be removed first, so nobody loses their listings to
+ * someone else's click.
+ */
+export async function ownsTeamWithMembers(userId: string): Promise<boolean> {
+  const [member] = await db
+    .select({ userId: orgMembers.userId })
+    .from(orgMembers)
+    .innerJoin(organizations, eq(organizations.id, orgMembers.orgId))
+    .where(
+      and(
+        eq(organizations.ownerUserId, userId),
+        ne(orgMembers.userId, userId),
+        // Removing a teammate keeps their row, marked as removed.
+        eq(orgMembers.status, 'active'),
+      ),
+    )
+    .limit(1);
+  return Boolean(member);
+}
+
+/**
+ * Without an admin nobody can manage the instance, and with zero users /setup
+ * opens again and hands it to the first visitor.
+ */
+async function isLastAdmin(tx: Tx, userId: string): Promise<boolean> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended('account-delete:admins', 0))`,
+  );
+  const candidates = await tx
+    .select({
+      id: users.id,
+      role: users.role,
+      email: users.email,
+      emailVerified: users.emailVerified,
+    })
+    .from(users)
+    .where(or(eq(users.role, 'admin'), isNotNull(users.emailVerified)));
+  const admins = candidates.filter((user) => isAdmin(user));
+  return admins.length === 1 && admins[0]!.id === userId;
 }
 
 export async function deleteAccount(
@@ -95,7 +146,10 @@ export async function deleteAccount(
       // set prevents member-delete (member → rows → owner) from deadlocking a
       // concurrent owner-delete (owner → rows). Sorted order also composes with
       // direct reassignment/offboarding user locks.
-      const assignmentOwners = await tx.execute<{ ownerUserId: string }>(sql`
+      const assignmentOwners = await tx.execute<{
+        orgId: string;
+        ownerUserId: string;
+      }>(sql`
         WITH assigned_orgs AS (
           SELECT org_id FROM public.org_members WHERE user_id = ${userId}::uuid
           UNION SELECT org_id FROM public.listings WHERE user_id = ${userId}::uuid AND org_id IS NOT NULL
@@ -109,9 +163,11 @@ export async function deleteAccount(
           UNION SELECT org_id FROM public.marketing_brand_memory WHERE user_id = ${userId}::uuid AND org_id IS NOT NULL
           UNION SELECT org_id FROM public.marketing_generation_locks WHERE user_id = ${userId}::uuid AND org_id IS NOT NULL
         )
-        SELECT DISTINCT org.owner_user_id AS "ownerUserId"
-        FROM assigned_orgs assigned
-        JOIN public.organizations org ON org.id = assigned.org_id
+        SELECT org.id AS "orgId", org.owner_user_id AS "ownerUserId"
+        FROM public.organizations org
+        WHERE org.id IN (SELECT org_id FROM assigned_orgs)
+           OR org.owner_user_id = ${userId}::uuid
+        ORDER BY org.id
       `);
       // Deleting an owner also destroys the workspaces they own, changing the
       // authority of every member in those workspaces. Discover those actors
@@ -126,6 +182,7 @@ export async function deleteAccount(
           eq(organizations.id, orgMembers.orgId),
         )
         .where(eq(organizations.ownerUserId, userId));
+      if (await isLastAdmin(tx, userId)) throw new LastAdminError();
       const authorityUserIds = [
         ...new Set([
           userId,
@@ -148,6 +205,9 @@ export async function deleteAccount(
       );
       for (const authorityUserId of liveAuthorityUserIds) {
         await assertNoOpenWorkspaceMutation(tx, authorityUserId);
+      }
+      for (const { orgId } of assignmentOwners) {
+        await lockBuyers(tx, { orgId, userId });
       }
       const involvedUserIds = [
         ...new Set([
@@ -440,6 +500,9 @@ export async function deleteAccount(
     if (err instanceof WorkspaceMutationInProgressError) {
       return { ok: false, reason: 'workspace_mutation_in_progress' };
     }
+    if (err instanceof LastAdminError) {
+      return { ok: false, reason: 'last_admin' };
+    }
     const detail = err instanceof Error ? err.message : String(err);
     return { ok: false, reason: 'db_error', detail };
   }
@@ -561,7 +624,7 @@ async function reassignDepartingMemberTeamRows(
   // Confirmed business wins over a pending hold; when both have equal status,
   // the owner's existing calendar entry wins. Losing rows are retained as
   // cancelled history and can then be reassigned without violating overlap.
-  await tx.execute(sql`
+  const cancelledForOwner = await tx.execute<{ id: string }>(sql`
     UPDATE viewings owner_viewing
     SET status = 'cancelled', decided_at = now(), updated_at = now(),
         notes = concat_ws(E'\n', owner_viewing.notes, 'Cancelled during member account deletion: confirmed Team viewing preserved')
@@ -577,8 +640,9 @@ async function reassignDepartingMemberTeamRows(
           AND tstzrange(departing.start_at, departing.end_at) &&
               tstzrange(owner_viewing.start_at, owner_viewing.end_at)
       )
+    RETURNING owner_viewing.id
   `);
-  await tx.execute(sql`
+  const cancelledForMember = await tx.execute<{ id: string }>(sql`
     UPDATE viewings departing
     SET status = 'cancelled', decided_at = now(), updated_at = now(),
         notes = concat_ws(E'\n', departing.notes, 'Cancelled during account deletion: owner calendar entry preserved')
@@ -594,6 +658,7 @@ async function reassignDepartingMemberTeamRows(
           AND tstzrange(departing.start_at, departing.end_at) &&
               tstzrange(owner_viewing.start_at, owner_viewing.end_at)
       )
+    RETURNING departing.id
   `);
 
   // Parent/root tables first. Team child-integrity checks compare immutable
@@ -619,6 +684,23 @@ async function reassignDepartingMemberTeamRows(
         AND org.owner_user_id <> ${userId}::uuid
     `);
   }
+
+  // The visits now hang off the owner, who tells the buyers.
+  const cancelledIds = [...cancelledForOwner, ...cancelledForMember].map(
+    (row) => row.id,
+  );
+  if (cancelledIds.length === 0) return;
+  const cancelled = await tx
+    .select()
+    .from(viewings)
+    .where(
+      and(
+        inArray(viewings.id, cancelledIds),
+        ne(viewings.userId, userId),
+        gte(viewings.startAt, new Date()),
+      ),
+    );
+  await notifyViewingsCancelled(tx, cancelled, 'agent');
 }
 
 function buildCleanupJobs(args: {
@@ -787,6 +869,8 @@ async function collectUserR2Keys(
         outputPortraitR2Key: videos.outputPortraitR2Key,
         r2Key9x16: videos.r2Key9x16,
         r2Key1x1: videos.r2Key1x1,
+        r2KeyWhatsapp: videos.r2KeyWhatsapp,
+        r2Key16x9Unbranded: videos.r2Key16x9Unbranded,
         sourcePhotos: videos.sourcePhotos,
       })
       .from(videos)
@@ -856,6 +940,8 @@ async function collectUserR2Keys(
       v.outputPortraitR2Key,
       v.r2Key9x16,
       v.r2Key1x1,
+      v.r2KeyWhatsapp,
+      v.r2Key16x9Unbranded,
     );
     for (const k of v.sourcePhotos ?? []) keys.push(k);
   }

@@ -21,7 +21,7 @@ vi.mock('@reeltor/db', () => ({
 
 import { GET, POST } from './route';
 
-const context = { params: Promise.resolve({ photoId: 'photo-1' }) };
+const context = { params: Promise.resolve({ photoId: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f' }) };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -31,7 +31,7 @@ beforeEach(() => {
   mocks.recordAdminAction.mockResolvedValue(undefined);
   mocks.getStatus.mockResolvedValue({
     state: 'outcome_unknown',
-    photoId: 'photo-1',
+    photoId: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f',
     attemptReference: 'a'.repeat(64),
   });
   mocks.reconcile.mockResolvedValue('applied');
@@ -43,7 +43,7 @@ describe('photo classification reconciliation route', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       state: 'outcome_unknown',
-      photoId: 'photo-1',
+      photoId: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f',
       attemptReference: 'a'.repeat(64),
     });
   });
@@ -63,7 +63,7 @@ describe('photo classification reconciliation route', () => {
     );
     expect(await response.json()).toEqual({ ok: true, idempotent: false });
     expect(mocks.reconcile).toHaveBeenCalledWith({
-      photoId: 'photo-1',
+      photoId: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f',
       attemptReference: 'a'.repeat(64),
       reason: 'Provider evidence confirms the kitchen result.',
       outcome: { status: 'accepted', roomTag: 'kitchen' },

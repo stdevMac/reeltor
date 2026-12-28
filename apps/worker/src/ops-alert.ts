@@ -132,7 +132,7 @@ export async function opsAlert(
 
   const mail = buildOpsAlertEmail({
     ...args,
-    releaseSha: deps.releaseSha ?? process.env.RELEASE_SHA,
+    releaseSha: deps.releaseSha ?? (process.env.RELEASE_SHA || process.env.SENTRY_RELEASE),
   });
 
   // A failed send must not consume the dedupe window, or one SMTP blip mutes
@@ -158,7 +158,6 @@ export async function opsAlert(
         fetchImpl: deps.fetchImpl,
         apiKey: deps.apiKey,
         from: deps.from,
-        provider: deps.apiKey ? 'resend' : emailProvider,
       },
     );
     if (!res.sent) {

@@ -53,9 +53,12 @@ describe('ImovelwebScraper', () => {
   });
 
   it('reads rent from the URL slug when the price block has no cadence', () => {
-    expect(ImovelwebScraper.operationFromUrl('https://www.imovelweb.com.br/imoveis-aluguel-sp.html')).toBe('rent');
-    expect(ImovelwebScraper.operationFromUrl('https://www.imovelweb.com.br/imoveis-venda-sp.html')).toBe('sale');
-    expect(ImovelwebScraper.operationFromUrl('https://www.imovelweb.com.br/x.html')).toBeUndefined();
+    const operation = (slug: string) =>
+      ImovelwebScraper.parseHtml('<html></html>', `https://www.imovelweb.com.br/${slug}.html`).operationType;
+    expect(operation('imoveis-aluguel-sp')).toBe('rent');
+    expect(operation('imoveis-venda-sp')).toBe('sale');
+    expect(operation('apartamento-para-alugar-em-venda-nova-29')).toBe('rent');
+    expect(operation('x')).toBeUndefined();
   });
 
   it('is resolvable through the registry', () => {

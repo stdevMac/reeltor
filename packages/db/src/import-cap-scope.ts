@@ -71,3 +71,52 @@ export async function countWorkspaceImportsInCycle(
     );
   return row?.value ?? 0;
 }
+
+export class ImportCapExceededError extends Error {
+  readonly code = 'import_limit_exceeded' as const;
+
+  constructor(
+    public readonly cap: number,
+    public readonly used: number,
+  ) {
+    super(`import cap reached (${used}/${cap})`);
+    this.name = 'ImportCapExceededError';
+  }
+}
+
+/**
+ * Imports the workspace may still create this cycle, or null when uncapped.
+ *
+ * Holds a workspace lock until commit, so concurrent requests cannot all read
+ * the same count. Rows are counted instead of a usage counter because a failed
+ * import must give its slot back. Take the actor's users row lock first: every
+ * import writer locks in that order.
+ */
+export async function lockRemainingImports(
+  tx: WorkspaceScopeExecutor,
+  workspace: ImportCapWorkspace,
+  cap: number | null,
+  now: Date = new Date(),
+): Promise<{ used: number; remaining: number } | null> {
+  if (cap === null) return null;
+  const key = `import-cap:${workspace.orgId ?? workspace.actorUserId}`;
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`,
+  );
+  const cycleStart = await resolveImportCycleStart(workspace, tx, now);
+  const used = await countWorkspaceImportsInCycle(workspace, cycleStart, tx);
+  return { used, remaining: Math.max(0, cap - used) };
+}
+
+/** Reserve room for one import in the caller's transaction, or throw. */
+export async function assertImportSlot(
+  tx: WorkspaceScopeExecutor,
+  workspace: ImportCapWorkspace,
+  cap: number | null,
+  now: Date = new Date(),
+): Promise<void> {
+  const room = await lockRemainingImports(tx, workspace, cap, now);
+  if (room && room.remaining === 0) {
+    throw new ImportCapExceededError(cap!, room.used);
+  }
+}

@@ -27,7 +27,7 @@ import type {
   MessageRecorder,
 } from './message-recorder';
 import type { FirstTouchReservation } from './first-touch-billing';
-import { DeliveryUnknownError } from '@reeltor/messaging';
+import { DeliveryUnknownError, sendFailureCode } from '@reeltor/messaging';
 import type { OutboundTextReceipt } from './transport/index';
 import type { ManualOutboundResult } from './manual-outbound-delivery';
 import {
@@ -42,11 +42,14 @@ export interface WaOutboundBridgeOptions {
   userId: string;
   subscriber: WaOutboundSubscriber;
   /**
-   * Returns the agent's transport if one is currently paired and connected;
-   * null otherwise. This is resolved lazily on every command so we always
+   * Returns the transport of the number the thread runs on if it is currently
+   * paired and connected; null otherwise. This is resolved lazily on every command so we always
    * see the latest pairing state.
    */
-  getTransport: () => WhatsappTransport | null;
+  getTransport: (thread: {
+    conversationId: string;
+    buyerJid: string;
+  }) => WhatsappTransport | null | Promise<WhatsappTransport | null>;
   /**
    * Re-check full WhatsApp entitlement after jitter and immediately before a
    * queued command reaches the transport. Soft-cancel can race a command that
@@ -135,7 +138,7 @@ export type DurableWaOutboundHandlerOptions = Omit<
 >;
 
 function outboundFailureCode(err: unknown): string {
-  return isOutsideWindowError(err) ? 'outside_window' : 'send_failed';
+  return isOutsideWindowError(err) ? 'outside_window' : sendFailureCode(err);
 }
 
 async function tryReengageTemplate(input: {
@@ -187,6 +190,7 @@ async function recordFirstTouchFailed(
       'out',
       {
         source: 'ai_assist',
+        firstTouch: true,
         delivery: 'failed',
         deliveryState: 'failed',
         errorCode,
@@ -223,6 +227,28 @@ export function createDurableWaOutboundHandler(
   return (cmd) => handleOutbound(cmd, opts, jitter, true);
 }
 
+/** Null when a non-durable command was dropped; a queued one throws to retry. */
+async function connectedTransport(
+  cmd: OutboundCommand,
+  opts: DurableWaOutboundHandlerOptions,
+  durableHandoff: boolean,
+): Promise<WhatsappTransport | null> {
+  const transport = await opts.getTransport(cmd);
+  // Belt-and-suspenders: if the transport reports no own JID, it's not
+  // actually paired yet — don't pretend to send.
+  if (transport?.getOwnJid()) return transport;
+  const reason = transport
+    ? 'transport has no own JID (not paired)'
+    : 'transport not connected';
+  opts.logger?.warn?.(
+    { userId: opts.userId, buyerJid: cmd.buyerJid },
+    `outbound dropped: ${reason}`,
+  );
+  if (durableHandoff) throw new Error(`outbound ${reason}`);
+  await markReplyFailed(cmd, opts);
+  return null;
+}
+
 async function handleOutbound(
   cmd: OutboundCommand,
   opts: DurableWaOutboundHandlerOptions,
@@ -231,29 +257,13 @@ async function handleOutbound(
 ): Promise<void> {
   let reservation: FirstTouchReservation | null = null;
   let delivered = false;
-  const transport = opts.getTransport();
-  if (!transport) {
-    opts.logger?.warn?.(
-      { userId: opts.userId, buyerJid: cmd.buyerJid },
-      'outbound dropped: transport not connected',
-    );
-    if (durableHandoff) throw new Error('outbound transport not connected');
-    await markReplyFailed(cmd, opts);
-    return;
-  }
-  // Belt-and-suspenders: if the transport reports no own JID, it's not
-  // actually paired yet — don't pretend to send.
-  if (!transport.getOwnJid()) {
-    opts.logger?.warn?.(
-      { userId: opts.userId, buyerJid: cmd.buyerJid },
-      'outbound dropped: transport has no own JID (not paired)',
-    );
-    if (durableHandoff) throw new Error('outbound transport has no own JID');
-    await markReplyFailed(cmd, opts);
-    return;
-  }
+  if (!(await connectedTransport(cmd, opts, durableHandoff))) return;
+  await applyJitter(jitter);
+  // Read again: a settings change can replace the transport during the wait.
+  // Nothing is claimed yet, so a missing one just means the queue tries later.
+  const transport = await connectedTransport(cmd, opts, durableHandoff);
+  if (!transport) return;
   try {
-    await applyJitter(jitter);
     // Validate the immutable queued target AFTER jitter. A Team reassignment is
     // reflected in billing attribution, while an active-workspace switch can
     // never redirect persistence. Missing/JID-mismatched rows fail closed.
@@ -379,7 +389,8 @@ async function handleOutbound(
       // durable Team/Personal target under the same entitlement lock used by
       // cancellation, so cancel-wins means no reservation/no send and
       // reserve-wins means any delivered message is already billed.
-      const logicalRef = `wa-first-touch:${cmd.conversationId}`;
+      // One greeting per buyer and listing, matching the outbox key.
+      const logicalRef = `wa-first-touch:${cmd.conversationId}:${cmd.listingId}`;
       const reserved = await opts.billing.reserve(logicalRef, {
         conversationId: cmd.conversationId,
         buyerJid: cmd.buyerJid,
@@ -480,7 +491,7 @@ async function handleOutbound(
         cmd.buyerJid,
         cmd.text,
         'out',
-        { source: 'ai_assist', deliveryState: 'accepted' },
+        { source: 'ai_assist', firstTouch: true, deliveryState: 'accepted' },
         reservation?.operationKey ?? null,
       );
     }
@@ -533,6 +544,7 @@ async function handleOutbound(
             'out',
             {
               source: 'ai_assist',
+              firstTouch: true,
               deliveryState: 'accepted',
               via: 'reengage_template',
             },
@@ -607,7 +619,7 @@ async function handleOutbound(
               cmd.buyerJid,
               cmd.text,
               'out',
-              { source: 'ai_assist', deliveryState: 'accepted' },
+              { source: 'ai_assist', firstTouch: true, deliveryState: 'accepted' },
               lateReservation.operationKey,
             );
           } else if (outcome.status === 'failed') {

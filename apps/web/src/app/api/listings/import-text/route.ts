@@ -6,16 +6,16 @@
  * regex fallback otherwise) and persists a succeeded `listing_imports` row so
  * the agent confirms fields in `/app/listings/new?importId=<id>`.
  */
-import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { db, listingImports, workspaceOrgId, type WorkspaceScope } from '@reeltor/db';
+import { ImportCapExceededError, type WorkspaceScope } from '@reeltor/db';
 import { getAgentProfileByUserId } from '@reeltor/listings';
-import { parseListingText, scrapedToImportMeta } from '@reeltor/scrapers';
+import { parseListingText } from '@reeltor/scrapers';
 import { ensureUser } from '@/lib/ensure-user';
 import { assertNotViewer, ViewerReadOnlyError } from '@/lib/org-context';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { importCapState } from '@/lib/import-cap';
+import { createTextImport } from '@/lib/listing-import';
 
 export const runtime = 'nodejs';
 
@@ -76,42 +76,34 @@ export async function POST(req: Request) {
     );
   }
 
+  const profile = await getAgentProfileByUserId(user.id);
   const result = await parseListingText({
     text: parsedBody.data.text,
     locale: parsedBody.data.locale,
+    market: profile?.market,
   });
 
-  const { listingMeta } = scrapedToImportMeta(result.listing);
-  const profile = await getAgentProfileByUserId(user.id);
-  if (profile?.market) {
-    listingMeta.market = profile.market;
-  } else {
-    delete listingMeta.market;
-  }
-
-  const [row] = await db
-    .insert(listingImports)
-    .values({
+  let created;
+  try {
+    created = await createTextImport({
       userId: user.id,
-      orgId: workspaceOrgId(scope),
-      sourceUrl: `text:${randomUUID()}`,
-      sourceKind: 'text',
-      status: 'succeeded',
-      payload: {
-        listingMeta,
-        photos: [],
-        source: 'paste_text',
-      },
-    })
-    .returning();
-
-  if (!row) {
-    return NextResponse.json({ error: 'import_persist_failed' }, { status: 500 });
+      listing: result.listing,
+      scope,
+      maxImports: cap.cap,
+    });
+  } catch (err) {
+    if (err instanceof ImportCapExceededError) {
+      return NextResponse.json(
+        { error: 'import_limit_exceeded', cap: err.cap, used: err.used },
+        { status: 429 },
+      );
+    }
+    throw err;
   }
 
   return NextResponse.json(
     {
-      id: row.id,
+      id: created.id,
       status: 'succeeded',
       extractionMethod: result.extractionMethod,
     },

@@ -114,6 +114,7 @@ export default async function PublicAgentPage({
       slug={slug}
       t={{ listings: tListings, public: tPublic }}
       brand={instance.productName || 'Realtor'}
+      aiConfigured={instance.capabilities.ai}
     />
   );
 }

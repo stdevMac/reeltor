@@ -61,10 +61,14 @@ export function PostActions({
   onDuplicated(result: GenerateSuccess): void;
 }) {
   const t = useTranslations('marketingTab');
-  const { productName } = useInstanceConfig();
+  const { productName, authProviders } = useInstanceConfig();
+  const emailOn = authProviders.email;
   const brand = productName || 'Realtor';
   const [pending, startTransition] = useTransition();
   const [scheduleValue, setScheduleValue] = useState('');
+  // The agent's own clock, which the server does not know while rendering.
+  const [scheduleMin, setScheduleMin] = useState<string>();
+  useEffect(() => setScheduleMin(datetimeLocalMin(new Date())), []);
   const [noticeKey, setNoticeKey] = useState<string | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -217,7 +221,7 @@ export function PostActions({
               <input
                 type="datetime-local"
                 value={scheduleValue}
-                min={datetimeLocalMin(new Date())}
+                min={scheduleMin}
                 disabled={busy}
                 onChange={(event) => setScheduleValue(event.target.value)}
                 className={`${APP_INPUT} w-auto`}
@@ -241,7 +245,7 @@ export function PostActions({
             </button>
           </div>
           <p className="text-xs text-neutral-500">
-            {t('postActions.scheduleHint', { brand })}
+            {t(emailOn ? 'postActions.scheduleHint' : 'postActions.scheduleHintNoEmail', { brand })}
           </p>
         </div>
       )}

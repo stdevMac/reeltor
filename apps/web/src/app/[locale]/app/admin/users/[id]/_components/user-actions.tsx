@@ -27,10 +27,12 @@ export function UserActions({
   userId,
   email,
   locale,
+  ownedTeam,
 }: {
   userId: string;
   email: string;
   locale: string;
+  ownedTeam: { name: string; members: number } | null;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -76,6 +78,12 @@ export function UserActions({
 
       <div className="rounded-xl border border-rose-400/30 bg-rose-500/[0.04] p-3">
         <div className="mb-2 text-xs font-medium text-rose-200">Danger: delete account</div>
+        {ownedTeam && ownedTeam.members > 1 && (
+          <p className="mb-2 text-xs text-rose-200/80">
+            This also deletes the team “{ownedTeam.name}” and the shared listings, leads and
+            conversations of all {ownedTeam.members} members.
+          </p>
+        )}
         <input
           className={box}
           placeholder={`Type: DELETE ${email}`}

@@ -9,6 +9,7 @@ import { and, eq } from 'drizzle-orm';
 import {
   actorRecordPredicate,
   db,
+  followMergedLead,
   leads,
   resolveWorkspaceScope,
   type LeadPreferences,
@@ -58,10 +59,11 @@ export function createDrizzleLeadPrefs(
   return async (buyerJid) => {
     const scope = await resolveWorkspaceScope(userId);
     const [row] = await db
-      .select({ preferences: leads.preferences })
+      .select()
       .from(leads)
       .where(and(actorRecordPredicate(scope, leads), eq(leads.buyerJid, buyerJid)))
       .limit(1);
-    return toEscalationPrefs(row?.preferences ?? null);
+    if (!row) return null;
+    return toEscalationPrefs((await followMergedLead(db, row)).preferences);
   };
 }

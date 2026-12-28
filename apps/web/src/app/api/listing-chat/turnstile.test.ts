@@ -39,10 +39,6 @@ vi.mock("@reeltor/storage-notify/notify", () => ({
   notifyEscalation: vi.fn(),
 }));
 
-vi.mock("@reeltor/storage-notify/r2", () => ({
-  publicDownload: vi.fn(async (key: string) => `https://cdn.test/${key}`),
-}));
-
 vi.mock("@/lib/rate-limit", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/rate-limit")>();
   return {

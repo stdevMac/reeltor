@@ -7,17 +7,21 @@ import { ensureUser } from '@/lib/ensure-user';
 import { assertNotViewer, ViewerReadOnlyError } from '@/lib/org-context';
 import { isOwnUploadKey } from '@/lib/r2-key-guard';
 import { checkUploadedObjectSize } from '@/lib/upload-object-size';
+import { removeStoredPhotoLocation } from '@reeltor/media/photo-location';
 import {
   AgentProfileSlugTakenError,
   getAgentProfileByUserId,
-  getQualificationSchema,
   upsertAgentProfile,
   type MarketCode,
 } from '@reeltor/listings';
-import type { BrandPalette, QualificationQuestionOverride, RentalRequirements } from '@reeltor/db';
+import { setPortalFeedEnabled } from '@reeltor/db';
+import type { BrandPalette, RentalRequirements } from '@reeltor/db';
 import { isClosingTemplate } from '@reeltor/media/closing-templates';
 import { phonesMatch, settingsSchema } from './schema';
 import { getPairedWorkPhone } from '@/lib/paired-work-phone';
+import { marketFromLocale } from '@/lib/market-inference';
+import { normalizePhoneE164 } from '@/lib/normalize-phone';
+import { parseQualificationForm } from '@/lib/qualification-wording';
 import {
   KnowledgeTooManyError,
   parseAgentKnowledgeForm,
@@ -99,34 +103,11 @@ function tabSuffix(formData: FormData): string {
 }
 
 
-/**
- * The AI tab posts one checkbox per registry question (`qualificationEnabled`)
- * plus an optional relabel input per key. We always write the FULL merged list
- * so the stored row is self-describing and an unchecked box is a real `false`,
- * not an absence. Unknown keys can't enter: we iterate the registry, not the
- * form.
- */
-function parseQualificationForm(
-  formData: FormData,
-  market: MarketCode | null,
-): QualificationQuestionOverride[] {
-  const enabled = new Set(
-    formData.getAll('qualificationEnabled').map((v) => String(v ?? '').trim()),
-  );
-  return getQualificationSchema(market).questions.map((def) => {
-    const raw = String(formData.get(`qualificationLabel:${def.key}`) ?? '').trim();
-    return {
-      key: def.key,
-      label: raw.length > 0 ? raw.slice(0, 160) : def.label,
-      enabled: enabled.has(def.key),
-    };
-  });
-}
-
+/** Redirects once saved. A refused save returns, so the form keeps its values. */
 export async function saveAgentProfileAction(
   locale: string,
   formData: FormData,
-): Promise<void> {
+): Promise<{ error: SettingsActionErrorCode } | void> {
   const user = await ensureUser();
   const tab = tabSuffix(formData);
   // Read-only (role 'viewer') team members cannot edit the org agent profile.
@@ -135,8 +116,7 @@ export async function saveAgentProfileAction(
     await assertNotViewer();
   } catch (err) {
     if (err instanceof ViewerReadOnlyError) {
-      redirect(`/${locale}/app/settings?error=viewer_read_only${tab}`);
-      return;
+      return { error: 'viewer_read_only' };
     }
     throw err;
   }
@@ -187,6 +167,11 @@ export async function saveAgentProfileAction(
       ? checkbox.join(',')
       : String(formData.get('languagesCsv') ?? '');
 
+  const currentProfile = await getAgentProfileByUserId(user.id);
+  const typedPhone = String(formData.get('personalWhatsappE164') ?? '').trim();
+  const phoneMarket =
+    String(formData.get('market') ?? '') || currentProfile?.market || marketFromLocale(locale);
+
   let parsed: z.infer<typeof settingsSchema>;
   try {
     parsed = settingsSchema.parse({
@@ -196,7 +181,7 @@ export async function saveAgentProfileAction(
       specialty: formData.get('specialty') ?? '',
       city: formData.get('city') ?? '',
       avatarR2Key: formData.get('avatarR2Key') ?? '',
-      personalWhatsappE164: formData.get('personalWhatsappE164') ?? '',
+      personalWhatsappE164: normalizePhoneE164(typedPhone, phoneMarket) ?? typedPhone,
       languagesCsv,
       palettePrimary: formData.get('palettePrimary') ?? '',
       paletteAccent: formData.get('paletteAccent') ?? '',
@@ -221,12 +206,10 @@ export async function saveAgentProfileAction(
     );
   } catch (err) {
     if (err instanceof KnowledgeTooManyError) {
-      redirect(`/${locale}/app/settings?error=knowledge_too_many${tab}`);
-      return;
+      return { error: 'knowledge_too_many' };
     }
     if (err instanceof InvalidRentalRequirementsError) {
-      redirect(`/${locale}/app/settings?error=invalid_rental_requirements${tab}`);
-      return;
+      return { error: 'invalid_rental_requirements' };
     }
     const message = (err as z.ZodError).issues[0]?.message ?? '';
     const code: SettingsActionErrorCode =
@@ -239,22 +222,16 @@ export async function saveAgentProfileAction(
             : message === 'invalid_languages'
               ? 'invalid_languages'
               : 'generic';
-    redirect(`/${locale}/app/settings?error=${code}${tab}`);
-    // redirect() throws NEXT_REDIRECT in production, but a mocked redirect in
-    // tests does not — return so we don't fall through into palette parsing
-    // with `parsed` still undefined (mirrors the rental-requirements path).
-    return;
+    return { error: code };
   }
 
   const workPhone = await getPairedWorkPhone(user.id);
-  const currentProfile = await getAgentProfileByUserId(user.id);
   const newlyMatchesWork =
     parsed.personalWhatsappE164 &&
     phonesMatch(parsed.personalWhatsappE164, workPhone) &&
     !phonesMatch(parsed.personalWhatsappE164, currentProfile?.personalWhatsappE164);
   if (newlyMatchesWork) {
-    redirect(`/${locale}/app/settings?error=same_number${tab}`);
-    return;
+    return { error: 'same_number' };
   }
 
   const palette: BrandPalette = {};
@@ -273,18 +250,19 @@ export async function saveAgentProfileAction(
   // namespaced to this user's upload directory so an agent can't point their
   // public avatar at another tenant's private object (IDOR). Mirrors the
   // brandLogoR2Key guard in /api/me — see lib/r2-key-guard.ts.
-  if (parsed.avatarR2Key && !isOwnUploadKey(user.id, parsed.avatarR2Key)) {
-    redirect(`/${locale}/app/settings?error=generic${tab}`);
-    // redirect() throws NEXT_REDIRECT in prod but a mocked redirect in tests
-    // does not — return so we don't fall through into the persisting upsert.
-    return;
+  // The key already on the profile is fine: the seeded demo agent's avatar
+  // ships with the app, and refusing it blocked every save.
+  const newAvatarKey =
+    parsed.avatarR2Key === currentProfile?.avatarR2Key ? undefined : parsed.avatarR2Key;
+  if (newAvatarKey && !isOwnUploadKey(user.id, newAvatarKey)) {
+    return { error: 'generic' };
   }
-  if (parsed.avatarR2Key) {
-    const sizeCheck = await checkUploadedObjectSize(parsed.avatarR2Key);
+  if (newAvatarKey) {
+    const sizeCheck = await checkUploadedObjectSize(newAvatarKey);
     if (!sizeCheck.ok) {
-      redirect(`/${locale}/app/settings?error=generic${tab}`);
-      return;
+      return { error: 'generic' };
     }
+    await removeStoredPhotoLocation(newAvatarKey);
   }
 
   try {
@@ -327,20 +305,21 @@ export async function saveAgentProfileAction(
       autonomyLevel: parsed.autonomyLevel,
       aiName: parsed.aiName,
       aiTone: parsed.aiTone,
-      qualificationQuestions: parseQualificationForm(formData, parsed.market),
+      qualificationQuestions: parseQualificationForm(formData, parsed.market, locale),
     });
+    await setPortalFeedEnabled(user.id, formData.get('portalFeed') != null);
   } catch (err) {
     if (err instanceof AgentProfileSlugTakenError) {
-      redirect(`/${locale}/app/settings?error=slug_taken${tab}`);
+      return { error: 'slug_taken' };
     }
-    redirect(`/${locale}/app/settings?error=generic${tab}`);
+    return { error: 'generic' };
   }
 
   // Knowledge lands last, in its own transaction, because it is the only field
   // whose ceiling is shared with other people: the count that decides it has
   // to be taken under the workspace pool lock, with the row already in place.
   // A rejection here rolls back only the knowledge write — the profile fields
-  // above stay saved — and reuses the same error param the pre-flight check
+  // above stay saved — and reuses the same error the pre-flight check
   // uses, so the agent sees one message for one rule.
   try {
     await settleAgentKnowledge({
@@ -350,13 +329,9 @@ export async function saveAgentProfileAction(
     });
   } catch (err) {
     if (err instanceof KnowledgeTooManyError) {
-      redirect(`/${locale}/app/settings?error=knowledge_too_many${tab}`);
-      // redirect() throws NEXT_REDIRECT in prod but a mocked redirect in tests
-      // does not — return so a rejected save never reports saved=1.
-      return;
+      return { error: 'knowledge_too_many' };
     }
-    redirect(`/${locale}/app/settings?error=generic${tab}`);
-    return;
+    return { error: 'generic' };
   }
 
   revalidatePath(`/${locale}/app/settings`);

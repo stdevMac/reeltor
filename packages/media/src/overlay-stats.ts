@@ -49,10 +49,10 @@ export function numberLocaleForLang(lang: Lang): string {
   return NUMBER_LOCALES[lang];
 }
 
-function group(value: number, lang: Lang): string {
+function group(value: number, lang: Lang, decimals = 0): string {
   try {
     return new Intl.NumberFormat(numberLocaleForLang(lang), {
-      maximumFractionDigits: 0,
+      maximumFractionDigits: decimals,
     }).format(value);
   } catch {
     return String(Math.round(value));
@@ -80,7 +80,7 @@ export function statsLine(
   }
   if (meta.baths) {
     bits.push(
-      `${group(meta.baths, lang)} ${meta.baths === 1 ? words.bathOne : words.bathMany}`,
+      `${group(meta.baths, lang, 1)} ${meta.baths === 1 ? words.bathOne : words.bathMany}`,
     );
   }
 
@@ -91,7 +91,7 @@ export function statsLine(
     meta.sqm ?? (meta.sqft != null ? meta.sqft / M2_TO_SQFT : undefined);
   if (m2 != null) {
     const value = unit === 'sqft' ? m2 * M2_TO_SQFT : m2;
-    bits.push(`${group(value, lang)} ${unit === 'sqft' ? 'ft²' : 'm²'}`);
+    bits.push(`${group(value, lang, unit === 'sqft' ? 0 : 1)} ${unit === 'sqft' ? 'ft²' : 'm²'}`);
   }
 
   return bits.join('  ·  ');

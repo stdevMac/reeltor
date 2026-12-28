@@ -200,6 +200,7 @@ export default async function LocaleAppLayout({
     capReached: t.raw('notifications.capReached') as string,
     billingDisputeOpened: t('notifications.billingDisputeOpened'),
     leadUnclaimed: t('notifications.leadUnclaimed'),
+    leadAssigned: t('notifications.leadAssigned'),
     leadDormantWarning: t('notifications.leadDormantWarning'),
     leadMatchesListing: t.raw('notifications.leadMatchesListing') as string,
     kindVideo: t('notifications.kindVideo'),

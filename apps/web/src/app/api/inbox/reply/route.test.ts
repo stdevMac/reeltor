@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const published: Array<{ channel: string; payload: string }> = [];
+const threadUpdates: Array<Record<string, unknown>> = [];
 const insertedMessages: Array<Record<string, unknown>> = [];
 
 vi.mock('ioredis', () => ({
@@ -51,7 +52,12 @@ const webConv = {
   mode: 'auto',
 };
 
+/** What the lookup finds; the web chat unless a test says otherwise. */
+let conv: { channel: string; buyerJid: string } | null = null;
+let settings: Record<string, string> = {};
+
 vi.mock('@reeltor/db', () => ({
+  getSettings: vi.fn(async () => settings),
   conversations: { id: 'id', channel: 'channel', buyerJid: 'buyer_jid', mode: 'mode' },
   messages: { id: 'id' },
   whatsappSessions: { userId: 'user_id' },
@@ -63,7 +69,7 @@ vi.mock('@reeltor/db', () => ({
     select: vi.fn(() => ({
       from: () => ({
         where: () => ({
-          limit: async () => [webConv],
+          limit: async () => [{ ...webConv, ...conv }],
         }),
       }),
     })),
@@ -80,9 +86,12 @@ vi.mock('@reeltor/db', () => ({
           },
         }),
         update: () => ({
-          set: () => ({
+          set: (values: Record<string, unknown>) => ({
             where: () => ({
-              returning: async () => [{ mode: 'taken_over' }],
+              returning: async () => {
+                threadUpdates.push(values);
+                return [{ mode: 'taken_over' }];
+              },
             }),
           }),
         }),
@@ -95,6 +104,9 @@ describe('POST /api/inbox/reply (2-way Web Chat)', () => {
   beforeEach(() => {
     published.length = 0;
     insertedMessages.length = 0;
+    threadUpdates.length = 0;
+    conv = null;
+    settings = {};
   });
 
   it('persists outbound reply on web conversations and publishes to chat:web:<sessionId> without needing an external WA runner', async () => {
@@ -131,5 +143,28 @@ describe('POST /api/inbox/reply (2-way Web Chat)', () => {
       bodyText: 'Hola! Podemos coordinar la visita mañana a las 15hs.',
       source: 'manual_agent',
     });
+    // A draft that waited for their OK must not go out after this.
+    expect(threadUpdates).toEqual([expect.objectContaining({ pendingDraft: null })]);
+  });
+
+  const on = { TELEGRAM_BOT_TOKEN: '123:abc', WA_TRANSPORT: 'evolution' };
+  it.each([
+    ['telegram', 'tg:123', { ...on, TELEGRAM_BOT_TOKEN: '' }, 'channel_off'],
+    ['whatsapp', '5491122223333@s.whatsapp.net', { ...on, WA_TRANSPORT: 'disabled' }, 'channel_off'],
+    // On, but no worker answers in this test.
+    ['telegram', 'tg:123', on, 'runner_offline'],
+    ['whatsapp', '5491122223333@s.whatsapp.net', on, 'runner_offline'],
+  ])('%s to %s with %j: %s', async (channel, buyerJid, saved, error) => {
+    conv = { channel, buyerJid };
+    settings = saved;
+    const { POST } = await import('./route');
+    const res = await POST(
+      new Request('http://localhost/api/inbox/reply', {
+        method: 'POST',
+        body: JSON.stringify({ conversationId: CONV_ID, text: 'Hola' }),
+      }),
+    );
+    expect(await res.json()).toEqual({ error });
+    expect(insertedMessages).toEqual([]);
   });
 });

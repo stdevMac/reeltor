@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import {
-  aggregateRecordPredicate,
+  visibleConversationsPredicate,
   conversationReads,
   conversations,
   db,
@@ -85,7 +85,7 @@ export async function countUnreadConversations(userId: string): Promise<number> 
     .from(conversations)
     .where(
       and(
-        aggregateRecordPredicate(scope, conversations),
+        await visibleConversationsPredicate(scope),
         // Identical visibility to listConversationsForAgent. Counting a row the
         // list hides would strand the badge permanently lit.
         inboxVisibilityCondition(),

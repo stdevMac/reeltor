@@ -1,7 +1,13 @@
 import { NextResponse } from 'next/server';
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { agentProfile, db, getSettings, whatsappSessions } from '@reeltor/db';
+import {
+  agentProfile,
+  db,
+  getSettings,
+  loadWhatsappPairing,
+  whatsappSessions,
+} from '@reeltor/db';
 import { e164ToJid, resolveMessagingConfig } from '@reeltor/messaging';
 import { withAuth } from '@/lib/api';
 import { assertNotViewer, ViewerReadOnlyError } from '@/lib/org-context';
@@ -144,19 +150,26 @@ export const POST = withAuth(async (user, request) => {
       return NextResponse.json({ error: 'config' }, { status: 400 });
     }
     const instanceName = `${config.evolutionInstancePrefix}_${user.id.slice(0, 8)}`;
+    // A linked phone stays as it is. Otherwise none is until Evolution says so,
+    // and what a Meta number left behind is not about this phone.
+    const { session, ownJid, usable } = await loadWhatsappPairing(user.id, {
+      server: config,
+    });
     await db
       .insert(whatsappSessions)
       .values({
         userId: user.id,
         phoneNumberId: instanceName,
         connectionType: 'evolution',
-        lastDisconnectReason: null,
       })
       .onConflictDoUpdate({
         target: whatsappSessions.userId,
         set: {
           phoneNumberId: instanceName,
           connectionType: 'evolution',
+          workJid: ownJid,
+          displayPhoneNumber: null,
+          lastConnectedAt: usable ? session!.lastConnectedAt : null,
           lastDisconnectReason: null,
           updatedAt: sql`now()`,
         },
@@ -170,6 +183,10 @@ export const POST = withAuth(async (user, request) => {
   }
 
   // fake dev transport
+  await db
+    .update(whatsappSessions)
+    .set({ lastDisconnectReason: null })
+    .where(eq(whatsappSessions.userId, user.id));
   await waPublisher.publishCommand(user.id, { kind: 'connect' });
   return NextResponse.json({ ok: true, mode: config.waTransport }, { status: 200 });
 });

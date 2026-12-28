@@ -4,6 +4,7 @@ export * from './classify-response';
 export * from './listing-context';
 export * from './format-currency';
 export * from './llm-client';
+export * from './buyer-text';
 export * from './handler';
 export * from './extract-lead';
 export * from './detect-opt-out';
@@ -12,6 +13,7 @@ export * from './translate-agent-reply';
 export * from './transcribe';
 export * from './disambiguate';
 export * from './detect-viewing-intent';
+export * from './detect-visit-change';
 export * from './detect-media-intent';
 export * from './extract-contact';
 export {

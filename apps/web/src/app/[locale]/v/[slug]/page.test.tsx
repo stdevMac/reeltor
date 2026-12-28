@@ -20,14 +20,14 @@ vi.mock('next-intl/server', () => ({
 }));
 
 vi.mock('@reeltor/listings', () => ({
-  getPublicVideoBySlug: async () => ({
+  getPublicVideoBySlug: async (_slug: string, locale?: string) => ({
     masterR2Key: null,
     streamableUrl: 'https://cdn.example.com/video.mp4',
     avatarR2Key: null,
     createdAt: new Date('2026-06-29T12:00:00.000Z'),
     viewCount: 7,
     listing: {
-      address: 'Greenwich St, Tribeca',
+      address: locale === 'es-AR' ? 'Departamento en Tribeca' : 'Greenwich St, Tribeca',
       price: '',
       beds: 3,
       baths: 2,
@@ -91,6 +91,15 @@ describe('PublicVideoPage', () => {
 
     expect(text).toContain('USD 4,895,000 USD 1,856 /ft\u00b2');
     expect(text).not.toContain('USD 4,895,000USD 1,856');
+  });
+
+  it('asks for the title in the language of the page', async () => {
+    const html = renderToStaticMarkup(
+      await PublicVideoPage({
+        params: Promise.resolve({ locale: 'es-AR', slug: 'video-slug' }),
+      }),
+    );
+    expect(html).toContain('Departamento en Tribeca');
   });
 
   it('opens WhatsApp CTAs in a new tab and uses the listing WhatsApp green', async () => {

@@ -198,7 +198,7 @@ export async function extractListingFromImage(
   const currency = text(parsed.currency)?.toUpperCase();
   const areaM2 = positive(parsed.areaM2);
   const areaSqft = positive(parsed.areaSqft);
-  const m2 = areaM2 ?? (areaSqft != null ? Math.round(areaSqft * M2_PER_SQFT) : undefined);
+  const m2 = areaM2 ?? (areaSqft != null ? Math.round(areaSqft * M2_PER_SQFT * 100) / 100 : undefined);
 
   const propertyType = text(parsed.propertyType)?.toLowerCase();
   const operationType = text(parsed.operationType)?.toLowerCase();

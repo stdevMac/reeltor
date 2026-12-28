@@ -1,5 +1,6 @@
 import IORedis from 'ioredis';
 import {
+  applyLiveAppUrl,
   getSetting,
   getSettings,
   needsInitialSetup,
@@ -94,7 +95,7 @@ export function ensureSettingsPubSubWired(): void {
       retryStrategy: (times) => Math.min(times * 500, 15_000),
     });
     _subClient.on('error', () => {});
-    void subscribeSettingsInvalidation(_subClient).catch(() => {});
+    void subscribeSettingsInvalidation(_subClient, () => void applyLiveAppUrl()).catch(() => {});
   } catch {
     // Best-effort only.
   }

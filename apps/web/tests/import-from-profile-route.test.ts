@@ -109,7 +109,7 @@ describe('GET /api/listings/import-from-profile/[id]', () => {
     ] as never);
 
     const res = await GET(new Request('http://localhost/x'), {
-      params: Promise.resolve({ id: 'b1' }),
+      params: Promise.resolve({ id: '0b5f3f0e-3f58-4d4e-9d7f-1c2b3a4d5e6f' }),
     });
     const body = await res.json();
     expect(body.status).toBe('queued');
@@ -120,7 +120,7 @@ describe('GET /api/listings/import-from-profile/[id]', () => {
   it('reads a foreign batch as null instead of leaking it', async () => {
     vi.mocked(dbMod.loadImportBatch).mockResolvedValue(null as never);
     const res = await GET(new Request('http://localhost/x'), {
-      params: Promise.resolve({ id: 'nope' }),
+      params: Promise.resolve({ id: '0b5f3f0e-3f58-4d4e-9d7f-1c2b3a4d5e6f' }),
     });
     expect((await res.json()).status).toBeNull();
   });

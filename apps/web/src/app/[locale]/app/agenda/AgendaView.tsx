@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
+import { useNow } from '@/lib/use-now';
 import { CaretLeft, CaretRight } from '@phosphor-icons/react';
 import {
   APP_BADGE,
@@ -13,11 +14,15 @@ import {
 
 export interface AgendaViewingDTO {
   id: string;
+  /** Only the viewing's own agent can act on it. */
+  own: boolean;
   startAtIso: string;
   endAtIso: string;
   status: string;
   outcome: string | null;
   buyerName: string | null;
+  /** False when the app cannot tell the buyer what the agent decides. */
+  buyerTold?: boolean;
   listingLabel: string | null;
   conversationId: string | null;
 }
@@ -27,6 +32,7 @@ const STATUS_TONE: Record<string, string> = {
   confirmed: 'border-sand-300/30 bg-sand-300/[0.07]',
   completed: 'border-emerald-400/25 bg-emerald-400/[0.05]',
   cancelled: 'border-white/[0.06] bg-white/[0.02] opacity-60',
+  declined: 'border-white/[0.06] bg-white/[0.02] opacity-60',
 };
 
 export function AgendaView(props: {
@@ -34,9 +40,14 @@ export function AgendaView(props: {
   timezone: string;
   mode: 'week' | 'day';
   anchorIso: string;
+  nowIso: string;
   dayStartsIso: string[];
   viewings: AgendaViewingDTO[];
   noShow: { attended: number; noShow: number; rate: number | null };
+  /** The agent has weekly hours, so an empty week needs no setup hint. */
+  hasHours: boolean;
+  /** The next visits after the days on screen. */
+  upcoming: Pick<AgendaViewingDTO, 'id' | 'startAtIso' | 'status' | 'buyerName'>[];
 }) {
   const t = useTranslations('agenda');
   const tv = useTranslations('viewing');
@@ -45,7 +56,8 @@ export function AgendaView(props: {
   // stays mounted: adopt the new window's viewings instead of the first ones.
   useEffect(() => setRows(props.viewings), [props.viewings]);
   const [busy, setBusy] = useState<string | null>(null);
-  const [outcomeError, setOutcomeError] = useState(false);
+  const [error, setError] = useState<'error' | 'errorPassed' | null>(null);
+  const [notTold, setNotTold] = useState(false);
 
   const dayKey = useMemo(
     () =>
@@ -78,7 +90,8 @@ export function AgendaView(props: {
     [props.locale, props.timezone],
   );
 
-  const todayKey = useMemo(() => dayKey.format(new Date()), [dayKey]);
+  const now = useNow(props.nowIso);
+  const todayKey = dayKey.format(now);
 
   const byDay = useMemo(() => {
     const map: Record<string, AgendaViewingDTO[]> = {};
@@ -89,33 +102,46 @@ export function AgendaView(props: {
     return map;
   }, [rows, dayKey]);
 
-  async function logOutcome(id: string, outcome: 'attended' | 'no_show') {
+  const logOutcome = (id: string, outcome: 'attended' | 'no_show') =>
+    post(id, `/api/viewings/${id}/outcome`, { outcome });
+
+  function decide(id: string, action: 'approve' | 'decline' | 'cancel') {
+    // The buyer of a confirmed visit is told right away.
+    const told = rows.find((r) => r.id === id)?.buyerTold !== false;
+    if (action === 'cancel' && !window.confirm(tv(told ? 'cancelConfirm' : 'cancelConfirmNotTold')))
+      return;
+    void post(id, `/api/viewings/${id}`, { action }).then((done) => setNotTold(Boolean(done) && !told));
+  }
+
+  async function post(id: string, url: string, body: Record<string, string>) {
     setBusy(id);
-    setOutcomeError(false);
+    setError(null);
+    setNotTold(false);
     try {
-      const res = await fetch(`/api/viewings/${id}/outcome`, {
+      const res = await fetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ outcome }),
+        body: JSON.stringify(body),
       });
+      const b = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setOutcomeError(true);
+        setError(b.error === 'viewing_passed' ? 'errorPassed' : 'error');
         return;
       }
-      const b = await res.json().catch(() => ({}));
       setRows((prev) =>
         prev.map((r) =>
           r.id === id
             ? {
                 ...r,
-                outcome: b.outcome ?? outcome,
+                outcome: b.outcome ?? body.outcome ?? r.outcome,
                 status: b.status ?? r.status,
               }
             : r,
         ),
       );
+      return true;
     } catch {
-      setOutcomeError(true);
+      setError('error');
     } finally {
       setBusy(null);
     }
@@ -181,24 +207,61 @@ export function AgendaView(props: {
         </div>
       </nav>
 
-      {outcomeError && (
+      {notTold && (
+        <p role="status" className="mt-4 text-sm text-amber-200">
+          {tv('buyerNotTold')}
+        </p>
+      )}
+
+      {error && (
         <p role="alert" className="mt-4 text-sm text-rose-300">
-          {tv('error')}
+          {tv(error)}
         </p>
       )}
 
       {rows.length === 0 && (
         <div className={`mt-8 max-w-xl ${APP_CARD}`}>
           <p className="text-sm font-medium text-neutral-100">{t('empty')}</p>
-          <p className="mt-2 text-sm leading-relaxed text-neutral-400">
-            {t('emptyBody')}
-          </p>
-          <Link
-            href={`/${props.locale}/app/availability`}
-            className={`mt-4 ${APP_BTN_PRIMARY}`}
-          >
-            {t('emptyCta')}
-          </Link>
+          {!props.hasHours && (
+            <>
+              <p className="mt-2 text-sm leading-relaxed text-neutral-400">
+                {t('emptyBody')}
+              </p>
+              <Link
+                href={`/${props.locale}/app/availability`}
+                className={`mt-4 ${APP_BTN_PRIMARY}`}
+              >
+                {t('emptyCta')}
+              </Link>
+            </>
+          )}
+        </div>
+      )}
+
+      {props.upcoming.length > 0 && (
+        <div data-testid="agenda-upcoming" className={`mt-6 max-w-xl ${APP_CARD}`}>
+          <h2 className="text-sm font-medium text-neutral-100">{t('upcoming')}</h2>
+          <ul className="mt-2">
+            {props.upcoming.map((v) => {
+              const start = new Date(v.startAtIso);
+              return (
+                <li key={v.id}>
+                  <Link
+                    href={`?mode=${props.mode}&anchor=${v.startAtIso}`}
+                    className="flex min-h-11 flex-wrap items-center gap-x-3 rounded-lg text-sm text-neutral-300 transition-colors duration-150 ease-out hover:text-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
+                  >
+                    <span className="tabular-nums text-sand-200">
+                      {dayLabel.format(start)}, {timeLabel.format(start)}
+                    </span>
+                    <span>{v.buyerName ?? t('unnamedBuyer')}</span>
+                    <span className="text-xs text-neutral-400">
+                      {tv(`status.${v.status}` as 'status.pending')}
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       )}
 
@@ -247,7 +310,7 @@ export function AgendaView(props: {
                 )}
                 <ul className={items.length ? 'mt-3 space-y-2' : 'hidden'}>
                   {items.map((v) => {
-                    const past = new Date(v.startAtIso).getTime() < Date.now();
+                    const past = new Date(v.startAtIso).getTime() < now;
                     return (
                       <li
                         key={v.id}
@@ -265,12 +328,47 @@ export function AgendaView(props: {
                             {v.listingLabel}
                           </div>
                         )}
+                        {!v.outcome && (
+                          <div className="mt-1 text-xs text-neutral-400">
+                            {tv(`status.${v.status}` as 'status.pending')}
+                          </div>
+                        )}
+                        {v.own && !past && v.status === 'pending' && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            <button
+                              disabled={busy === v.id}
+                              onClick={() => decide(v.id, 'approve')}
+                              className={chipBtn}
+                            >
+                              {tv('approve')}
+                            </button>
+                            <button
+                              disabled={busy === v.id}
+                              onClick={() => decide(v.id, 'decline')}
+                              className={chipBtn}
+                            >
+                              {tv('decline')}
+                            </button>
+                          </div>
+                        )}
+                        {v.own && !past && v.status === 'confirmed' && (
+                          <div className="mt-2">
+                            <button
+                              disabled={busy === v.id}
+                              onClick={() => decide(v.id, 'cancel')}
+                              className={chipBtn}
+                            >
+                              {tv('cancel')}
+                            </button>
+                          </div>
+                        )}
                         {v.outcome ? (
                           <div className="mt-1.5 text-xs font-medium text-neutral-400">
                             {tv(`outcome.${v.outcome}` as 'outcome.attended')}
                           </div>
                         ) : (
                           past &&
+                          v.own &&
                           v.status === 'confirmed' && (
                             <div className="mt-2 flex flex-wrap gap-1.5">
                               <button

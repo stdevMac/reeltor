@@ -38,8 +38,8 @@ describe('PropertyfinderScraper', () => {
 
   it('converts sqft to m2', () => {
     const result = PropertyfinderScraper.parseHtml(FIXTURE);
-    // 898 sqft / 10.7639104 ≈ 83.43 → 83 m²
-    expect(result.m2).toBe(83);
+    // 898 sqft / 10.7639104 ≈ 83.43 m²
+    expect(result.m2).toBe(83.43);
   });
 
   it('derives operationType=sale from price.period "sell" (synthetic fixture)', () => {

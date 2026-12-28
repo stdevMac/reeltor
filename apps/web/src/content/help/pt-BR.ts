@@ -30,7 +30,7 @@ export const PT_BR_HELP: HelpCatalog = {
     sections: [
       {
         heading: 'Portais suportados e colar texto',
-        body: 'Cole a URL pública de um anúncio de um portal suportado ou cole o texto do anúncio na aba Colar texto. Se o portal não for suportado ou bloquear a leitura automática, a importação para com uma mensagem clara e você ainda pode colar o texto ou cadastrar manualmente.',
+        body: 'Cole a URL pública de um anúncio de um portal suportado ou cole o texto do anúncio na aba Colar texto do anúncio. Se o portal não for suportado ou bloquear a leitura automática, a importação para com uma mensagem clara e você ainda pode colar o texto ou cadastrar manualmente.',
       },
       {
         heading: 'O que é importado',
@@ -51,7 +51,7 @@ export const PT_BR_HELP: HelpCatalog = {
     sections: [
       {
         heading: 'Os gatilhos',
-        body: 'A IA encaminha quando o comprador pergunta algo que seus imóveis não respondem, quando não tem confiança suficiente na resposta que daria, quando o comprador pede falar com uma pessoa, quando a conversa vira negociação ou dúvida jurídica ou de pagamento, e quando chega uma mensagem fora do seu horário que exige uma decisão que só você pode tomar.',
+        body: 'A IA encaminha quando o comprador pergunta algo que seus imóveis não respondem, quando não tem confiança suficiente na resposta que daria, quando o comprador pede para falar com uma pessoa, e quando a conversa vira negociação ou dúvida jurídica ou de pagamento. Fora do seu horário, os encaminhamentos que não são urgentes esperam até você voltar a atender.',
       },
       {
         heading: 'Por onde chega até você',
@@ -76,7 +76,7 @@ export const PT_BR_HELP: HelpCatalog = {
       },
       {
         heading: 'O que não é afetado',
-        body: 'Pausar uma conversa não muda nada para os outros compradores. Se você quer a IA desligada em todas de uma vez, use Pausar tudo no cabeçalho da caixa de entrada.',
+        body: 'Pausar uma conversa não muda nada para os outros compradores. Se você quer a IA desligada em todas de uma vez, use o botão de pausa no cabeçalho da caixa de entrada.',
       },
       {
         heading: 'Descadastro é outra coisa',

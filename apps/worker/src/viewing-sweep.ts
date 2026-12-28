@@ -6,10 +6,13 @@ import {
   conversations,
   listings,
   insertOutbox,
+  liveAppUrl,
 } from '@reeltor/db';
+import { viewingLabelForBuyer } from '@reeltor/listings';
 import { expireHolds } from '@reeltor/scheduling';
+import { viewingLink } from '@reeltor/storage-notify/notify';
 
-const FALLBACK_BUYER = {
+export const FALLBACK_BUYER = {
   en: 'A buyer',
   'es-AR': 'Un comprador',
   'pt-BR': 'Um comprador',
@@ -56,22 +59,18 @@ export async function runViewingSweep(deps: { now: Date }): Promise<number> {
             .where(eq(conversations.id, v.conversationId))
             .limit(1)
         : [{ buyerLocale: null as string | null }];
-      // Same omission as the reminder path: the hold row knows its listing, so
-      // resolve the public address part instead of letting the locale label
-      // fallback render "en tu visita" inside a sentence about a visit. Only
-      // addressPublicPart is used, so nothing beyond the public listing leaks.
       const [listing] = v.listingId
         ? await tx
-            .select({ label: listings.addressPublicPart })
+            .select()
             .from(listings)
             .where(eq(listings.id, v.listingId))
             .limit(1)
-        : [{ label: null as string | null }];
+        : [];
       const agentLocale =
         owner?.locale === 'es-AR' || owner?.locale === 'pt-BR'
           ? owner.locale
           : 'en';
-      const inboxHref = `${process.env.APP_URL ?? ''}/${agentLocale}/app/inbox`;
+      const inboxHref = viewingLink(liveAppUrl(), agentLocale, v.startAt);
       await insertOutbox(tx, {
         topic: 'viewing-notification',
         dedupeKey: `viewing-decision_${v.id}_expired`,
@@ -85,7 +84,13 @@ export async function runViewingSweep(deps: { now: Date }): Promise<number> {
             listingId: v.listingId,
             decision: 'expired',
             startAtIso: v.startAt.toISOString(),
-            listingLabel: listing?.label ?? null,
+            listingLabel: listing
+              ? viewingLabelForBuyer(
+                  listing,
+                  false,
+                  convo?.buyerLocale ?? owner?.locale,
+                )
+              : null,
             agentTimezone: profile?.timezone ?? null,
             locale: owner?.locale ?? null,
             buyerLocale: convo?.buyerLocale ?? null,
@@ -102,7 +107,7 @@ export async function runViewingSweep(deps: { now: Date }): Promise<number> {
                     agentLocale,
                     profile?.timezone ?? null,
                   ),
-                  listingLabel: listing?.label ?? null,
+                  listingLabel: listing?.addressPublicPart || null,
                   inboxHref,
                   calendar: {
                     viewingId: v.id,

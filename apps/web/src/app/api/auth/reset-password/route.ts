@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { and, eq, sql } from 'drizzle-orm';
 import IORedis from 'ioredis';
 import {
+  accounts,
   db,
   hashPassword,
   users,
@@ -117,21 +118,35 @@ export async function POST(req: Request) {
 
   const passwordHash = await hashPassword(password);
   const now = new Date();
-  const [updated] = await db
-    .update(users)
-    .set({
-      passwordHash,
-      passwordUpdatedAt: now,
-      sessionVersion: sql`${users.sessionVersion} + 1`,
-      failedLoginAttempts: 0,
-      lockedUntil: null,
-    })
-    .where(
-      rawVersion
-        ? and(eq(users.id, userId), eq(users.sessionVersion, Number(rawVersion)))
-        : eq(users.id, userId),
-    )
-    .returning({ id: users.id });
+  const updated = await db.transaction(async (tx) => {
+    const target = rawVersion
+      ? and(eq(users.id, userId), eq(users.sessionVersion, Number(rawVersion)))
+      : eq(users.id, userId);
+    const [before] = await tx
+      .select({ emailVerified: users.emailVerified })
+      .from(users)
+      .where(target)
+      .for('update');
+    if (!before) return false;
+    await tx
+      .update(users)
+      .set({
+        passwordHash,
+        passwordUpdatedAt: now,
+        sessionVersion: sql`${users.sessionVersion} + 1`,
+        // The token only ever went to this mailbox, so using it proves ownership.
+        emailVerified: before.emailVerified ?? now,
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+      })
+      .where(eq(users.id, userId));
+    // Logins linked before that proof may belong to someone who registered this
+    // address first. The owner's Google account links again by itself.
+    if (!before.emailVerified) {
+      await tx.delete(accounts).where(eq(accounts.userId, userId));
+    }
+    return true;
+  });
 
   if (!updated) {
     return NextResponse.json(

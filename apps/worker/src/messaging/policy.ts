@@ -1,11 +1,28 @@
+import type { NumberedChoices } from '@reeltor/scheduling';
+
 /** The conversation/buyer locale carried alongside an escalate decision. */
 export type ChatLocale = 'es' | 'en' | 'pt';
+
+/** What a reply leaves in its `aiMeta` for reading the buyer's answer. */
+export type SentMeta = {
+  /** What its numbers stand for. */
+  choices?: NumberedChoices;
+  /** The listings it proposed. */
+  suggestedListingIds?: string[];
+};
 
 export type PolicyDecision =
   // buyerLocale rides on answer/send_photos so the demo concierge can localize
   // its narration (framing / tip / CTA) to the BUYER's language — not the demo
   // agent's market locale. Optional + ignored by the real engine.
-  | { kind: 'answer'; text: string; buyerLocale?: ChatLocale; aiMeta?: Record<string, unknown> }
+  | {
+      kind: 'answer';
+      text: string;
+      buyerLocale?: ChatLocale;
+      aiMeta?: Record<string, unknown>;
+      /** Something was done already (a visit booked): never decide it again. */
+      settled?: boolean;
+    }
   | {
       kind: 'escalate';
       buyerLocale?: ChatLocale;
@@ -18,7 +35,15 @@ export type PolicyDecision =
     }
   // A2: autonomyLevel=suggest — the AI drafted a buyer reply; the engine sends
   // it to the agent for approval instead of to the buyer.
-  | { kind: 'draft'; text: string; buyerLocale?: ChatLocale; aiMeta?: Record<string, unknown> }
+  | {
+      kind: 'draft';
+      text: string;
+      buyerLocale?: ChatLocale;
+      aiMeta?: Record<string, unknown>;
+      /** Null: it asks which one. */
+      listingId?: string | null;
+      settled?: boolean;
+    }
   | { kind: 'opt_out'; ackText: string }
   | {
       kind: 'send_photos';
@@ -26,6 +51,9 @@ export type PolicyDecision =
       caption: string;
       buyerLocale?: ChatLocale;
       aiMeta?: Record<string, unknown>;
+      listingId?: string;
+      /** Suggest mode: ask the agent first. */
+      requiresApproval?: boolean;
     }
   // Demo-only: send the listing's pre-rendered AI video inline. The real
   // conversation brain never emits this (it has no video capability); only the
@@ -50,7 +78,16 @@ export type PolicyDecision =
       buyerLocale?: ChatLocale;
       aiMeta?: Record<string, unknown>;
     }
-  | { kind: 'disambiguate'; text: string; buyerLocale?: ChatLocale }
+  | {
+      kind: 'disambiguate';
+      text: string;
+      aiMeta?: Record<string, unknown>;
+      buyerLocale?: ChatLocale;
+      /** The thread's own, when it has one. */
+      listingId?: string;
+      /** Suggest mode: ask the agent first. */
+      requiresApproval?: boolean;
+    }
   // Portfolio reply: the AI answered an inventory question from the agent's own
   // active listings. `text` is the numbered card message; `listingIds` are the
   // picks (already validated against the candidate set by the handler). The
@@ -67,7 +104,8 @@ export type PolicyDecision =
 
 export interface EscalationPolicy {
   decide(
-    input: { buyerJid: string; text: string },
+    /** `ownWords`: `text` without our description of an attached photo. */
+    input: { buyerJid: string; text: string; ownWords?: string },
   ): Promise<PolicyDecision>;
 }
 

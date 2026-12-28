@@ -24,7 +24,7 @@ pnpm -F @reeltor/db exec tsx src/migrate.ts up
 root `.env`; variables already exported in your shell take precedence. (Plain
 `docker compose up -d` also starts web and worker in containers on port 3000.)
 
-Verify Postgres has applied `0001_init.sql`:
+Verify that every migration is `APPLIED`:
 
 ```sh
 pnpm -F @reeltor/db exec tsx src/migrate.ts status
@@ -59,7 +59,7 @@ printf '%s' 'ChangeMeToAStrongPassphrase123!' | \
 Read these files first (under 15 minutes total):
 
 1. [docs/CODEMAPS/architecture.md](CODEMAPS/architecture.md) — 2 apps, 10 packages, 3 queues.
-2. [docs/CODEMAPS/data.md](CODEMAPS/data.md) — Drizzle schema, genesis `0001_init.sql`, `instance_settings`, `usage_counters`.
+2. [docs/CODEMAPS/data.md](CODEMAPS/data.md) — Drizzle schema, SQL migrations, `instance_settings`, `usage_counters`.
 3. [docs/CODEMAPS/backend.md](CODEMAPS/backend.md) — REST routes, upload/media proxy, worker jobs.
 4. [docs/CODEMAPS/frontend.md](CODEMAPS/frontend.md) — App Router pages, storefront root logic, Settings Hub.
 5. [docs/adr/README.md](adr/README.md) — Why the system is shaped this way.

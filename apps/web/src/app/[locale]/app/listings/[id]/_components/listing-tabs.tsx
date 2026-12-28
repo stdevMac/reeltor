@@ -25,6 +25,15 @@ export function ListingTabs({ tabs, ariaLabel }: { tabs: ListingTab[]; ariaLabel
   // Mount-on-first-activation: only tabs that have been opened get their
   // content rendered (so landing on Resumen doesn't fire every tab's fetches).
   const [mounted, setMounted] = useState<Set<TabId>>(() => new Set([initial]));
+  // Links on this page ("Add photo" and the like) only change ?tab=, which keeps
+  // this component mounted. Follow the URL when it changes, not on every render:
+  // after a click `active` is briefly ahead of it.
+  const [urlTab, setUrlTab] = useState<TabId>(initial);
+  if (urlTab !== initial) {
+    setUrlTab(initial);
+    setActive(initial);
+    setMounted((prev) => (prev.has(initial) ? prev : new Set(prev).add(initial)));
+  }
 
   // Canonicalize stale ?tab= param on mount (e.g. legacy "fotos" → "photos").
   // Only fires when the raw param differs from the resolved canonical value.

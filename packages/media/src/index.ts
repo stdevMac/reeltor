@@ -61,15 +61,4 @@ export {
   ROOM_TAGS,
   type RoomTag,
 } from './classify-photo';
-export {
-  generateMarketingCopy,
-  buildTemplateMarketingCopy,
-  type MarketingCopyInput,
-  type MarketingPosterCopy,
-} from './marketing-copy';
-export {
-  extractBrandStyle,
-  type BrandExtractInput,
-  type ExtractedBrandStyle,
-} from './marketing-brand-extract';
 export * from './voice-reply';

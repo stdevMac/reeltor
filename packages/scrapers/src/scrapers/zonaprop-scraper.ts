@@ -1,6 +1,11 @@
 import { parseAreaM2 } from './area';
-import type { ListingScraper, ScrapedListing } from './types';
+import type { ListingScraper, NormalizedListing, ScrapedListing } from './types';
+import { blockAfter, jsonLdBlocks } from './html';
+import { labelledFee } from './labelled-fee';
+import { normalizeListing } from './normalize-listing';
+import { readPortalPrice } from './pasted-amounts';
 import { extractLdJsonGeo } from './ld-json-geo';
+import { pickOwnGallery } from './navent-gallery';
 import { fetchUnlockedHtml } from './web-unlocker';
 import { isChallengePage, usableListingOrThrow } from './challenge';
 import { urlHostInAllowlist } from './host-allowlist';
@@ -21,29 +26,28 @@ function asNumber(s: string | undefined): number | undefined {
 
 // --- Address / title ---
 const ADDR_RE =
-  /class="[^"]*(?:title-location|location-address|section-location|data-location)[^"]*"[^>]*>([^<]+)/i;
-const TITLE_FALLBACK = /<h1[^>]*>([^<]+)<\/h1>/i;
+  /class="[^"<>]{0,200}(?:title-location|location-address|section-location|data-location)[^"<>]{0,200}"[^<>]{0,500}>([^<]+)/i;
+const TITLE_FALLBACK = /<h1[^<>]*>([^<]+)<\/h1>/i;
 
 // --- Price ---
-const PRICE_RE = /class="[^"]*price-value[^"]*"[^>]*>([^<]+)/i;
-const ALT_PRICE_RE = /data-qa="POSTING_CARD_PRICE"[^>]*>([^<]+)/i;
+const PRICE_RE = /class="[^"<>]{0,200}price-value[^"<>]{0,200}"[^<>]{0,500}>([^<]+)/i;
+const ALT_PRICE_RE = /data-qa="POSTING_CARD_PRICE"[^<>]{0,500}>([^<]+)/i;
 
 // --- Basic features ---
-const BEDS_RE = /(\d+)\s*dorm/i;
-const BATHS_RE = /(\d+)\s*ba[nñ]o/i;
-const SQM_TOTAL_RE = /(\d+(?:[.,]\d+)?)\s*m[²2]\s*(?:tot|$)/im;
-const SQM_COVERED_RE = /(\d+(?:[.,]\d+)?)\s*m[²2]\s*cub/i;
+const BEDS_RE = /(?<!\d)(\d+)\s*dorm/i;
+const BATHS_RE = /(?<!\d)(\d+)\s*ba[nñ]o/i;
+const SQM_TOTAL_RE = /(?<![\d.,])(\d[\d.,]{0,15})\s*m[²2]\s*(?:tot|$)/im;
+const SQM_COVERED_RE = /(?<![\d.,])(\d[\d.,]{0,15})\s*m[²2]\s*cub/i;
 
 // --- AR-specific ---
-const AMBIENTES_RE = /(\d+)\s*ambiente/i;
-const COCHERA_RE = /(\d+)\s*cochera/i;
+const AMBIENTES_RE = /(?<!\d)(\d+)\s*ambiente/i;
+const COCHERA_RE = /(?<!\d)(\d+)\s*cochera/i;
 const PISO_RE = /Piso\s+(\d+)/i;
-const AGE_RE = /(A\s+estrenar|Reciclado|\d+\s*a[nñ]os?\b)/i;
+const AGE_RE = /(A\s+estrenar|Reciclado|(?<!\d)\d+\s*a[nñ]os?\b)/i;
 // Match orientation in a details/features context -- the value often appears
 // as a standalone token inside a span/li, not mid-sentence like "al frente".
-const ORIENTATION_BLOCK_RE = /class="[^"]*section-details[^"]*"[^>]*>([\s\S]*?)<\/div>/i;
+const ORIENTATION_BLOCK_RE = /class="[^"<>]{0,200}section-details[^"<>]{0,200}"[^<>]{0,500}>/i;
 const ORIENTATION_RE = /\b(Frente|Contrafrente|Lateral)\b/;
-const EXPENSAS_RE = /[Ee]xpensas[^$\d]*\$\s*([\d.]+)/;
 
 // --- Photos ---
 const PHOTO_RE_LAZY = /data-src="(https:\/\/img\.zonaprop\.com[^"]+)"/g;
@@ -51,32 +55,15 @@ const PHOTO_RE_SRC = /src="(https:\/\/img\.zonaprop\.com[^"]+)"/g;
 const PHOTO_RE_JSONLD = /"(https:\/\/img\.zonaprop\.com[^"]+\.(?:jpg|jpeg|png|webp))"/gi;
 
 // --- Amenities ---
-const AMENITIES_BLOCK_RE = /class="[^"]*section-amenities[^"]*"[^>]*>([\s\S]*?)<\/div>/i;
-const AMENITY_ITEM_RE = /<span[^>]*>([^<]+)<\/span>/g;
+const AMENITIES_BLOCK_RE = /class="[^"<>]{0,200}section-amenities[^"<>]{0,200}"[^<>]{0,500}>/i;
+const AMENITY_ITEM_RE = /<span[^<>]*>([^<]+)<\/span>/g;
 
 // --- Description ---
-const DESCRIPTION_RE = /class="[^"]*section-description[^"]*"[^>]*>([^<]+)/i;
+const DESCRIPTION_RE = /class="[^"<>]{0,200}section-description[^"<>]{0,200}"[^<>]{0,500}>([^<]+)/i;
 
-function parsePriceParts(raw: string): { priceCents?: number; currency?: string } {
-  const cleaned = raw.replace(/\s+/g, ' ').trim();
-  let currency: string | undefined;
-  if (/USD|U\$S/i.test(cleaned)) currency = 'USD';
-  else if (/ARS|\$/i.test(cleaned)) currency = 'ARS';
-
-  const numStr = cleaned.replace(/[^\d.,]/g, '');
-  // Zonaprop uses "." as thousands separator: "320.000" = 320000
-  const normalized = numStr.replace(/\./g, '').replace(',', '.');
-  const num = Number(normalized);
-  const priceCents = Number.isFinite(num) && num > 0 ? Math.round(num * 100) : undefined;
-  return { priceCents, currency };
-}
-
-function parseExpensasCents(raw: string): number | undefined {
-  const match = raw.match(EXPENSAS_RE);
-  if (!match?.[1]) return undefined;
-  const normalized = match[1].replace(/\./g, '');
-  const num = Number(normalized);
-  return Number.isFinite(num) && num > 0 ? Math.round(num * 100) : undefined;
+function parseExpensasCents(html: string): number | undefined {
+  const fee = labelledFee(html, 'expensas', 'ARS');
+  return fee?.currency === 'ARS' ? fee.amountCents : undefined;
 }
 
 export class ZonapropScraper implements ListingScraper {
@@ -94,9 +81,9 @@ export class ZonapropScraper implements ListingScraper {
    * legacy regex reads no longer exists), so try the JSON path first and fall
    * back to the legacy regex for old/cached pages and the unit fixtures.
    */
-  static parseHtml(html: string): ScrapedListing {
+  static parseHtml(html: string, url?: string): NormalizedListing {
     const listing =
-      ZonapropScraper.parseFromJson(html) ?? ZonapropScraper.parseLegacyHtml(html);
+      ZonapropScraper.parseFromJson(html, url) ?? ZonapropScraper.parseLegacyHtml(html, url);
     // Attach a map pin if the page exposes one in its schema.org geo block.
     // Free and more accurate than geocoding; the worker geocodes the address
     // only when this comes back undefined.
@@ -105,41 +92,38 @@ export class ZonapropScraper implements ListingScraper {
       listing.lat = geo.lat;
       listing.lng = geo.lng;
     }
-    return listing;
+    return normalizeListing(listing);
   }
 
   /**
    * Collect the listing's photo gallery from the zonapropcdn image URLs. The
    * same photo id is served at several sizes (100x75 … 1200x1200); we keep one
    * 1200x1200 URL per id. The page also embeds *other* listings' photos
-   * (recommendations) under different path prefixes, so we keep only the
-   * prefix group with the most photos — the main gallery — and drop the rest.
+   * (recommendations) under different path prefixes, so we keep only this
+   * posting's group and drop the rest.
    */
-  private static extractCdnPhotos(html: string): string[] {
+  private static extractCdnPhotos(html: string, url?: string): string[] {
     const RE =
       /https:\/\/imgar\.zonapropcdn\.com\/avisos\/([0-9/]+?)\/\d+x\d+\/(\d+)\.jpg/g;
-    const groups = new Map<string, string[]>();
+    const groups = new Map<string, { ids: string[] }>();
     const seen = new Map<string, Set<string>>();
     for (const m of html.matchAll(RE)) {
       const prefix = m[1]!;
       const id = m[2]!;
       if (!groups.has(prefix)) {
-        groups.set(prefix, []);
+        groups.set(prefix, { ids: [] });
         seen.set(prefix, new Set());
       }
       const ids = seen.get(prefix)!;
       if (!ids.has(id)) {
         ids.add(id);
-        groups.get(prefix)!.push(id);
+        groups.get(prefix)!.ids.push(id);
       }
     }
-    let best: { prefix: string; ids: string[] } | null = null;
-    for (const [prefix, ids] of groups) {
-      if (!best || ids.length > best.ids.length) best = { prefix, ids };
-    }
-    if (!best) return [];
-    return best.ids.map(
-      (id) => `https://imgar.zonapropcdn.com/avisos/${best!.prefix}/1200x1200/${id}.jpg`,
+    const own = pickOwnGallery(html, groups, url);
+    if (!own) return [];
+    return own.group.ids.map(
+      (id) => `https://imgar.zonapropcdn.com/avisos/${own.prefix}/1200x1200/${id}.jpg`,
     );
   }
 
@@ -182,7 +166,7 @@ export class ZonapropScraper implements ListingScraper {
    * schema.org realty block nor any gallery photos — i.e. it's not a modern
    * Zonaprop detail page — so parseHtml can fall back to the legacy regex.
    */
-  private static parseFromJson(html: string): ScrapedListing | null {
+  private static parseFromJson(html: string, url?: string): ScrapedListing | null {
     const PROPERTY_TYPES: Record<string, ScrapedListing['propertyType']> = {
       Apartment: 'apartment',
       House: 'house',
@@ -191,11 +175,9 @@ export class ZonapropScraper implements ListingScraper {
     };
 
     let realty: Record<string, unknown> | null = null;
-    for (const m of html.matchAll(
-      /<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g,
-    )) {
+    for (const block of jsonLdBlocks(html)) {
       try {
-        const j = JSON.parse(m[1]!.trim()) as Record<string, unknown>;
+        const j = JSON.parse(block.trim()) as Record<string, unknown>;
         const t = String(j['@type'] ?? '');
         if (t in PROPERTY_TYPES || /Apartment|House|Residence/.test(t)) {
           realty = j;
@@ -206,7 +188,7 @@ export class ZonapropScraper implements ListingScraper {
       }
     }
 
-    const photos = ZonapropScraper.extractCdnPhotos(html);
+    const photos = ZonapropScraper.extractCdnPhotos(html, url);
     if (!realty && photos.length === 0) return null;
 
     const { priceCents, currency } = ZonapropScraper.extractJsonPrice(html);
@@ -221,7 +203,7 @@ export class ZonapropScraper implements ListingScraper {
     // orientation, covered-m²). Those richer fields live in the class-based
     // HTML, so run the legacy regex too and merge its extras in — JSON values
     // win for the core fields, legacy fills the gaps.
-    const legacy = ZonapropScraper.parseLegacyHtml(html);
+    const legacy = ZonapropScraper.parseLegacyHtml(html, url);
 
     return {
       source: 'zonaprop',
@@ -250,7 +232,7 @@ export class ZonapropScraper implements ListingScraper {
     };
   }
 
-  private static parseLegacyHtml(html: string): ScrapedListing {
+  private static parseLegacyHtml(html: string, url?: string): ScrapedListing {
     const address =
       strip(html.match(ADDR_RE)?.[1]) ??
       strip(html.match(TITLE_FALLBACK)?.[1]) ??
@@ -259,16 +241,14 @@ export class ZonapropScraper implements ListingScraper {
     const priceRaw =
       strip(html.match(PRICE_RE)?.[1]) ??
       strip(html.match(ALT_PRICE_RE)?.[1]);
-    const { priceCents, currency } = priceRaw
-      ? parsePriceParts(priceRaw)
-      : { priceCents: undefined, currency: undefined };
+    const { priceCents, currency, pricePeriod } = readPortalPrice(priceRaw, 'ARS');
 
     const beds = asNumber(html.match(BEDS_RE)?.[1]);
     const baths = asNumber(html.match(BATHS_RE)?.[1]);
 
     // Total m2 — try the explicit "tot" marker first, fall back to plain m2
     const sqmTotalMatch = html.match(SQM_TOTAL_RE);
-    const sqmPlainMatch = html.match(/(\d+(?:[.,]\d+)?)\s*m[²2]/i);
+    const sqmPlainMatch = html.match(/(?<![\d.,])(\d[\d.,]{0,15})\s*m[²2]/i);
     const m2 = parseAreaM2(sqmTotalMatch?.[1]) ?? parseAreaM2(sqmPlainMatch?.[1]);
     const m2Covered = parseAreaM2(html.match(SQM_COVERED_RE)?.[1]);
 
@@ -287,8 +267,8 @@ export class ZonapropScraper implements ListingScraper {
 
     // Search for orientation in the details block first to avoid false positives
     // like "al frente" in description text.
-    const detailsBlock = html.match(ORIENTATION_BLOCK_RE)?.[1] ?? '';
-    const orientationMatch = detailsBlock.match(ORIENTATION_RE) ?? html.match(/<span[^>]*>\s*(Frente|Contrafrente|Lateral)\s*<\/span>/);
+    const detailsBlock = blockAfter(html, ORIENTATION_BLOCK_RE, '</div>') ?? '';
+    const orientationMatch = detailsBlock.match(ORIENTATION_RE) ?? html.match(/<span[^<>]*>\s*(Frente|Contrafrente|Lateral)\s*<\/span>/);
     const orientation = orientationMatch ? strip(orientationMatch[1]) : undefined;
 
     const expensasCents = parseExpensasCents(html);
@@ -298,10 +278,10 @@ export class ZonapropScraper implements ListingScraper {
     const neighborhood = addressParts.length >= 2 ? addressParts[1] : undefined;
 
     // Amenities
-    const amenitiesBlockMatch = html.match(AMENITIES_BLOCK_RE);
+    const amenitiesBlock = blockAfter(html, AMENITIES_BLOCK_RE, '</div>');
     const amenities: string[] = [];
-    if (amenitiesBlockMatch?.[1]) {
-      for (const m of amenitiesBlockMatch[1].matchAll(AMENITY_ITEM_RE)) {
+    if (amenitiesBlock) {
+      for (const m of amenitiesBlock.matchAll(AMENITY_ITEM_RE)) {
         const name = strip(m[1]);
         if (name) amenities.push(name);
       }
@@ -315,7 +295,7 @@ export class ZonapropScraper implements ListingScraper {
     // main gallery only). Fall back to the legacy img.zonaprop.com regex set
     // when the page serves no modern-CDN photos — older listings and the inline
     // fixture, whose host differs from the modern imgar.zonapropcdn.com CDN.
-    const cdn = ZonapropScraper.extractCdnPhotos(html);
+    const cdn = ZonapropScraper.extractCdnPhotos(html, url);
     const photoUrls = new Set<string>();
     for (const m of html.matchAll(PHOTO_RE_LAZY)) photoUrls.add(m[1]!);
     for (const m of html.matchAll(PHOTO_RE_SRC)) photoUrls.add(m[1]!);
@@ -328,6 +308,7 @@ export class ZonapropScraper implements ListingScraper {
       neighborhood,
       priceCents,
       currency,
+      pricePeriod,
       beds,
       baths,
       m2,
@@ -344,13 +325,13 @@ export class ZonapropScraper implements ListingScraper {
     };
   }
 
-  async scrape(url: string): Promise<ScrapedListing> {
+  async scrape(url: string): Promise<NormalizedListing> {
     const html = await fetchUnlockedHtml(url, { country: 'AR', languages: ['es-AR', 'es'] });
     const probe = ZonapropScraper.parseFromJson(html);
     console.log(
       `[zonaprop] unlocked ${html.length} bytes; challenge=${isChallengePage(html)} ` +
         `address=${probe?.address ? 'yes' : 'no'} photos=${probe?.photos.length ?? 0}`,
     );
-    return usableListingOrThrow(html, ZonapropScraper.parseHtml, 'zonaprop');
+    return usableListingOrThrow(html, (page) => ZonapropScraper.parseHtml(page, url), 'zonaprop');
   }
 }

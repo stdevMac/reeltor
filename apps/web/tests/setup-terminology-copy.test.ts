@@ -114,7 +114,7 @@ describe("customer-facing setup terminology", () => {
       ];
       expect(steps[0]).toMatch(/personal|pessoal/i);
       expect(steps[1]).toMatch(/work|trabalho|trabajo/i);
-      expect(steps[2]).toMatch(/active|ativo|activa|activo/i);
+      expect(steps[2]).toMatch(/active|ativo|disponible/i);
       expect(steps.join(" ")).toMatch(/whatsapp/i);
       expect(steps.join(" ")).not.toMatch(/cinematic|cinematogr[aá]fico/i);
     },
@@ -124,10 +124,10 @@ describe("customer-facing setup terminology", () => {
     "$name inbox and leads empty steps follow personal → work → listing → share",
     ({ messages }) => {
       expect(messages.inbox.emptyStep1).toMatch(/personal|pessoal/i);
-      expect(messages.inbox.emptyStep2).toMatch(/active|ativo|activa|activo/i);
+      expect(messages.inbox.emptyStep2).toMatch(/active|ativo|disponible/i);
       expect(messages.inbox.emptyStep3).toMatch(/share|compart/i);
       expect(messages.leads.emptyStep1).toMatch(/personal|pessoal/i);
-      expect(messages.leads.emptyStep2).toMatch(/active|ativo|activa|activo/i);
+      expect(messages.leads.emptyStep2).toMatch(/active|ativo|disponible/i);
       expect(messages.leads.emptyStep3).toMatch(/share|compart/i);
       // $0 WhatsApp-disabled onboarding allows skipping the phone step.
       expect(messages.interview.phoneSkip).toBeTruthy();

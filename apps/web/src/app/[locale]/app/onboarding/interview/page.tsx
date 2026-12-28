@@ -6,6 +6,7 @@ import { getAppOrgContextCached } from '@/lib/org-context';
 import { InterviewChat } from '@/components/onboarding/interview-chat';
 import { completeInterview } from './_actions';
 import { getInstanceConfig } from '@/lib/instance-config';
+import { knownMarket } from '@reeltor/listings/markets';
 import { DEFAULT_PUBLIC_INSTANCE_CONFIG } from '@/components/instance-provider';
 
 export async function generateMetadata({
@@ -58,6 +59,9 @@ export default async function InterviewPage({
     whereQ: t('whereQ'),
     wherePlaceholder: t('wherePlaceholder'),
     langQ: t('langQ'),
+    marketLabel: t('marketLabel'),
+    marketHelp: t('marketHelp'),
+    phoneSavedAs: t('phoneSavedAs'),
     phoneLabel: t('phoneLabel'),
     phoneHelp: t('phoneHelp'),
     phoneQ: t('phoneQ', { brand }),
@@ -109,6 +113,7 @@ export default async function InterviewPage({
               languages: profile.languages,
               personalWhatsappE164: profile.personalWhatsappE164,
               aiName: profile.aiName,
+              market: knownMarket(profile.market, null),
               listingUrl: profile.onboardingListingUrl,
             }
           : user.name?.trim()
@@ -125,7 +130,6 @@ export default async function InterviewPage({
             : null
       }
       labels={labels}
-      marketDetectedLabel={t('marketDetected', { market: '{market}' })}
       marketLabels={{
         AR: tListings('marketOptions.AR'),
         BR: tListings('marketOptions.BR'),

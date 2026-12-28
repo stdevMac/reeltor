@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { saveOverridesAction } from './_actions';
 import { localDateYmd } from '@/lib/day-range';
 import {
@@ -36,6 +36,8 @@ export function OverridesEditor(props: {
   timezone: string;
   initial: OverrideRow[];
   holidayPresets: OverrideRow[];
+  /** Every change, so the page's own Save button stores the dates too. */
+  onEdit?: (rows: OverrideRow[]) => void;
   labels: {
     dateOverrides: string;
     dateOverridesHint: string;
@@ -58,6 +60,13 @@ export function OverridesEditor(props: {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState(false);
+
+  const { initial, onEdit } = props;
+  useEffect(() => {
+    if (rows !== initial) onEdit?.(rows);
+    // The first rows are what is stored.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
 
   function addRow() {
     const today = localDateYmd(props.timezone);
@@ -127,7 +136,8 @@ export function OverridesEditor(props: {
           const wholeDay = row.startMinute === null && row.endMinute === null;
           return (
             <li
-              key={`${row.localDate}-${i}`}
+              // Not the date: typing it would replace the field mid-word.
+              key={i}
               data-testid="override-row"
               className="flex flex-wrap items-end gap-3 rounded-xl border border-white/[0.08] bg-surface p-3"
             >

@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import {
   actorRecordPredicate,
-  aggregateRecordPredicate,
+  visibleLeadsPredicate,
   db,
   leadEvents,
   leads,
@@ -23,7 +23,7 @@ export async function loadLeadTimeline(
   const [owned] = await db
     .select({ id: leads.id })
     .from(leads)
-    .where(and(eq(leads.id, leadId), aggregateRecordPredicate(scope, leads)));
+    .where(and(eq(leads.id, leadId), await visibleLeadsPredicate(scope)));
   if (!owned) throw new Error('lead_not_found');
   return listLeadEvents(leadId, limit);
 }

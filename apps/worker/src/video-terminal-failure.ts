@@ -9,6 +9,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import {
   db,
   lockWorkspaceTransition,
+  returnMemberUsage,
   users,
   videos,
 } from '@reeltor/db';
@@ -88,6 +89,7 @@ export async function handleVideoTerminalFailure(
           userId: videos.userId,
           orgId: videos.orgId,
           listingMeta: videos.listingMeta,
+          createdAt: videos.createdAt,
         });
       if (!claimed) {
         const [stillTerminal] = await tx
@@ -109,6 +111,12 @@ export async function handleVideoTerminalFailure(
         return { state: 'retry' as const };
       }
 
+      // The page says a failed video costs nothing of the monthly cap.
+      await returnMemberUsage(
+        { userId: claimed.userId, orgId: claimed.orgId, kind: 'video' },
+        claimed.createdAt,
+        tx,
+      );
       return { state: 'done' as const, value: claimed };
     });
     if (outcome.state === 'retry') continue;

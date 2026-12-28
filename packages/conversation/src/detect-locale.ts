@@ -42,12 +42,15 @@ const SIGNALS: Record<ChatLocale, LocaleSignals> = {
       // 'agendar' (schedule), 'visitar' (visit), 'comprar'/'alugar' (buy/rent),
       // 'imovel'/'imóvel' (property), 'interessad' (interested). 'bom dia' is a
       // distinctive pt greeting (handled as a phrase in PT_DISTINCTIVE).
-      'gostaria', 'gostar', 'agendar', 'visitar', 'comprar', 'alugar',
+      'gostaria', 'gostar', 'agendar', 'visita', 'visitar', 'comprar', 'alugar',
+      // Never Spanish: "cuál", "una", "puedo", "no", "alquiler".
+      'qual', 'uma', 'posso', 'não', 'nao', 'aluguel', 'condomínio', 'taxas',
       'imovel', 'imóvel', 'interessad',
       'apartamento', 'quartos', 'banheiros', 'metros',
       'consegue', 'tem', 'preço', 'mostra', 'notas', 'internas', 'corretor',
     ],
-    accents: [/ã/i, /õ/i, /ç/i, /ê/i, /[áéíóú]\w*ç/i],
+    // Both languages write á and é, so those tell nothing between the two.
+    accents: [/[áéíóú]/i, /ã/i, /õ/i, /ç/i, /ê/i, /[áéíóú]\w*ç/i],
   },
   en: {
     words: [

@@ -18,9 +18,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = path.resolve(__dirname, '..', 'migrations');
 
 describe('migrate helpers', () => {
-  it('lists only 0001_init.sql in genesis state', () => {
+  it('lists every migration in order', () => {
     const files = listMigrationFiles(MIGRATIONS_DIR);
-    expect(files).toEqual(['0001_init.sql']);
+    expect(files).toEqual([
+      '0001_init.sql',
+      '0002_listing_title_and_area.sql',
+    ]);
   });
 
   it('0001_init.sql preserves critical non-Drizzle Postgres objects', () => {

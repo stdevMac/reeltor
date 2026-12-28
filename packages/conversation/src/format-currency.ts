@@ -1,7 +1,7 @@
 // Locale-aware money formatting for the LLM listing context. Delegates to the
 // shared formatMoney helper from @reeltor/listings so the AI context and the
 // web UI share one implementation.
-import { formatMoney } from '@reeltor/listings';
+import { formatMoney, rentSuffix } from '@reeltor/listings';
 
 /**
  * Format a listing price for the AI context, e.g. formatListingPrice(28_000_000,
@@ -11,8 +11,9 @@ export function formatListingPrice(
   priceCents: number,
   currency: string,
   locale: string,
+  operationType?: string | null,
 ): string {
-  return formatMoney(priceCents, currency, locale);
+  return formatMoney(priceCents, currency, locale) + rentSuffix(operationType, locale);
 }
 
 // Localized cadence suffixes, keyed by language prefix (es/pt/en). The locale

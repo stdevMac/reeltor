@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { detectOptOut } from '../src/detect-opt-out';
+import { detectOptOut, detectOptOutLocale } from '../src/detect-opt-out';
+import { KEEPS, OPTS_OUT } from './opt-out-phrases';
 
 describe('detectOptOut', () => {
   it('detects English STOP as a standalone word', () => {
@@ -163,4 +164,140 @@ describe('pt "não quero mais"', () => {
     expect(detectOptOut('Não quero mais receber mensagens')).toBe(true);
     expect(detectOptOut('não quero mais mensagens')).toBe(true);
   });
+});
+
+describe('"do not write to me" wording', () => {
+  it.each([
+    'no quiero más mensajes',
+    'No quiero recibir más mensajes',
+    'no quiero recibir nada más',
+    'no me escriban más',
+    'no me escribas',
+    'no me escriban más, gracias, ya compré hoy',
+    'no quiero que me contacten',
+    'no me manden más mensajes',
+    'no me mandes nada más',
+    'no me llamen más',
+    'dejen de escribirme',
+    'deja de mandar mensajes',
+    'don’t contact me',
+    'dont message me anymore',
+    'do not text me',
+    'stop calling me',
+    "don't call me again",
+    'não me mande mais mensagens',
+    'não me mandem mais nada',
+    'não me contate',
+    'No quiero recibir más información',
+    'No quiero recibir más propiedades',
+    'No me manden más propiedades',
+    'No me mandes más info',
+    'no me mandes propiedades',
+    'no me mandes propiedades que no pedí',
+    'Não me mande mais imóveis',
+    'não me envie mais opções',
+    'No quiero que me sigan escribiendo',
+    'No me escriban por WhatsApp',
+    'No me escriban por acá',
+    'no me escriban por acá, escribime al mail',
+    'No me contacten, prefiero otra inmobiliaria',
+    'No me contacten, estoy muy ocupado ahora',
+    'No me escriban, ya compré. Hasta luego',
+    'no me escriban por ahora',
+    'no me escriban hoy ni nunca',
+    'no me llamen',
+    'dejen de insistir',
+    'no nos escriban más',
+    "Don't contact me, I prefer another agency",
+    'Do not contact me by phone or text',
+    "Don't text me or call me",
+    "don't contact me until further notice",
+    'stop calling',
+    'não me contate até logo',
+    'não quero receber imóveis',
+    'stop messaging me now',
+    'stop texting me right now',
+    'stop contacting me today',
+    'stop calling me at work',
+    'stop calling me tonight',
+    'stop calling me at night',
+    'stop sending me the link',
+    'stop texting me, if you message me again I will report you',
+    'quit texting me',
+    'stop bothering me',
+    'stop these messages now',
+    'enough with the messages for today',
+    'dejá de escribirme ahora',
+    'deje de llamarme al trabajo',
+    'dejen de mandarme mensajes a la noche',
+    'dejame de mandar mensajes hoy',
+    'podés dejar de escribirme?',
+    'pará de mandarme mensajes',
+    'paren de llamarme los domingos',
+    'basta de mensajes por hoy',
+    'basta',
+    'cortala con los mensajes',
+    'no más mensajes por hoy',
+    'pare de me mandar mensagem agora',
+    'parem de me mandar mensagem hoje',
+    'para de me ligar no trabalho',
+    'pode parar de me mandar mensagem?',
+    'pare de mandar mensagem à noite',
+    'chega de mensagem por hoje',
+  ])('opts out: %s', (text) => {
+    expect(detectOptOut(text)).toBe(true);
+  });
+
+  it.each([
+    'No me llames, escribime por acá',
+    'no me llamen, prefiero WhatsApp',
+    'no dejen de avisarme si baja',
+    'No dejen de mandarme opciones',
+    'me interesa, no me escribas hoy que estoy en reunión, mañana sí',
+    'no me escriban al trabajo',
+    'no me mandes fotos oscuras',
+    'no quiero que me muestres casas sin cochera',
+    'no quiero recibir llamadas, solo mensajes',
+    "please don't call me",
+    'stop calling me, text me instead',
+    "don't message me tonight, tomorrow is fine",
+    'não me mande opções no centro',
+    'não me contate hoje, amanhã posso',
+    'não me mande fotos escuras',
+    'Não me mande mensagem, me ligue',
+    'no me escriban los domingos',
+    'no me manden mensajes tan tarde',
+    'no me escriban hasta mañana',
+    'no me mandes la ubicación, ya la tengo',
+    'no me mandes más de 3 opciones',
+    'no quiero que me cobren comisión',
+    "don't contact me by phone, text me",
+    'stop calling me at work, text me instead',
+    "don't stop sending me listings",
+    'dejen de llamarme, escribime por acá',
+    'pare de me ligar, prefiro mensagem',
+    'não pare de me mandar opções',
+    'con eso basta para la seña?',
+    'chega de apartamento pequeno, quero 3 quartos',
+    'quero um apartamento para enviar minhas coisas',
+    'basta con dos ambientes',
+  ])('keeps the lead: %s', (text) => {
+    expect(detectOptOut(text)).toBe(false);
+  });
+});
+
+describe('hand-judged phrases', () => {
+  it.each(OPTS_OUT)('opts out: %s', (text) => {
+    expect(detectOptOut(text)).toBe(true);
+  });
+  it.each(KEEPS)('keeps the lead: %s', (text) => {
+    expect(detectOptOut(text)).toBe(false);
+  });
+});
+
+it.each([
+  ['STOP', 'es', 'es'], ['STOP', undefined, 'en'], ['cancelar', 'pt', 'pt'], ['pare', 'pt', 'pt'],
+  ['cancelar', 'es', 'es'], ['cancelar', undefined, 'es'], ['baja', 'en', 'es'], ['sair', 'es', 'pt'],
+] as const)('says goodbye to "%s" in a chat in %s in %s', (text, thread, answer) => {
+  expect(detectOptOutLocale(text, thread)).toBe(answer);
 });

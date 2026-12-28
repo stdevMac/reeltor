@@ -18,6 +18,7 @@ import { NextResponse } from 'next/server';
 import {
   classificationCapForWorkspace,
   db,
+  ImportCapExceededError,
   reserveClassifications,
   workspaceOrgId,
   type WorkspaceScope,
@@ -126,12 +127,24 @@ export async function POST(req: Request) {
     throw err;
   }
 
-  const created = await createImageImport({
-    userId: user.id,
-    listing: extraction.listing,
-    needsReview: extraction.needsReview,
-    scope,
-  });
+  let created;
+  try {
+    created = await createImageImport({
+      userId: user.id,
+      listing: extraction.listing,
+      needsReview: extraction.needsReview,
+      scope,
+      maxImports: cap.cap,
+    });
+  } catch (err) {
+    if (err instanceof ImportCapExceededError) {
+      return NextResponse.json(
+        { error: 'import_limit_exceeded', cap: err.cap, used: err.used },
+        { status: 429 },
+      );
+    }
+    throw err;
+  }
 
   return NextResponse.json(
     { id: created.id, status: 'succeeded', needsReview: extraction.needsReview },

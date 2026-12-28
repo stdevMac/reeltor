@@ -1,3 +1,4 @@
+import { SendRejectedError } from '../send-failure';
 import type {
   ConnectionHandler,
   MessageHandler,
@@ -23,7 +24,9 @@ export class DisabledTransport implements MessagingTransport {
   }
 
   async sendText(): Promise<void> {
-    throw new Error('Messaging transport is disabled');
+    throw new SendRejectedError('Messaging transport is disabled', {
+      code: 'channel_off',
+    });
   }
 
   getOwnJid(): string | null {

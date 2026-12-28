@@ -89,12 +89,13 @@ import {
   reconcileOpsRequestSuccess,
 } from '../src/lib/assistant/ops-request-lifecycle';
 
-function request(requestId: string): Request {
+function request(requestId: string, threadId?: string): Request {
   return new Request('http://localhost/api/ops-assistant/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       requestId,
+      threadId,
       message: 'Please review my setup',
       locale: 'en',
     }),
@@ -405,6 +406,29 @@ describe('ops assistant durable authority intent', () => {
     expect(second.status).toBe(200);
     expect(await second.json()).toMatchObject(await first.json());
     expect(runAgentLoopMock).toHaveBeenCalledOnce();
+  });
+
+  it('gives the model the latest turns of a long thread, in order', async () => {
+    const user = await seedUser();
+    currentUser = user;
+    const [thread] = await db
+      .insert(opsAssistantThreads)
+      .values({ userId: user.id, title: 'long' })
+      .returning();
+    await db.insert(opsAssistantMessages).values(
+      Array.from({ length: 30 }, (_, i) => ({
+        threadId: thread!.id,
+        userId: user.id,
+        role: i % 2 ? ('assistant' as const) : ('user' as const),
+        body: `turn ${i}`,
+        createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)),
+      })),
+    );
+    await POST(request(crypto.randomUUID(), thread!.id) as never);
+    const { history } = runAgentLoopMock.mock.calls[0]![0] as { history: { content: string }[] };
+    expect(history.map((m) => m.content)).toEqual(
+      Array.from({ length: 20 }, (_, i) => `turn ${i + 10}`),
+    );
   });
 
   it('replays a completed request before new-work rate and budget gates', async () => {

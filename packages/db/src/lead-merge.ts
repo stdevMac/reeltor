@@ -1,7 +1,11 @@
 import { eq, inArray, sql } from 'drizzle-orm';
+import { withBudgetOf } from './budget-fields';
 import { db } from './client';
 import { recordLeadEvent } from './lead-events';
-import { leadEvents, leads, matchScores, type LeadPreferences } from './schema';
+import { furtherStage } from './lead-stage';
+import { gatherBuyer } from './reassign';
+import { leadEvents, leads, matchScores, type Lead, type LeadPreferences } from './schema';
+import { lockBuyers } from './workspace-scope';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -15,6 +19,8 @@ function mergeLeadPreferences(
   winner: LeadPreferences,
 ): LeadPreferences {
   const out: LeadPreferences = { ...base };
+  // Two leads in one: the chat that made either may no longer renumber it.
+  delete out.originConversationId;
   const scalarKeys = [
     'budgetMinUsd',
     'budgetMaxUsd',
@@ -26,7 +32,7 @@ function mergeLeadPreferences(
     'timeline',
     'financing',
     'notes',
-    'agentNotes',
+    'name',
     'source',
     'phone',
   ] as const;
@@ -37,6 +43,11 @@ function mergeLeadPreferences(
       (out as any)[key] = v;
     }
   }
+  // The agent typed these by hand, so a merge keeps both.
+  const agentNotes = [winner.agentNotes, base.agentNotes].filter(
+    (note, i, all) => note?.trim() && all.indexOf(note) === i,
+  );
+  if (agentNotes.length > 0) out.agentNotes = agentNotes.join('\n');
   for (const key of ['neighborhoods', 'languages'] as const) {
     const win = winner[key];
     if (win && win.length > 0) {
@@ -51,7 +62,37 @@ function mergeLeadPreferences(
       ...winner.rentalQualification,
     };
   }
-  return out;
+  // So does what else they corrected, against what the AI read in the other.
+  const setFields = new Set([...(base.agentSetFields ?? []), ...(winner.agentSetFields ?? [])]);
+  if (setFields.size > 0) out.agentSetFields = [...setFields];
+  for (const field of setFields) {
+    const side = [winner, base].find((s) => s.agentSetFields?.includes(field))!;
+    if (field in side) Object.assign(out, { [field]: side[field as keyof LeadPreferences] });
+  }
+  // Amounts the agent corrected stand, also against the other lead's.
+  const agentSet = [winner, base].find((side) => side.budgetSetByAgent);
+  return agentSet ? withBudgetOf(out, agentSet) : out;
+}
+
+/**
+ * The lead that now stands for `lead`. A merged lead keeps its buyer address, so
+ * a lookup by address can land on a row that no page shows any more.
+ */
+export async function followMergedLead(
+  tx: Pick<typeof db, 'select'>,
+  lead: Lead,
+): Promise<Lead> {
+  let current = lead;
+  while (current.mergedIntoLeadId) {
+    const [next] = await tx
+      .select()
+      .from(leads)
+      .where(eq(leads.id, current.mergedIntoLeadId))
+      .limit(1);
+    if (!next) break;
+    current = next;
+  }
+  return current;
 }
 
 /**
@@ -71,11 +112,18 @@ export async function mergeLeads(input: {
   }
 
   const run = async (tx: Tx): Promise<void> => {
+    const [owner] = await tx
+      .select({ orgId: leads.orgId, userId: leads.userId })
+      .from(leads)
+      .where(eq(leads.id, input.survivorId));
+    if (!owner) throw new Error('lead_not_found');
+    await lockBuyers(tx, owner);
     const rows = await tx
       .select()
       .from(leads)
       .where(inArray(leads.id, [input.survivorId, input.mergedId]))
-      .for('update');
+      .orderBy(leads.id)
+      .for('no key update');
 
     const survivor = rows.find((r) => r.id === input.survivorId);
     const merged = rows.find((r) => r.id === input.mergedId);
@@ -135,10 +183,20 @@ export async function mergeLeads(input: {
       .where(eq(matchScores.leadId, input.mergedId));
 
     const now = new Date();
+    // The buyer is active if either lead was, and stands where the further one does.
+    const wake =
+      Boolean(survivor.dormantAt || survivor.dormantWarnedAt) &&
+      !merged.dormantAt &&
+      !merged.dormantWarnedAt;
+    const stage = furtherStage(survivor.stage, merged.stage);
     await tx
       .update(leads)
       .set({
         preferences: prefs,
+        ...(wake ? { dormantAt: null, dormantWarnedAt: null } : {}),
+        ...(stage !== survivor.stage
+          ? { stage, stageChangedAt: merged.stageChangedAt ?? now }
+          : {}),
         conversationId: survivor.conversationId ?? merged.conversationId,
         state:
           survivor.state === 'qualified' || merged.state === 'qualified'
@@ -159,6 +217,14 @@ export async function mergeLeads(input: {
       })
       .where(eq(leads.id, input.mergedId));
 
+    if (survivor.orgId && survivor.userId !== merged.userId) {
+      await gatherBuyer(tx, {
+        orgId: survivor.orgId,
+        leadId: input.survivorId,
+        toUserId: survivor.userId,
+      });
+    }
+
     await recordLeadEvent({
       leadId: input.survivorId,
       kind: 'merge',
@@ -168,6 +234,27 @@ export async function mergeLeads(input: {
       data: { mergedId: input.mergedId, role: 'survivor' },
       executor: tx,
     });
+    if (wake) {
+      await recordLeadEvent({
+        leadId: input.survivorId,
+        kind: 'woken',
+        source: 'system',
+        body: 'merge',
+        data: { reason: 'merge' },
+        executor: tx,
+      });
+    }
+    if (stage !== survivor.stage) {
+      await recordLeadEvent({
+        leadId: input.survivorId,
+        kind: 'stage_change',
+        actorUserId: input.actorUserId,
+        source: 'system',
+        body: 'Taken over from the merged lead.',
+        data: { from: survivor.stage, to: stage },
+        executor: tx,
+      });
+    }
     await recordLeadEvent({
       leadId: input.mergedId,
       kind: 'merge',

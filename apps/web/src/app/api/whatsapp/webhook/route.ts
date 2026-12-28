@@ -2,12 +2,14 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 import { db, getSettings, whatsappSessions } from '@reeltor/db';
 import {
+  parseMetaDeliveryFailures,
   parseMetaWebhookPayload,
   verifyMetaSignature,
   verifyMetaWebhookChallenge,
   type InboundWireMessage,
 } from '@reeltor/messaging';
 import { resolvePrimaryAgentUserId } from '@/lib/primary-agent';
+import { recordWaDeliveryFailure } from '@/lib/wa-delivery-failures';
 import { waInboundBacklog, waInboundPublisher } from '@/lib/wa-inbound-redis';
 
 export const runtime = 'nodejs';
@@ -78,7 +80,8 @@ export async function GET(request: Request) {
  * Official Meta WhatsApp Cloud API inbound webhook. Verifies
  * `X-Hub-Signature-256` HMAC-SHA256 using `WA_META_APP_SECRET`, parses inbound
  * messages, and forwards them to the embedded worker messaging module via
- * Redis pub/sub with durable backlog fallback.
+ * Redis pub/sub with durable backlog fallback. Failed delivery statuses are
+ * stamped on the message they belong to.
  */
 export async function POST(request: Request) {
   const rawBody = Buffer.from(await request.arrayBuffer());
@@ -107,6 +110,19 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { ok: false, error: 'delivery_failed' },
         { status: 502 },
+      );
+    }
+  }
+
+  for (const failure of parseMetaDeliveryFailures(payload)) {
+    // Best effort: an error here must not make Meta resend the buyer messages
+    // handled above.
+    try {
+      await recordWaDeliveryFailure(failure);
+    } catch (err) {
+      console.error(
+        '[whatsapp:webhook] delivery failure not recorded',
+        err instanceof Error ? err.message : err,
       );
     }
   }

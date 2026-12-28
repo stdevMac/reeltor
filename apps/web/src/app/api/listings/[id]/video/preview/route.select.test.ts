@@ -42,7 +42,9 @@ describe('POST /api/listings/:id/video/preview column select', () => {
   it('never loads calendarFeedToken or voice sample from the profile', () => {
     const columns = selectFrom('agentProfile');
     expect(columns).toContain('agentProfile.displayName');
-    expect(columns).toContain('agentProfile.personalWhatsappE164');
+    // Buyers see what this makes, and that number is private.
+    expect(columns).not.toContain('personalWhatsappE164');
+    expect(route).toContain('loadWhatsappPairing(user.id)).publicE164');
     expect(columns).toContain('agentProfile.palette');
     expect(columns).toContain('agentProfile.closingCardTemplate');
     expect(columns).not.toContain('calendarFeedToken');

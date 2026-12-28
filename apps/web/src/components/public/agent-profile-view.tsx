@@ -36,6 +36,7 @@ export function AgentProfileView({
   demo,
   demoAgentCopy,
   brand = 'Realtor',
+  aiConfigured = false,
 }: {
   data: AgentProfilePageData;
   locale: string;
@@ -49,6 +50,8 @@ export function AgentProfileView({
   demo?: DemoCtaConfig;
   demoAgentCopy?: DemoAgentCopy;
   brand?: string;
+  /** A model is set up, so the assistant answers buyers. */
+  aiConfigured?: boolean;
 }) {
   const tListings = t.listings;
   const tPublic = t.public;
@@ -91,7 +94,7 @@ export function AgentProfileView({
       priceCents: l.priceCents,
       currency: l.currency,
       priceFormatted:
-        l.priceCents !== null ? formatPrice(l.priceCents, l.currency, locale) : null,
+        l.priceCents !== null ? formatPrice(l.priceCents, l.currency, locale, l.operationType) : null,
       thumbUrl: photoData?.thumbUrl ?? null,
       thumbSrcSet: photoData?.thumbSrcSet,
       photoCount: photoData?.photoCount ?? 0,
@@ -326,10 +329,11 @@ export function AgentProfileView({
           year: new Date().getFullYear(),
           brand,
         })}
-        disclosure={tPublic('disclosure', {
-          agent: profile.displayName,
-          brand,
-        })}
+        disclosure={
+          aiConfigured
+            ? tPublic('disclosure', { agent: profile.displayName, brand })
+            : undefined
+        }
         cta={demo ? { href: demo.getYourOwnHref, label: demo.getYourOwnLabel } : undefined}
         legal={publicFooterLegal(locale, {
           terms: tPublic('footer.terms'),

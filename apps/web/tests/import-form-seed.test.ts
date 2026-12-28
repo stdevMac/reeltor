@@ -28,10 +28,46 @@ describe('importPayloadToFormSeed currency default (E9)', () => {
 
 describe('importPayloadToFormSeed currency without an import market', () => {
   it('uses the workspace market instead of the product default', () => {
-    const payload = { listingMeta: { title: 'Flat', priceCents: 25000000 } };
+    const payload = { listingMeta: { title: 'Flat' } };
     expect(
       importPayloadToFormSeed(payload, { workspaceMarket: 'BR' })?.currency,
     ).toBe('BRL');
+  });
+
+  it('leaves the currency of a price empty when the page names neither it nor its market', () => {
+    const payload = { listingMeta: { title: 'Flat', priceCents: 25000000 } };
+    expect(
+      importPayloadToFormSeed(payload, { workspaceMarket: 'BR' })?.currency,
+    ).toBeUndefined();
+  });
+});
+
+describe('importPayloadToFormSeed currency of pasted text', () => {
+  it('stays empty when the text has a price in an unclear currency', () => {
+    const listingMeta = { market: 'US', priceCents: 500000000 };
+    expect(importPayloadToFormSeed({ source: 'paste_text', listingMeta })?.currency).toBeUndefined();
+    expect(
+      importPayloadToFormSeed({ source: 'paste_text', listingMeta: { market: 'US' } })?.currency,
+    ).toBe('USD');
+  });
+});
+
+describe('importPayloadToFormSeed title', () => {
+  it('is never made from the private address', () => {
+    const address = 'Av. Santa Fe 1234, Piso 5 B';
+    const bare = importPayloadToFormSeed({ listingMeta: { address } });
+    expect(bare?.title).toBeNull();
+    expect(bare?.addressFull).toBe(address);
+    const placed = importPayloadToFormSeed(
+      { listingMeta: { address, propertyType: 'apartment', neighborhood: 'Palermo' } },
+      { locale: 'es-AR' },
+    );
+    expect(placed?.title).toBe('Departamento en Palermo');
+  });
+
+  it('is cut to what the form accepts', () => {
+    const seed = importPayloadToFormSeed({ listingMeta: { title: 'x'.repeat(300) } });
+    expect(seed?.title).toHaveLength(200);
   });
 });
 

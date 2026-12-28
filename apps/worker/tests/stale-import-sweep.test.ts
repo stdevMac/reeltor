@@ -100,6 +100,7 @@ describe('runStaleImportSweep (W3b)', () => {
     const first = await runStaleImportSweep({
       olderThanMinutes: 30,
       now,
+      hasLiveScrapeJob: async () => false,
       notifyImportFailed: notify,
     });
     expect(first.reaped).toBe(1);
@@ -140,10 +141,35 @@ describe('runStaleImportSweep (W3b)', () => {
     const second = await runStaleImportSweep({
       olderThanMinutes: 30,
       now,
+      hasLiveScrapeJob: async () => false,
       notifyImportFailed: notify,
     });
     expect(second.reaped).toBe(0);
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an old pending import whose scrape job is still queued', async () => {
+    const user = await seedUser();
+    const now = new Date('2026-07-16T12:00:00Z');
+    const queuedId = await seedImport(user.id, {
+      status: 'pending',
+      createdAt: new Date(now.getTime() - 90 * 60_000),
+    });
+    const lostId = await seedImport(user.id, {
+      status: 'pending',
+      createdAt: new Date(now.getTime() - 90 * 60_000),
+    });
+
+    const res = await runStaleImportSweep({
+      now,
+      hasLiveScrapeJob: async (id) => id === queuedId,
+      notifyImportFailed: vi.fn().mockResolvedValue({ sent: true }),
+    });
+
+    expect(res.reaped).toBe(1);
+    const rows = await dbm.db.select().from(dbm.listingImports);
+    expect(rows.find((r) => r.id === queuedId)?.status).toBe('pending');
+    expect(rows.find((r) => r.id === lostId)?.status).toBe('failed');
   });
 
   it('reaps a succeeded import stranded mid photo-download and notifies once', async () => {
@@ -167,6 +193,7 @@ describe('runStaleImportSweep (W3b)', () => {
     const first = await runStaleImportSweep({
       olderThanMinutes: 30,
       now,
+      hasLiveScrapeJob: async () => false,
       notifyImportFailed: notify,
     });
     expect(first.reaped).toBe(1);
@@ -188,6 +215,7 @@ describe('runStaleImportSweep (W3b)', () => {
     const second = await runStaleImportSweep({
       olderThanMinutes: 30,
       now,
+      hasLiveScrapeJob: async () => false,
       notifyImportFailed: notify,
     });
     expect(second.reaped).toBe(0);
@@ -212,6 +240,7 @@ describe('runStaleImportSweep (W3b)', () => {
     const res = await runStaleImportSweep({
       olderThanMinutes: 30,
       now,
+      hasLiveScrapeJob: async () => false,
       notifyImportFailed: notify,
     });
     expect(res.reaped).toBe(0);
@@ -240,6 +269,7 @@ describe('runStaleImportSweep (W3b)', () => {
     const res = await runStaleImportSweep({
       olderThanMinutes: 30,
       now,
+      hasLiveScrapeJob: async () => false,
       notifyImportFailed: notify,
     });
     expect(res.reaped).toBe(0);
@@ -267,6 +297,7 @@ describe('runStaleImportSweep (W3b)', () => {
     const res = await runStaleImportSweep({
       olderThanMinutes: 30,
       now,
+      hasLiveScrapeJob: async () => false,
       notifyImportFailed: notify,
     });
     expect(res.reaped).toBe(1);

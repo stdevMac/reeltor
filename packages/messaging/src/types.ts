@@ -214,12 +214,17 @@ export interface MessagingTransport {
   readonly kind: MessagingTransportKind;
   connect(): Promise<void>;
   disconnect(): Promise<void>;
+  /**
+   * For a channel that needs a phone: ask whether one is linked and report it
+   * as a connection update, with the code to scan when there is none.
+   */
+  link?(): Promise<void>;
   sendText(peerId: string, text: string): Promise<void>;
   sendTextTracked?(peerId: string, text: string): Promise<OutboundTextReceipt>;
   sendTemplate?(
     peerId: string,
     input: { name: string; language: string; bodyParameters: string[] },
-  ): Promise<void>;
+  ): Promise<OutboundTextReceipt | void>;
   sendInteractive?(peerId: string, payload: unknown): Promise<void>;
   sendCarousel?(
     peerId: string,

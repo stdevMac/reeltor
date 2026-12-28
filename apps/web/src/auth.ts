@@ -3,7 +3,7 @@ import Credentials from 'next-auth/providers/credentials';
 import Google from 'next-auth/providers/google';
 import Resend from 'next-auth/providers/resend';
 import { DrizzleAdapter } from '@auth/drizzle-adapter';
-import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import {
   db,
   users,
@@ -15,14 +15,19 @@ import {
   verifyPassword,
   verifyPasswordDummy,
 } from '@reeltor/db';
-import { isLocale } from '@reeltor/i18n';
+import { defaultLocale, isLocale } from '@reeltor/i18n';
 import { sendAuthMagicLinkEmail } from '@reeltor/storage-notify';
 import { checkRateLimit, clientIpFromHeaders } from '@/lib/rate-limit';
+import { autoAcceptPendingInvitation } from '@/lib/team-join';
 import { runPostUserCreated } from '@/lib/post-user-created';
 import { parseRegistrationMode } from '@/lib/instance-config';
 import authConfig from './auth.config';
 
-export const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+// Guesses are stopped per visitor, not per account: anyone can type someone
+// else's email, so a low account-wide limit would let them lock the owner out.
+// The account-wide lock is the backstop against guessing from many addresses.
+export const MAX_LOGIN_ATTEMPTS_PER_IP_AND_EMAIL = 10;
+export const MAX_FAILED_LOGIN_ATTEMPTS = 100;
 export const LOGIN_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
 
 function isRealValue(value: string | undefined): boolean {
@@ -31,7 +36,7 @@ function isRealValue(value: string | undefined): boolean {
 }
 
 // Resolve the recipient's locale from the NEXT_LOCALE cookie (set by next-intl
-// when they browsed /{locale}/sign-in). Defaults to es-AR when absent.
+// when they browsed /{locale}/sign-in). Defaults to the app default when absent.
 async function resolveLocaleFromCookie(): Promise<'en' | 'es-AR' | 'pt-BR'> {
   try {
     const { cookies } = await import('next/headers');
@@ -40,27 +45,57 @@ async function resolveLocaleFromCookie(): Promise<'en' | 'es-AR' | 'pt-BR'> {
   } catch {
     // cookies() throws outside a request scope; fall through to the default.
   }
-  return 'es-AR';
+  return defaultLocale;
 }
 
-// Magic-link send override for the Email/Resend provider. Extracted (and
-// exported) so the fail-loud gate below is unit-testable without booting the
-// whole NextAuth instance + Drizzle adapter.
-export async function sendSignInVerificationRequest({
-  identifier,
-  url,
-}: {
+/** Where Auth.js sends the visitor after it has emailed a link. */
+const MAGIC_LINK_REQUESTED = '/api/auth/verify-request?provider=resend&type=email';
+
+/**
+ * Decide whether a requested sign-in link is created and emailed. A refused
+ * request goes to the same "check your email" page, so the form does not
+ * reveal who has an account.
+ */
+export async function allowMagicLinkRequest(input: {
+  email: string | null | undefined;
+  registrationMode: 'invite' | 'open' | 'closed';
+}): Promise<true | string> {
+  const email = input.email?.trim().toLowerCase();
+  if (!email) return MAGIC_LINK_REQUESTED;
+  const ip = await resolveClientIpFromRequest();
+  const byIp = await checkRateLimit(`auth:magic:ip:${ip}`, 10, 900);
+  const byEmail = byIp.allowed
+    ? await checkRateLimit(`auth:magic:email:${email}`, 5, 900)
+    : byIp;
+  if (!byEmail.allowed) {
+    console.warn('[auth] magic link not sent: too many requests');
+    return MAGIC_LINK_REQUESTED;
+  }
+  if (await verifyMagicLinkSignIn({ email, registrationMode: input.registrationMode })) {
+    return true;
+  }
+  console.info('[auth] magic link not sent: address has no account here');
+  return MAGIC_LINK_REQUESTED;
+}
+
+/**
+ * Email a sign-in link. The send is not awaited: only real accounts get one, so
+ * waiting for the mail server, or passing on its error, would reveal them.
+ */
+export async function sendMagicLink(input: {
   identifier: string;
   url: string;
+  from?: string;
 }): Promise<void> {
-  const emailProvider = (process.env.EMAIL_PROVIDER ?? 'log').trim().toLowerCase();
-  const hasResend = Boolean(process.env.RESEND_API_KEY?.trim());
-  const hasSmtp = emailProvider === 'smtp' && Boolean(process.env.SMTP_HOST?.trim());
-  if (!hasResend && !hasSmtp) {
-    throw new Error('email transport not configured (RESEND_API_KEY unset)');
-  }
   const locale = await resolveLocaleFromCookie();
-  await sendAuthMagicLinkEmail({ to: identifier, url, locale });
+  void sendAuthMagicLinkEmail({
+    to: input.identifier,
+    url: input.url,
+    locale,
+    from: input.from,
+  }).catch((err: unknown) => {
+    console.error('[auth] magic link email failed', err);
+  });
 }
 
 async function resolveClientIpFromRequest(request?: Request): Promise<string> {
@@ -77,7 +112,7 @@ async function resolveClientIpFromRequest(request?: Request): Promise<string> {
 
 /**
  * Authorize email + password credentials using scrypt verification, per-IP and
- * per-email rate limiting, and atomic SQL 5-attempt / 15-minute account lockout.
+ * per-IP-and-email rate limiting, and an atomic SQL account lockout.
  * Exported for unit tests.
  */
 export async function authorizeCredentials(
@@ -106,7 +141,11 @@ export async function authorizeCredentials(
     return null;
   }
 
-  const rl = await checkRateLimit(`auth:login:${email}`, 20, 900);
+  const rl = await checkRateLimit(
+    `auth:login:${ip}:${email}`,
+    MAX_LOGIN_ATTEMPTS_PER_IP_AND_EMAIL,
+    900,
+  );
   if (!rl.allowed) {
     return null;
   }
@@ -203,11 +242,37 @@ export async function verifyGoogleOAuthSignIn(input: {
   idToken?: string | null;
   sessionState?: string | null;
   registrationMode: 'invite' | 'open' | 'closed';
-}): Promise<boolean> {
+}): Promise<boolean | string> {
   if (!input.email || input.emailVerifiedByProvider !== true) {
     return false;
   }
   const email = input.email.trim().toLowerCase();
+
+  // Already linked: a plain return visit.
+  if (input.providerAccountId) {
+    const [linked] = await db
+      .select({
+        id: users.id,
+        email: users.email,
+        emailVerified: users.emailVerified,
+        passwordHash: users.passwordHash,
+      })
+      .from(accounts)
+      .innerJoin(users, eq(users.id, accounts.userId))
+      .where(
+        and(
+          eq(accounts.provider, 'google'),
+          eq(accounts.providerAccountId, input.providerAccountId),
+        ),
+      )
+      .limit(1);
+    if (linked) {
+      if (!googleMayOpen(linked, email)) return '/sign-in?error=GoogleAddressChanged';
+      // Accounts created before v1.5 were never marked verified.
+      await markGoogleEmailVerified(linked.id, email);
+      return true;
+    }
+  }
 
   const [existing] = await db
     .select({
@@ -250,6 +315,77 @@ export async function verifyGoogleOAuthSignIn(input: {
 }
 
 /**
+ * Google opens the account with its own address. Another address is accepted
+ * only for an account that Google alone created before v1.5 (never verified, no
+ * password) and whose Google address changed since. Any other mismatch may be a
+ * link someone else added.
+ */
+export function googleMayOpen(
+  user: { email: string; emailVerified: Date | null; passwordHash: string | null },
+  googleEmail: string | null | undefined,
+): boolean {
+  return (
+    user.email === googleEmail?.trim().toLowerCase() ||
+    (user.emailVerified === null && user.passwordHash === null)
+  );
+}
+
+/**
+ * Auth.js links a new Google account to whoever is signed in, whatever its
+ * address. Someone who registered another person's email could add their own
+ * Google account that way and keep access after the owner recovers it.
+ */
+export async function settleGoogleLink(input: {
+  userId: string;
+  providerAccountId: string;
+  googleEmail: string | null | undefined;
+}): Promise<void> {
+  const email = input.googleEmail?.trim().toLowerCase();
+  const [user] = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(eq(users.id, input.userId))
+    .limit(1);
+  if (!email || user?.email !== email) {
+    await db
+      .delete(accounts)
+      .where(
+        and(
+          eq(accounts.provider, 'google'),
+          eq(accounts.providerAccountId, input.providerAccountId),
+        ),
+      );
+    return;
+  }
+  if (!(await markGoogleEmailVerified(input.userId, email))) return;
+  try {
+    await autoAcceptPendingInvitation({ email, userId: input.userId });
+  } catch (err) {
+    console.error('[auth] auto-accept invitation failed', err);
+  }
+}
+
+/**
+ * Marks the address verified when it is the one Google vouched for. Joins no
+ * team: a returning user answers an invitation on its own page.
+ */
+export async function markGoogleEmailVerified(
+  userId: string,
+  googleEmail: string | null | undefined,
+): Promise<boolean> {
+  const email = googleEmail?.trim().toLowerCase();
+  if (!email) return false;
+  const [verified] = await db
+    .update(users)
+    .set({ emailVerified: new Date() })
+    .where(
+      and(eq(users.id, userId), eq(users.email, email), isNull(users.emailVerified)),
+    )
+    .returning({ id: users.id });
+  return Boolean(verified);
+}
+
+/**
  * Guard Email Magic Link (Resend/SMTP) sign-ins against `REGISTRATION_MODE=invite|closed`
  * bypass. Enforced BEFORE dispatching the verification email AND on callback:
  *  - Existing users may always sign in with magic link.
@@ -286,32 +422,31 @@ async function canSelfRegister(
 }
 
 /**
- * Drop a password that was set before anyone proved they own the mailbox.
+ * Drop a password and linked accounts from before anyone proved they own the
+ * mailbox.
  *
  * Password sign-up does not verify the address, so an attacker can register a
  * victim's email first. When the real owner later follows a magic link, Auth.js
- * marks the row verified and the attacker's password (and session) would keep
- * working on it. Called only once a magic link has been followed; the owner can
- * set a new password through "Forgot password".
+ * marks the row verified and the attacker's logins would keep working on it.
+ * Called only once a magic link has been followed; the owner can set a new
+ * password through "Forgot password", and Google links again by itself.
  */
-export async function discardUnverifiedPassword(
+export async function discardUnverifiedLogins(
   email: string | null | undefined,
 ): Promise<void> {
   const normalized = email?.trim().toLowerCase();
   if (!normalized) return;
-  await db
-    .update(users)
-    .set({
-      passwordHash: null,
-      sessionVersion: sql`${users.sessionVersion} + 1`,
-    })
-    .where(
-      and(
-        eq(users.email, normalized),
-        isNull(users.emailVerified),
-        isNotNull(users.passwordHash),
-      ),
-    );
+  await db.transaction(async (tx) => {
+    const [user] = await tx
+      .update(users)
+      .set({
+        passwordHash: null,
+        sessionVersion: sql`${users.sessionVersion} + 1`,
+      })
+      .where(and(eq(users.email, normalized), isNull(users.emailVerified)))
+      .returning({ id: users.id });
+    if (user) await tx.delete(accounts).where(eq(accounts.userId, user.id));
+  });
 }
 
 const AUTH_SETTING_KEYS = [
@@ -362,22 +497,12 @@ async function buildDynamicAuthConfig(): Promise<NextAuthConfig> {
       Resend({
         apiKey: settings.RESEND_API_KEY ?? 'smtp-transport',
         from: settings.EMAIL_FROM ?? 'Realtor <no-reply@localhost>',
-        sendVerificationRequest: async ({ identifier, url }) => {
-          const allowed = await verifyMagicLinkSignIn({
-            email: identifier,
-            registrationMode,
-          });
-          if (!allowed) {
-            throw new Error('Registration is restricted on this instance.');
-          }
-          const locale = await resolveLocaleFromCookie();
-          await sendAuthMagicLinkEmail({
-            to: identifier,
+        sendVerificationRequest: ({ identifier, url }) =>
+          sendMagicLink({
+            identifier,
             url,
-            locale,
             from: settings.EMAIL_FROM ?? undefined,
-          });
-        },
+          }),
       }),
     );
   }
@@ -419,21 +544,42 @@ async function buildDynamicAuthConfig(): Promise<NextAuthConfig> {
           });
         }
         if (account?.provider === 'resend') {
+          // Only a followed link proves mailbox ownership.
+          if (email?.verificationRequest) {
+            return allowMagicLinkRequest({ email: user?.email, registrationMode });
+          }
           const allowed = await verifyMagicLinkSignIn({
             email: user?.email ?? null,
             registrationMode,
           });
-          // `verificationRequest` is set while the link is being requested, which
-          // anyone can do. Only a followed link proves mailbox ownership.
-          if (allowed && !email?.verificationRequest) {
-            await discardUnverifiedPassword(user?.email);
-          }
+          if (allowed) await discardUnverifiedLogins(user?.email);
           return allowed;
         }
         return true;
       },
-      jwt: async ({ token, user }) => {
+      jwt: async ({ token, user, account, profile }) => {
         if (user?.id) {
+          // Auth.js also signs a Google visitor in to whatever account their old
+          // cookie names, even a revoked one. Null refuses and clears the cookie.
+          if (account?.provider === 'google') {
+            const [owner] = await db
+              .select({
+                email: users.email,
+                emailVerified: users.emailVerified,
+                passwordHash: users.passwordHash,
+              })
+              .from(accounts)
+              .innerJoin(users, eq(users.id, accounts.userId))
+              .where(
+                and(
+                  eq(accounts.provider, 'google'),
+                  eq(accounts.providerAccountId, account.providerAccountId),
+                  eq(users.id, user.id),
+                ),
+              )
+              .limit(1);
+            if (!owner || !googleMayOpen(owner, profile?.email)) return null;
+          }
           token.sub = user.id;
           if (user.role && typeof user.sessionVersion === 'number') {
             token.role = user.role;
@@ -492,6 +638,16 @@ async function buildDynamicAuthConfig(): Promise<NextAuthConfig> {
           email: user.email,
           emailVerified:
             (user as { emailVerified?: Date | null }).emailVerified ?? null,
+        });
+      },
+      // Auth.js inserts Google users with emailVerified = null. The signIn
+      // callback already required Google's verified flag, so record it here.
+      async linkAccount({ user, account, profile }) {
+        if (account.provider !== 'google' || !user.id) return;
+        await settleGoogleLink({
+          userId: user.id,
+          providerAccountId: account.providerAccountId,
+          googleEmail: profile.email,
         });
       },
     },

@@ -43,7 +43,7 @@ describe('whatsapp session state', () => {
 
   it('markWaConnected creates a row when none exists', async () => {
     const userId = await seedUser();
-    await markWaConnected(userId, '5491166666666@s.whatsapp.net');
+    await markWaConnected(userId, '5491166666666@s.whatsapp.net', 'evolution');
 
     const [row] = await db
       .select()
@@ -58,7 +58,7 @@ describe('whatsapp session state', () => {
   it('markWaConnected clears the prior disconnect reason on reconnect', async () => {
     const userId = await seedUser();
     await markWaDisconnected(userId, 'logged out');
-    await markWaConnected(userId, '5491166666666@s.whatsapp.net');
+    await markWaConnected(userId, '5491166666666@s.whatsapp.net', 'evolution');
 
     const [row] = await db
       .select()
@@ -70,7 +70,7 @@ describe('whatsapp session state', () => {
 
   it('markWaDisconnected sets the reason without touching workJid or lastConnectedAt', async () => {
     const userId = await seedUser();
-    await markWaConnected(userId, '5491166666666@s.whatsapp.net');
+    await markWaConnected(userId, '5491166666666@s.whatsapp.net', 'evolution');
     const [before] = await db
       .select()
       .from(whatsappSessions)
@@ -103,5 +103,21 @@ describe('whatsapp session state', () => {
     expect(row!.lastDisconnectReason).toBe('auth_failed');
     expect(row!.workJid).toBeNull();
     expect(row!.lastConnectedAt).toBeNull();
+  });
+
+  it('only the agent can undo their own Disconnect, not a late event', async () => {
+    const userId = await seedUser();
+    const read = async () =>
+      (
+        await db
+          .select()
+          .from(whatsappSessions)
+          .where(eq(whatsappSessions.userId, userId))
+      )[0]!;
+    expect(await markWaConnected(userId, '5491166666666@s.whatsapp.net', 'evolution')).toBe(true);
+    await markWaDisconnected(userId, 'manual_disconnect');
+    expect(await markWaConnected(userId, '5491166666666@s.whatsapp.net', 'evolution')).toBe(false);
+    await markWaDisconnected(userId, 'logged_out');
+    expect((await read()).lastDisconnectReason).toBe('manual_disconnect');
   });
 });

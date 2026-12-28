@@ -87,10 +87,12 @@ vi.mock('drizzle-orm', async (importOriginal) => {
   const actual = await importOriginal<typeof import('drizzle-orm')>();
   return { ...actual, inArray: inArrayMock };
 });
+const setPortalFeedEnabledMock = vi.hoisted(() => vi.fn());
 vi.mock('@reeltor/db', () => ({
   getEntitlements: (plan: string | null) => ({
     knowledgeEntries: plan === 'pro' ? 50 : 10,
   }),
+  setPortalFeedEnabled: setPortalFeedEnabledMock,
   resolveMemberUserIds: resolveMemberUserIdsMock,
   resolveWorkspaceScope: resolveWorkspaceScopeMock,
   lockWorkspaceTransition: lockWorkspaceTransitionMock,
@@ -192,6 +194,17 @@ function baseForm(): FormData {
   return fd;
 }
 
+describe('saveAgentProfileAction — portal feed', () => {
+  it('turns the public feed on and off with the checkbox', async () => {
+    const on = baseForm();
+    on.set('portalFeed', '1');
+    await saveAgentProfileAction('en', on).catch(() => {});
+    expect(setPortalFeedEnabledMock).toHaveBeenLastCalledWith(expect.anything(), true);
+    await saveAgentProfileAction('en', baseForm()).catch(() => {});
+    expect(setPortalFeedEnabledMock).toHaveBeenLastCalledWith(expect.anything(), false);
+  });
+});
+
 describe('saveAgentProfileAction — webChatAiEnabled', () => {
   beforeEach(() => vi.mocked(upsertAgentProfile).mockClear());
 
@@ -248,16 +261,29 @@ describe('saveAgentProfileAction — optional personal WhatsApp (H6)', () => {
     expect(redirect).toHaveBeenCalledWith(expect.stringContaining('saved=1'));
   });
 
+  it.each([
+    ['US', '(305) 555-1234', '+13055551234'],
+    ['AR', '11 3333-4444', '+5491133334444'],
+    ['BR', '+55 11 93333-4444', '+5511933334444'],
+  ])('takes a %s number the way people write it', async (market, typed, stored) => {
+    const fd = baseForm();
+    fd.set('market', market);
+    fd.set('personalWhatsappE164', typed);
+    await saveAgentProfileAction('en', fd);
+    expect(upsertAgentProfile).toHaveBeenCalledWith(
+      'u1',
+      expect.objectContaining({ personalWhatsappE164: stored }),
+    );
+  });
+
   it('still rejects a malformed (non-empty) personal WhatsApp number', async () => {
     const fd = baseForm();
     fd.set('personalWhatsappE164', 'not-a-phone');
     const { redirect } = await import('next/navigation');
     vi.mocked(redirect).mockClear();
-    await saveAgentProfileAction('es-AR', fd);
+    const refused = await saveAgentProfileAction('es-AR', fd);
     expect(upsertAgentProfile).not.toHaveBeenCalled();
-    expect(redirect).toHaveBeenCalledWith(
-      expect.stringContaining('error=invalid_phone'),
-    );
+    expect(refused).toEqual({ error: 'invalid_phone' });
   });
 
   it('still persists a valid personal WhatsApp number', async () => {
@@ -274,11 +300,9 @@ describe('saveAgentProfileAction — optional personal WhatsApp (H6)', () => {
     const fd = baseForm();
     const { redirect } = await import('next/navigation');
     vi.mocked(redirect).mockClear();
-    await saveAgentProfileAction('es-AR', fd);
+    const refused = await saveAgentProfileAction('es-AR', fd);
     expect(upsertAgentProfile).not.toHaveBeenCalled();
-    expect(redirect).toHaveBeenCalledWith(
-      expect.stringContaining('error=same_number'),
-    );
+    expect(refused).toEqual({ error: 'same_number' });
   });
 
   it('still saves other settings when personal already matches the work number', async () => {
@@ -320,11 +344,9 @@ describe('saveAgentProfileAction — avatar key tenant isolation (IDOR)', () => 
     fd.set('avatarR2Key', 'uploads/other-tenant/abc-photo.jpg');
     const { redirect } = await import('next/navigation');
     vi.mocked(redirect).mockClear();
-    await saveAgentProfileAction('es-AR', fd);
+    const refused = await saveAgentProfileAction('es-AR', fd);
     expect(upsertAgentProfile).not.toHaveBeenCalled();
-    expect(redirect).toHaveBeenCalledWith(
-      expect.stringContaining('error=generic'),
-    );
+    expect(refused).toEqual({ error: 'generic' });
     expect(redirect).not.toHaveBeenCalledWith(
       expect.stringContaining('saved=1'),
     );
@@ -343,6 +365,18 @@ describe('saveAgentProfileAction — avatar key tenant isolation (IDOR)', () => 
     expect(redirect).toHaveBeenCalledWith(expect.stringContaining('saved=1'));
   });
 
+  it('saves when the avatar is the one already on the profile', async () => {
+    vi.mocked(getAgentProfileByUserId).mockResolvedValueOnce({
+      avatarR2Key: 'seed/demo/ar/agent-avatar.png',
+    } as never);
+    const fd = baseForm();
+    fd.set('avatarR2Key', 'seed/demo/ar/agent-avatar.png');
+    const { redirect } = await import('next/navigation');
+    vi.mocked(redirect).mockClear();
+    await saveAgentProfileAction('es-AR', fd);
+    expect(redirect).toHaveBeenCalledWith(expect.stringContaining('saved=1'));
+  });
+
   it("rejects an over-cap avatarR2Key and does not persist it", async () => {
     checkUploadedObjectSizeMock.mockResolvedValueOnce({
       ok: false,
@@ -356,12 +390,10 @@ describe('saveAgentProfileAction — avatar key tenant isolation (IDOR)', () => 
     const { redirect } = await import('next/navigation');
     vi.mocked(redirect).mockClear();
 
-    await saveAgentProfileAction('es-AR', fd);
+    const refused = await saveAgentProfileAction('es-AR', fd);
 
     expect(upsertAgentProfile).not.toHaveBeenCalled();
-    expect(redirect).toHaveBeenCalledWith(
-      expect.stringContaining('error=generic'),
-    );
+    expect(refused).toEqual({ error: 'generic' });
     expect(redirect).not.toHaveBeenCalledWith(
       expect.stringContaining('saved=1'),
     );
@@ -413,15 +445,13 @@ describe('saveAgentProfileAction — rental requisitos', () => {
     );
   });
 
-  it('redirects with error=invalid_rental_requirements on out-of-range income multiple', async () => {
+  it('returns invalid_rental_requirements on out-of-range income multiple', async () => {
     const fd = baseForm();
     fd.set('rentalIncomeMultiple', '99');
     const { redirect } = await import('next/navigation');
-    await saveAgentProfileAction('es-AR', fd);
+    const refused = await saveAgentProfileAction('es-AR', fd);
     expect(upsertAgentProfile).not.toHaveBeenCalled();
-    expect(redirect).toHaveBeenCalledWith(
-      expect.stringContaining('error=invalid_rental_requirements'),
-    );
+    expect(refused).toEqual({ error: 'invalid_rental_requirements' });
   });
 });
 
@@ -455,7 +485,7 @@ describe('saveAgentProfileAction — agent knowledge (D1)', () => {
     expect(persistedKnowledge()).toEqual([]);
   });
 
-  it('redirects with error=knowledge_too_many when over the workspace cap (50)', async () => {
+  it('returns knowledge_too_many when over the workspace cap (50)', async () => {
     const fd = baseForm();
     fd.set(
       'agentKnowledge',
@@ -463,11 +493,9 @@ describe('saveAgentProfileAction — agent knowledge (D1)', () => {
     );
     const { redirect } = await import('next/navigation');
     vi.mocked(redirect).mockClear();
-    await saveAgentProfileAction('es-AR', fd);
+    const refused = await saveAgentProfileAction('es-AR', fd);
     expect(upsertAgentProfile).not.toHaveBeenCalled();
-    expect(redirect).toHaveBeenCalledWith(
-      expect.stringContaining('error=knowledge_too_many'),
-    );
+    expect(refused).toEqual({ error: 'knowledge_too_many' });
   });
 });
 
@@ -512,11 +540,9 @@ describe('saveAgentProfileAction — knowledge cap is workspace-scoped for Team'
     fd.set('agentKnowledge', knowledgeLines(6));
     const { redirect } = await import('next/navigation');
     vi.mocked(redirect).mockClear();
-    await saveAgentProfileAction('es-AR', fd);
+    const refused = await saveAgentProfileAction('es-AR', fd);
     expect(upsertAgentProfile).not.toHaveBeenCalled();
-    expect(redirect).toHaveBeenCalledWith(
-      expect.stringContaining('error=knowledge_too_many'),
-    );
+    expect(refused).toEqual({ error: 'knowledge_too_many' });
   });
 
   it('allows this member to fill exactly the remaining workspace headroom', async () => {
@@ -561,14 +587,12 @@ describe('saveAgentProfileAction — the in-transaction recount decides', () => 
     fd.set('agentKnowledge', knowledgeLines(6)); // 6 > the 5 that are left
     vi.mocked(redirect).mockClear();
 
-    await saveAgentProfileAction('es-AR', fd);
+    const refused = await saveAgentProfileAction('es-AR', fd);
 
     // Nothing was written to the pool, and the agent gets the same message the
     // pre-flight check would have given them.
     expect(persistedKnowledge()).toBeNull();
-    expect(redirect).toHaveBeenCalledWith(
-      expect.stringContaining('error=knowledge_too_many'),
-    );
+    expect(refused).toEqual({ error: 'knowledge_too_many' });
     expect(redirect).not.toHaveBeenCalledWith(
       expect.stringContaining('saved=1'),
     );
@@ -692,11 +716,9 @@ describe('saveAgentProfileAction — knowledge no-growth floor', () => {
     const fd = baseForm();
     fd.set('agentKnowledge', knowledgeLines(31));
     vi.mocked(redirect).mockClear();
-    await saveAgentProfileAction('es-AR', fd);
+    const refused = await saveAgentProfileAction('es-AR', fd);
     expect(upsertAgentProfile).not.toHaveBeenCalled();
-    expect(redirect).toHaveBeenCalledWith(
-      expect.stringContaining('error=knowledge_too_many'),
-    );
+    expect(refused).toEqual({ error: 'knowledge_too_many' });
   });
 
   it('keeps an over-cap user able to save the entries they already had', async () => {
@@ -714,11 +736,9 @@ describe('saveAgentProfileAction — knowledge no-growth floor', () => {
     const fd = baseForm();
     fd.set('agentKnowledge', knowledgeLines(56));
     vi.mocked(redirect).mockClear();
-    await saveAgentProfileAction('es-AR', fd);
+    const refused = await saveAgentProfileAction('es-AR', fd);
     expect(upsertAgentProfile).not.toHaveBeenCalled();
-    expect(redirect).toHaveBeenCalledWith(
-      expect.stringContaining('error=knowledge_too_many'),
-    );
+    expect(refused).toEqual({ error: 'knowledge_too_many' });
   });
 });
 
@@ -728,12 +748,10 @@ describe('saveAgentProfileAction — viewer read-only guard', () => {
     vi.mocked(redirect).mockClear();
     vi.mocked(upsertAgentProfile).mockClear();
 
-    await saveAgentProfileAction('en', baseForm());
+    const refused = await saveAgentProfileAction('en', baseForm());
 
     expect(upsertAgentProfile).not.toHaveBeenCalled();
-    expect(redirect).toHaveBeenCalledWith(
-      expect.stringContaining('error=viewer_read_only'),
-    );
+    expect(refused).toEqual({ error: 'viewer_read_only' });
   });
 });
 
@@ -797,6 +815,7 @@ describe('saveAgentProfileAction — qualification questions', () => {
     fd.append('qualificationEnabled', 'barrio');
     fd.append('qualificationEnabled', 'presupuesto');
     fd.set('qualificationLabel:barrio', 'En qué barrio buscás?');
+    fd.set('qualificationLabel:ambientes', '¿Cuántos ambientes necesitan?');
     await saveAgentProfileAction('es-AR', fd);
     const call = (upsertAgentProfile as unknown as { mock: { calls: unknown[][] } }).mock.calls.at(-1)!;
     const payload = call[1] as { qualificationQuestions: Array<{ key: string; enabled: boolean; label: string }> };

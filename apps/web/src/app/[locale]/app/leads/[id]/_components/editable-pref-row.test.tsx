@@ -48,4 +48,19 @@ describe('EditablePrefRow', () => {
 
     expect(screen.getByRole('spinbutton', { name: 'Budget' })).toBeTruthy();
   });
+
+  it('does not erase a value when the browser cannot read what was typed', () => {
+    const action = vi.fn(async () => {});
+    render(
+      <dl>
+        <EditablePrefRow label="Beds" display="3" rawValue="3" kind="number" action={action} labels={labels} />
+      </dl>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: labels.editAria }));
+    const input = screen.getByRole('spinbutton', { name: 'Beds' });
+    Object.defineProperty(input, 'validity', { value: { badInput: true } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(action).not.toHaveBeenCalled();
+    expect(screen.getByText(labels.saveError)).toBeTruthy();
+  });
 });

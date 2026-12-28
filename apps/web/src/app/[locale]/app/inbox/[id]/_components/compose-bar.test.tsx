@@ -18,6 +18,7 @@ const labels: ComposeBarLabels = {
   optedOut: 'This buyer has opted out.',
   aiPausedToast: 'AI replies are paused.',
   sendFailed: "Couldn't send. Try again.",
+  channelOff: 'This channel is off.',
   outsideWindow:
     "This contact hasn't messaged in 24 hours, so free-form WhatsApp is closed.",
   needsTemplate:

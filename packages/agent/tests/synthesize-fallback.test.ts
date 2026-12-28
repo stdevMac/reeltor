@@ -112,4 +112,53 @@ describe('synthesizeFallback', () => {
       expect(out?.steps).toEqual([step]);
     }
   });
+
+  it('answers about the workflow that was looked up, not always WhatsApp', () => {
+    const forWorkflow = (id: string, locale = 'en') =>
+      synthesizeFallback(
+        [{ name: 'get_workflow', arguments: { id }, summary: 'ok', status: 'ok' }],
+        [{ name: 'get_workflow', summary: 'ok' }],
+        'ops',
+        locale,
+        'How do I do this?',
+      );
+    expect(forWorkflow('listings')?.actions[0]?.href).toBe('/en/app/listings');
+    expect(forWorkflow('inbox')?.actions[0]?.href).toBe('/en/app/inbox');
+    expect(forWorkflow('whatsapp')?.actions[0]?.href).toBe('/en/app/whatsapp');
+    // No canned answer: saying nothing beats pointing at the wrong page.
+    expect(forWorkflow('team')).toBeNull();
+    for (const id of ['listings', 'inbox']) {
+      const en = forWorkflow(id)!;
+      for (const locale of ['es-AR', 'pt-BR']) {
+        const out = forWorkflow(id, locale)!;
+        expect(out.answer).not.toBe(en.answer);
+        out.steps.forEach((step, i) => expect(step).not.toBe(en.steps[i]));
+      }
+    }
+  });
+
+  it('answers a pricing lookup with the no-plans notice', () => {
+    const out = synthesizeFallback(
+      [
+        {
+          name: 'search_operator_help',
+          arguments: { query: 'billing credits invoice' },
+          summary: 'ok',
+          status: 'ok',
+        },
+      ],
+      [{ name: 'search_operator_help', summary: 'ok' }],
+      'ops',
+      'en',
+      '¿Dónde veo la facturación?',
+    );
+    expect(out?.answer).toMatch(/no paid plans/);
+  });
+
+  it('does not mistake a floor plan for a paid plan', () => {
+    expect(synthesizeFallback([], [], 'ops', 'en', 'How do I add a floor plan?')).toBeNull();
+    expect(synthesizeFallback([], [], 'ops', 'en', 'What does the paid plan cost?')?.answer).toMatch(
+      /no paid plans/,
+    );
+  });
 });

@@ -1,6 +1,8 @@
+import { amenityLabels } from '@reeltor/i18n';
 // Dependency-free `/public-title` subpath, not the package root: this module
 // is reached by client _jsonld components, and the root barrel pulls in
 // @reeltor/db (postgres), which cannot be bundled for the browser.
+import { M2_TO_SQFT, roundM2 } from '@/lib/format-area';
 import { publicListingTitle } from '@reeltor/listings/public-title';
 
 // schema.org JSON-LD builders for Realtor's two public surfaces:
@@ -252,7 +254,7 @@ export function listingJsonLd(
 ): ListingJsonLd {
   // Name: use the safe public title — never addressFull (private field).
   // publicListingTitle follows: addressPublicPart → "<PropType> in <neighborhood>"
-  // → neighborhood → prettified slug.  The full address is attached
+  // → neighborhood → a generic label.  The full address is attached
   // separately under `address` only when the agent has made it public.
   const name = publicListingTitle(listing, locale);
 
@@ -305,7 +307,7 @@ export function listingJsonLd(
     const useSqft = listing.areaUnit === 'sqft';
     obj.floorSize = {
       '@type': 'QuantitativeValue',
-      value: useSqft ? Math.round(listing.m2 * 10.7639) : listing.m2,
+      value: useSqft ? Math.round(listing.m2 * M2_TO_SQFT) : roundM2(listing.m2),
       unitCode: useSqft ? 'FTK' : 'MTK',
     };
   }
@@ -315,9 +317,7 @@ export function listingJsonLd(
   }
   if (listing.baths !== null) obj.numberOfBathroomsTotal = listing.baths;
 
-  const cleanAmenities = (listing.amenities ?? [])
-    .map((a) => a.trim())
-    .filter(Boolean);
+  const cleanAmenities = amenityLabels(listing.amenities, locale ?? 'en');
   if (cleanAmenities.length > 0) {
     obj.amenityFeature = cleanAmenities.map((amenity) => ({
       '@type': 'LocationFeatureSpecification',

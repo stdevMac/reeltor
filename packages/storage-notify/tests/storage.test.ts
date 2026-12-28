@@ -19,6 +19,7 @@ import {
   PayloadTooLargeError,
   presignDownload,
   presignUpload,
+  channelMediaUrl,
   publicDownload,
   putObject,
   putObjectStream,
@@ -377,6 +378,23 @@ describe('unified zero-account storage', () => {
       ).toThrow(/STORAGE_SIGNING_SECRET or AUTH_SECRET/);
     } finally {
       process.env.NODE_ENV = prevNodeEnv;
+    }
+  });
+
+  it('gives messaging apps the configured media address, http or not, else only https', async () => {
+    const key = 'uploads/u1/photo.jpg';
+    const saved = { ...process.env };
+    try {
+      delete process.env.R2_PUBLIC_BASE_URL;
+      process.env.APP_URL = 'http://192.168.1.20:3000';
+      delete process.env.S3_PUBLIC_BASE_URL;
+      expect(await channelMediaUrl(key)).toBeNull();
+      for (const base of ['http://192.168.1.20:9000/media', 'https://cdn.example.test']) {
+        process.env.S3_PUBLIC_BASE_URL = base;
+        expect(await channelMediaUrl(key)).toBe(`${base}/${key}`);
+      }
+    } finally {
+      process.env = saved;
     }
   });
 

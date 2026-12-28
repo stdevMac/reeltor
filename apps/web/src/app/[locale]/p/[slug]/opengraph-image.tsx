@@ -51,7 +51,7 @@ export default async function Image({
 
   const price =
     listing && listing.priceCents !== null
-      ? formatPrice(listing.priceCents, listing.currency, locale)
+      ? formatPrice(listing.priceCents, listing.currency, locale, listing.operationType)
       : null;
 
   const agentName = listing?.agentDisplayName ?? brand;

@@ -1,10 +1,8 @@
 import { NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
-import { db, getSettings, whatsappSessions } from '@reeltor/db';
+import { getSettings, loadWhatsappPairing } from '@reeltor/db';
 import { resolveMessagingConfig } from '@reeltor/messaging';
 import { ensureUser, UnauthenticatedError } from '@/lib/ensure-user';
 import { makeWaSubscriber } from '@/lib/wa-control';
-import { isWhatsappPaired } from '@/app/[locale]/app/listings/[id]/_pairing';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -45,20 +43,11 @@ export async function GET(request: Request) {
       liveSettings.EVOLUTION_INSTANCE_NAME ??
       process.env.EVOLUTION_INSTANCE_PREFIX,
   });
-  const [session] = await db
-    .select({
-      workJid: whatsappSessions.workJid,
-      phoneNumberId: whatsappSessions.phoneNumberId,
-      displayPhoneNumber: whatsappSessions.displayPhoneNumber,
-      connectionType: whatsappSessions.connectionType,
-      lastConnectedAt: whatsappSessions.lastConnectedAt,
-      lastDisconnectReason: whatsappSessions.lastDisconnectReason,
-    })
-    .from(whatsappSessions)
-    .where(eq(whatsappSessions.userId, user.id))
-    .limit(1);
-
-  const paired = isWhatsappPaired(session);
+  const {
+    usable: paired,
+    ownJid: workJid,
+    session,
+  } = await loadWhatsappPairing(user.id, { server: config });
 
   const accept = request.headers.get('accept') ?? '';
   if (accept.includes('text/event-stream')) {
@@ -108,7 +97,7 @@ export async function GET(request: Request) {
           telegramEnabled: config.telegramEnabled,
           paired,
           displayPhoneNumber: session?.displayPhoneNumber ?? null,
-          workJid: session?.workJid ?? null,
+          workJid,
         });
 
         try {
@@ -144,7 +133,7 @@ export async function GET(request: Request) {
       telegramEnabled: config.telegramEnabled,
       paired,
       displayPhoneNumber: session?.displayPhoneNumber ?? null,
-      workJid: session?.workJid ?? null,
+      workJid,
       connectionType: session?.connectionType ?? null,
       lastConnectedAt: session?.lastConnectedAt?.toISOString() ?? null,
       lastDisconnectReason: session?.lastDisconnectReason ?? null,

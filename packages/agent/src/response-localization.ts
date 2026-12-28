@@ -37,13 +37,35 @@ const KNOWN_TEXT: Record<AssistantLocale, Record<string, string>> = {
       'Las preguntas de ingresos y embudo se responden mejor en Reportes: te llevo hasta ahí sin inventar números.',
     'Open Reports from the sidebar for portfolio performance numbers.':
       'Abrí Reportes desde la barra lateral para ver el rendimiento de tu cartera.',
+    'I can escalate this to support — describe what you tried and any error messages, and our team will follow up by email.':
+      'Puedo pasar esto a soporte: contame qué probaste y qué mensajes de error viste, y nuestro equipo te responde por email.',
+    'Share steps to reproduce and screenshots if possible.':
+      'Si podés, compartí los pasos para reproducirlo y capturas de pantalla.',
+    'Support follows up from your account email.':
+      'Soporte te responde al email de tu cuenta.',
+    'Import or create listings from Listings → New, add photos, generate video, then publish when ready.':
+      'Importá o creá propiedades desde Propiedades → Nueva, sumá fotos, generá el video y publicá cuando esté lista.',
+    'Go to Listings → New to import a URL or create manually.':
+      'Andá a Propiedades → Nueva para importar una URL o cargarla a mano.',
+    'Upload photos, generate video from the Video tab.':
+      'Subí las fotos y generá el video desde la pestaña Video.',
+    'Publish from the Publishing tab when ready.':
+      'Publicá desde la pestaña Publicación cuando esté lista.',
+    'Open Inbox to manage buyer threads — you can pause AI per conversation or approve viewing holds from there.':
+      'Abrí la Bandeja para manejar las conversaciones con compradores: ahí podés pausar la IA en cada una o aprobar visitas reservadas.',
+    'Open Inbox to see WhatsApp and web chat threads.':
+      'Abrí la Bandeja para ver las conversaciones de WhatsApp y del chat web.',
+    'Approve or decline viewing holds from the thread.':
+      'Aprobá o rechazá las visitas reservadas desde la conversación.',
+    'Pause AI per conversation or globally if needed.':
+      'Pausá la IA en una conversación o en todas si hace falta.',
     'Open Marketing': 'Abrir Marketing',
     'Open Reports': 'Abrir Reportes',
     'Open Settings': 'Abrir Ajustes',
     'Open Home': 'Abrir Inicio',
     'Open WhatsApp': 'Abrir WhatsApp',
     'Open Listings': 'Abrir Propiedades',
-    'Open Inbox': 'Abrir Inbox',
+    'Open Inbox': 'Abrir Bandeja',
     'How do I connect WhatsApp?': '¿Cómo conecto WhatsApp?',
     'Where is listing activity?': '¿Dónde veo la actividad de propiedades?',
     'What should I set up first?': '¿Qué configuro primero?',
@@ -81,13 +103,35 @@ const KNOWN_TEXT: Record<AssistantLocale, Record<string, string>> = {
       'Perguntas de receita e funil são melhor respondidas em Relatórios: posso te levar até lá sem chutar números.',
     'Open Reports from the sidebar for portfolio performance numbers.':
       'Abra Relatórios na barra lateral para ver o desempenho da sua carteira.',
+    'I can escalate this to support — describe what you tried and any error messages, and our team will follow up by email.':
+      'Posso encaminhar isso ao suporte: conte o que você tentou e quais mensagens de erro apareceram, e nossa equipe responde por e-mail.',
+    'Share steps to reproduce and screenshots if possible.':
+      'Se puder, envie os passos para reproduzir e capturas de tela.',
+    'Support follows up from your account email.':
+      'O suporte responde no e-mail da sua conta.',
+    'Import or create listings from Listings → New, add photos, generate video, then publish when ready.':
+      'Importe ou crie imóveis em Imóveis → Novo, adicione fotos, gere o vídeo e publique quando estiver pronto.',
+    'Go to Listings → New to import a URL or create manually.':
+      'Vá em Imóveis → Novo para importar uma URL ou cadastrar manualmente.',
+    'Upload photos, generate video from the Video tab.':
+      'Envie as fotos e gere o vídeo na aba Vídeo.',
+    'Publish from the Publishing tab when ready.':
+      'Publique na aba Publicação quando estiver pronto.',
+    'Open Inbox to manage buyer threads — you can pause AI per conversation or approve viewing holds from there.':
+      'Abra a Caixa para gerenciar as conversas com compradores: lá você pode pausar a IA em cada uma ou aprovar visitas reservadas.',
+    'Open Inbox to see WhatsApp and web chat threads.':
+      'Abra a Caixa para ver as conversas do WhatsApp e do chat do site.',
+    'Approve or decline viewing holds from the thread.':
+      'Aprove ou recuse as visitas reservadas na própria conversa.',
+    'Pause AI per conversation or globally if needed.':
+      'Pause a IA em uma conversa ou em todas, se precisar.',
     'Open Marketing': 'Abrir Marketing',
     'Open Reports': 'Abrir Relatórios',
     'Open Settings': 'Abrir Configurações',
     'Open Home': 'Abrir Início',
     'Open WhatsApp': 'Abrir WhatsApp',
     'Open Listings': 'Abrir Imóveis',
-    'Open Inbox': 'Abrir Inbox',
+    'Open Inbox': 'Abrir Caixa',
     'How do I connect WhatsApp?': 'Como conecto o WhatsApp?',
     'Where is listing activity?': 'Onde vejo a atividade dos imóveis?',
     'What should I set up first?': 'O que configuro primeiro?',

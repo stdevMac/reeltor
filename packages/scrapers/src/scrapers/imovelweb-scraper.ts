@@ -1,10 +1,14 @@
-import type { ListingScraper, ScrapedListing } from './types';
+import type { ListingScraper, NormalizedListing, ScrapedListing } from './types';
+import { normalizeListing } from './normalize-listing';
+import { labelledFee } from './labelled-fee';
+import { pickOwnGallery } from './navent-gallery';
+import { operationFromUrl } from './operation-type';
+import { readPortalPrice } from './pasted-amounts';
 import { extractLdJsonGeo } from './ld-json-geo';
 import { pinPhotoHosts, PHOTO_CDN_DOMAINS } from './pin-photo-host';
 import { fetchUnlockedHtml } from './web-unlocker';
 import { usableListingOrThrow } from './challenge';
 import { parseAreaM2 } from './area';
-import { parseBrlAmountCents } from './br-format';
 import { urlHostInAllowlist } from './host-allowlist';
 
 const IMOVELWEB_HOSTS = ['imovelweb.com.br'] as const;
@@ -15,7 +19,7 @@ const IMOVELWEB_HOSTS = ['imovelweb.com.br'] as const;
  * `section-description` and an /avisos/<path>/<WxH>/<id> CDN gallery.
  *
  * The differences that matter are all local: Portuguese feature labels,
- * Brazilian number notation (delegated to parseBrlAmountCents) and the
+ * Brazilian number notation (delegated to readPortalPrice) and the
  * condominio / iptu fee pair the BR market profile already defines.
  */
 function strip(s: string | undefined): string | undefined {
@@ -29,19 +33,17 @@ function asInt(s: string | undefined): number | undefined {
 }
 
 const ADDR_RE =
-  /class="[^"]*(?:title-location|location-address|section-location)[^"]*"[^>]*>([^<]+)/i;
-const TITLE_FALLBACK = /<h1[^>]*>([^<]+)<\/h1>/i;
-const PRICE_RE = /class="[^"]*price-value[^"]*"[^>]*>(?:\s*<[^>]+>)*\s*([^<]+)/i;
-const AREA_TOTAL_RE = /(\d+(?:[.,]\d+)?)\s*m[²2]\s*(?:tot|terreno)/i;
-const AREA_USEFUL_RE = /(\d+(?:[.,]\d+)?)\s*m[²2]\s*(?:[úu]tei?s?|priv)/i;
-const BEDS_RE = /(\d+)\s*(?:quartos?|dormit[óo]rios?)/i;
-const BATHS_RE = /(\d+)\s*banheiros?/i;
-const VAGAS_RE = /(\d+)\s*vagas?/i;
-const CONDO_RE = /[Cc]ondom[íi]nio[^\d]{0,12}([\d.,]+)/;
-const IPTU_RE = /IPTU[^\d]{0,12}([\d.,]+)/;
-const DESCRIPTION_RE = /class="[^"]*section-description[^"]*"[^>]*>([^<]+)/i;
+  /class="[^"<>]{0,200}(?:title-location|location-address|section-location)[^"<>]{0,200}"[^<>]{0,500}>([^<]+)/i;
+const TITLE_FALLBACK = /<h1[^<>]*>([^<]+)<\/h1>/i;
+const PRICE_RE = /class="[^"<>]{0,200}price-value[^"<>]{0,200}"[^<>]{0,500}>(?:\s{0,50}<[^<>]{1,500}>){0,5}\s{0,50}([^<]+)/i;
+const AREA_TOTAL_RE = /(?<![\d.,])(\d[\d.,]{0,15})\s*m[²2]\s*(?:tot|terreno)/i;
+const AREA_USEFUL_RE = /(?<![\d.,])(\d[\d.,]{0,15})\s*m[²2]\s*(?:[úu]tei?s?|priv)/i;
+const BEDS_RE = /(?<!\d)(\d+)\s*(?:quartos?|dormit[óo]rios?)/i;
+const BATHS_RE = /(?<!\d)(\d+)\s*banheiros?/i;
+const VAGAS_RE = /(?<!\d)(\d+)\s*vagas?/i;
+const DESCRIPTION_RE = /class="[^"<>]{0,200}section-description[^"<>]{0,200}"[^<>]{0,500}>([^<]+)/i;
 const PHOTO_RE =
-  /https:\/\/([a-z0-9.-]*imovelwebcdn\.com)\/avisos\/(?:resize\/)?((?:\d+\/)+)\d+x\d+\/(\d+)\.(?:jpg|jpeg|png|webp)/gi;
+  /https:\/\/([a-z0-9.-]*imovelwebcdn\.com)\/avisos\/(?:resize\/)?((?:\d+\/)*\d+)\/\d+x\d+\/(\d+)\.(?:jpg|jpeg|png|webp)/gi;
 
 export class ImovelwebScraper implements ListingScraper {
   readonly source = 'imovelweb';
@@ -50,48 +52,42 @@ export class ImovelwebScraper implements ListingScraper {
     return urlHostInAllowlist(url, IMOVELWEB_HOSTS);
   }
 
-  /** Navent puts the operation in the URL slug; the price block does not carry it. */
-  static operationFromUrl(url: string): ScrapedListing['operationType'] {
-    if (/alugu?el|locacao|loca[çc][ãa]o/i.test(url)) return 'rent';
-    if (/venda|comprar/i.test(url)) return 'sale';
-    return undefined;
-  }
-
-  /** One 1200x1200 URL per gallery id, in first-seen order. */
-  private static extractPhotos(html: string): string[] {
-    const byId = new Map<string, string>();
-    for (const m of html.matchAll(PHOTO_RE)) {
-      const [, host, path, id] = m;
-      if (!host || !path || !id) continue;
-      if (!byId.has(id)) {
-        byId.set(id, `https://${host}/avisos/${path}1200x1200/${id}.jpg`);
-      }
+  /** One 1200x1200 URL per gallery id of this posting, in first-seen order. */
+  private static extractPhotos(html: string, url: string): string[] {
+    const groups = new Map<string, { host: string; ids: string[]; seen: Set<string> }>();
+    for (const [, host, path, id] of html.matchAll(PHOTO_RE)) {
+      const group = groups.get(path!) ?? { host: host!, ids: [], seen: new Set<string>() };
+      groups.set(path!, group);
+      if (!group.seen.has(id!)) group.ids.push(id!);
+      group.seen.add(id!);
     }
-    return [...byId.values()];
+    const own = pickOwnGallery(html, groups, url);
+    return own ? own.group.ids.map((id) => `https://${own.group.host}/avisos/${own.prefix}/1200x1200/${id}.jpg`) : [];
   }
 
-  static parseHtml(html: string, url = ''): ScrapedListing {
+  static parseHtml(html: string, url = ''): NormalizedListing {
     const address =
       strip(html.match(ADDR_RE)?.[1]) ?? strip(html.match(TITLE_FALLBACK)?.[1]);
-    const priceCents = parseBrlAmountCents(html.match(PRICE_RE)?.[1]);
+    const { priceCents, pricePeriod } = readPortalPrice(html.match(PRICE_RE)?.[1]);
 
     const fees: NonNullable<ScrapedListing['fees']> = [];
-    const condo = parseBrlAmountCents(html.match(CONDO_RE)?.[1]);
-    if (condo != null) {
-      fees.push({ key: 'condominio', amountCents: condo, currency: 'BRL', cadence: 'monthly' });
+    const condo = labelledFee(html, 'condom[íi]nio', 'BRL');
+    if (condo) {
+      fees.push({ key: 'condominio', ...condo, cadence: 'monthly' });
     }
-    const iptu = parseBrlAmountCents(html.match(IPTU_RE)?.[1]);
-    if (iptu != null) {
-      fees.push({ key: 'iptu', amountCents: iptu, currency: 'BRL', cadence: 'annual' });
+    const iptu = labelledFee(html, 'IPTU', 'BRL');
+    if (iptu) {
+      fees.push({ key: 'iptu', ...iptu, cadence: 'annual' });
     }
 
     const listing: ScrapedListing = {
       source: 'imovelweb',
       title: strip(html.match(TITLE_FALLBACK)?.[1]),
       address: address ?? 'Unknown address',
-      operationType: ImovelwebScraper.operationFromUrl(url),
+      operationType: operationFromUrl(url),
       priceCents,
       currency: priceCents != null ? 'BRL' : undefined,
+      pricePeriod,
       fees: fees.length > 0 ? fees : undefined,
       beds: asInt(html.match(BEDS_RE)?.[1]),
       baths: asInt(html.match(BATHS_RE)?.[1]),
@@ -100,7 +96,7 @@ export class ImovelwebScraper implements ListingScraper {
       m2Covered: parseAreaM2(html.match(AREA_USEFUL_RE)?.[1]),
       descriptionLong: strip(html.match(DESCRIPTION_RE)?.[1]),
       photos: pinPhotoHosts(
-        ImovelwebScraper.extractPhotos(html),
+        ImovelwebScraper.extractPhotos(html, url),
         PHOTO_CDN_DOMAINS.imovelweb,
       ),
     };
@@ -110,10 +106,10 @@ export class ImovelwebScraper implements ListingScraper {
       listing.lat = geo.lat;
       listing.lng = geo.lng;
     }
-    return listing;
+    return normalizeListing(listing);
   }
 
-  async scrape(url: string): Promise<ScrapedListing> {
+  async scrape(url: string): Promise<NormalizedListing> {
     const html = await fetchUnlockedHtml(url, {
       country: 'BR',
       languages: ['pt-BR', 'pt'],

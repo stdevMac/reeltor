@@ -174,7 +174,7 @@ export class OpenRouterVideoEngine implements VideoEngine {
   readonly model: string;
 
   constructor(model?: string) {
-    this.model = model ?? process.env.OPENROUTER_VIDEO_MODEL ?? env.OPENROUTER_VIDEO_MODEL;
+    this.model = model ?? env.OPENROUTER_VIDEO_MODEL;
   }
 
   async generateClip(

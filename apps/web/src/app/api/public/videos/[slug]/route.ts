@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { and, eq, sql } from 'drizzle-orm';
-import { db, videos, users, agentProfile, videoEvents, listings, whatsappSessions, resolveBrandName } from '@reeltor/db';
+import { db, videos, users, agentProfile, videoEvents, listings, loadWhatsappPairing, resolveBrandName } from '@reeltor/db';
 import { publicDownload } from '@reeltor/storage-notify/r2';
 import type { ListingMeta } from '@reeltor/media/types';
 import {
@@ -10,9 +10,9 @@ import {
   projectPublic,
   publicListingTitle,
   resolveMarket,
-  workJidToE164,
   type MarketCode,
 } from '@reeltor/listings';
+import { isLocale } from '@reeltor/i18n';
 import { checkRateLimit, clientIpFromHeaders } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
@@ -31,6 +31,9 @@ export async function GET(
   ctx: { params: Promise<{ slug: string }> },
 ) {
   const { slug } = await ctx.params;
+  const rawLocale = new URL(req.url).searchParams.get('locale');
+  // English without one, like /api/public/listings.
+  const locale = rawLocale && isLocale(rawLocale) ? rawLocale : undefined;
 
   const ip = clientIpFromHeaders(new Headers(req.headers));
   const ipRl = await checkRateLimit(
@@ -94,10 +97,7 @@ export async function GET(
     .from(agentProfile)
     .where(eq(agentProfile.userId, video.userId));
 
-  const [waRow] = await db
-    .select({ workJid: whatsappSessions.workJid })
-    .from(whatsappSessions)
-    .where(eq(whatsappSessions.userId, video.userId));
+  const { publicE164 } = await loadWhatsappPairing(video.userId);
 
   // The creator's brand: team members inherit the COMPANY brand; solo users /
   // un-branded orgs resolve to their personal brandName (today's value).
@@ -128,11 +128,6 @@ export async function GET(
   // fields (beds/baths/m2/price/currency) are nulled exactly as on /p. Market
   // is a rendering hint and always projects.
   const projected = listing ? projectPublic(listing) : null;
-  // M1: gate the legacy free-form listingMeta.price string on the same
-  // visibility as priceCents (projectPublic only nulls the structured field).
-  const priceIsPublic = listing
-    ? isFieldPublic('priceCents', listing.fieldVisibility)
-    : false;
 
   const playableKey = video.outputMasterR2Key;
   const streamableUrl = video.outputStreamableUrl;
@@ -206,20 +201,23 @@ export async function GET(
       // and OG card (the same twin-surface leak M1 closes for beds/baths/sqm).
       // A fully-private title falls back to the generic localized label.
       address: projected
-        ? publicListingTitle({
-            addressPublicPart: projected.addressPublicPart,
-            neighborhood: projected.neighborhood,
-            propertyType: projected.propertyType,
-            slug: projected.slug,
-          })
+        ? publicListingTitle(
+            {
+              addressPublicPart: projected.addressPublicPart,
+              neighborhood: projected.neighborhood,
+              propertyType: projected.propertyType,
+            },
+            locale,
+          )
         : '',
-      // Legacy free-form price string — kept for back-compat, gated on price
-      // visibility so a "price on request" listing doesn't leak it.
-      price: priceIsPublic ? (meta?.price ?? '') : '',
+      // Kept for back-compat. The price saved with the video may be gone from
+      // the listing by now, so only priceCents below says it.
+      price: '',
       // Visibility-gated: sourced from the projection (null when the agent
       // marked the field private) — NOT from the frozen listingMeta snapshot.
       beds: projected?.beds ?? null,
       baths: projected?.baths ?? null,
+      // Unrounded, like m2 in /api/public/listings.
       sqm: projected?.m2 ?? null,
       // Structured price fields gated through the projection exactly like /p
       // (null when the agent marked price/currency private).
@@ -235,7 +233,7 @@ export async function GET(
     agent: {
       displayName: profile?.displayName ?? owner?.brandName ?? '',
       brandName,
-      phone: workJidToE164(waRow?.workJid),
+      phone: publicE164,
       avatarUrl,
       palette: profile?.palette ?? null,
       agentSlug: profile?.slug ?? null,

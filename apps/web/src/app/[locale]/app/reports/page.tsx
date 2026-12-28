@@ -8,6 +8,7 @@ import {
   resolveWorkspaceScope,
 } from '@reeltor/db';
 import { ensureUserCached as ensureUser } from '@/lib/ensure-user';
+import { getInstanceConfig } from '@/lib/instance-config';
 import { APP_CARD } from '@/components/app-chrome';
 import { AgentReportPanel } from './_components/agent-report-panel';
 import { toggleOwnerReportAction } from './_actions';
@@ -38,6 +39,7 @@ export default async function ReportsPage({
   const user = await ensureUser();
   const t = await getTranslations({ locale, namespace: 'reports' });
   const tOwner = await getTranslations({ locale, namespace: 'ownerReport' });
+  const instance = await getInstanceConfig().catch(() => null);
 
   const days = RANGES[(range ?? '30') as keyof typeof RANGES] ?? 30;
   const until = new Date();
@@ -48,11 +50,17 @@ export default async function ReportsPage({
   const ownerListings = await db
     .select({
       id: listings.id,
-      label: sql<string>`COALESCE(${listings.addressPublicPart}, ${listings.addressFull})`,
+      label: sql<string>`COALESCE(${listings.title}, ${listings.addressPublicPart}, ${listings.addressFull})`,
       enabled: listings.ownerReportEnabled,
     })
     .from(listings)
-    .where(and(actorRecordPredicate(scope, listings), eq(listings.status, 'active')))
+    .where(
+      and(
+        actorRecordPredicate(scope, listings),
+        eq(listings.status, 'active'),
+        eq(listings.isSample, false),
+      ),
+    )
     .orderBy(desc(listings.createdAt))
     .limit(50);
 
@@ -116,7 +124,9 @@ export default async function ReportsPage({
         <h2 className="font-display text-base font-semibold tracking-tight text-neutral-50">
           {tOwner('optInTitle')}
         </h2>
-        <p className="mt-1 max-w-2xl text-sm text-neutral-400">{tOwner('optInHint')}</p>
+        <p className="mt-1 max-w-2xl text-sm text-neutral-400">
+          {tOwner(instance?.authProviders.email ? 'optInHint' : 'optInHintNoEmail')}
+        </p>
         <ul className="mt-4 divide-y divide-white/[0.06] border-t border-white/[0.06]">
           {ownerListings.map((l) => (
             <li key={l.id} className="flex items-center justify-between gap-4 py-3 first:pt-3 last:pb-0">

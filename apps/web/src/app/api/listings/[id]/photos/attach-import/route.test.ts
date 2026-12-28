@@ -35,7 +35,7 @@ function req(body: unknown) {
     body: JSON.stringify(body),
   });
 }
-const ctx = { params: Promise.resolve({ id: 'l1' }) };
+const ctx = { params: Promise.resolve({ id: '0b5f3f0e-3f58-4d4e-9d7f-1c2b3a4d5e6f' }) };
 
 describe('POST /api/listings/[id]/photos/attach-import', () => {
   const importId = '11111111-1111-1111-1111-111111111111';
@@ -57,7 +57,7 @@ describe('POST /api/listings/[id]/photos/attach-import', () => {
     expect(await res.json()).toEqual({ attached: 2 });
     expect(attach).toHaveBeenCalledWith({
       userId: 'user-1',
-      listingId: 'l1',
+      listingId: '0b5f3f0e-3f58-4d4e-9d7f-1c2b3a4d5e6f',
       imported: [
         { r2Key: 'imports/user-1/a.jpg' },
         { r2Key: 'imports/user-1/b.jpg' },

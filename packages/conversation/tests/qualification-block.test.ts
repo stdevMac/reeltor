@@ -6,7 +6,6 @@ const listing = {
   title: 'Recoleta 3 amb',
   status: 'active',
   publicSummary: '- price: USD 280.000',
-  privateNotes: null,
 };
 
 describe('renderQualificationBlock', () => {

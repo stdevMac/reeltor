@@ -7,12 +7,14 @@ import {
   db,
   listings,
   viewings,
-  whatsappSessions,
+  loadWhatsappPairing,
 } from '@reeltor/db';
 import {
   isPubliclyServeable,
+  isPublicListingVisible,
+  projectPublic,
   publicListingTitle,
-  workJidToE164,
+  viewingLabelForBuyer,
 } from '@reeltor/listings';
 import { PublicFooter, publicFooterLegal } from '@/components/public/public-footer';
 import { getInstanceConfig } from '@/lib/instance-config';
@@ -66,21 +68,10 @@ export default async function ManageViewingPage({ params }: Props) {
     .limit(1);
   if (!row) notFound();
 
-  const [[listing], [profile], [waRow]] = await Promise.all([
+  const [[listing], [profile], { publicE164: waPhone }] = await Promise.all([
     row.listingId
       ? db
-          .select({
-            label: listings.addressPublicPart,
-            publicSlug: listings.publicSlug,
-            slug: listings.slug,
-            neighborhood: listings.neighborhood,
-            propertyType: listings.propertyType,
-            acceptsViewings: listings.acceptsViewings,
-            status: listings.status,
-            isPublished: listings.isPublished,
-            isSample: listings.isSample,
-            isDemo: listings.isDemo,
-          })
+          .select()
           .from(listings)
           .where(eq(listings.id, row.listingId))
           .limit(1)
@@ -93,11 +84,7 @@ export default async function ManageViewingPage({ params }: Props) {
       .from(agentProfile)
       .where(eq(agentProfile.userId, row.userId))
       .limit(1),
-    db
-      .select({ workJid: whatsappSessions.workJid })
-      .from(whatsappSessions)
-      .where(eq(whatsappSessions.userId, row.userId))
-      .limit(1),
+    loadWhatsappPairing(row.userId),
   ]);
 
   const whenText = new Intl.DateTimeFormat(locale, {
@@ -126,21 +113,15 @@ export default async function ManageViewingPage({ params }: Props) {
       ? `/${locale}/p/${listing.publicSlug}/book`
       : null;
 
-  const waPhone = workJidToE164(waRow?.workJid);
   const agentName = profile?.displayName ?? brand;
   const waUrl = waPhone
     ? buildWaUrl({
         phoneE164: waPhone,
         message:
-          listing?.publicSlug && listing.slug
+          listing?.publicSlug && listing.slug && isPublicListingVisible(listing)
             ? tPublic('waCta.prefillListing', {
                 agent: agentName,
-                address: publicListingTitle({
-                  addressPublicPart: listing.label,
-                  neighborhood: listing.neighborhood,
-                  propertyType: listing.propertyType,
-                  slug: listing.slug,
-                }, locale),
+                address: publicListingTitle(projectPublic(listing), locale),
                 url: `${publicOrigin()}/${locale}/p/${listing.publicSlug}`,
                 slug: listing.slug,
               })
@@ -153,15 +134,24 @@ export default async function ManageViewingPage({ params }: Props) {
     : null;
 
   return (
-    <div className="min-h-screen bg-canvas text-neutral-100">
+    <main className="min-h-screen bg-canvas text-neutral-100">
       <div className="mx-auto max-w-md px-5 py-10">
         {['pending', 'confirmed'].includes(row.status) ? (
           <ManageViewing
             token={token}
+            viewingId={row.id}
             statusText={t(row.status === 'confirmed' ? 'manageConfirmed' : 'managePending')}
             whenText={zoneText ? `${whenText} · ${zoneText}` : whenText}
             past={row.startAt.getTime() < Date.now()}
-            listingLabel={listing?.label ?? null}
+            listingLabel={
+              listing
+                ? viewingLabelForBuyer(
+                    listing,
+                    row.status === 'confirmed',
+                    locale,
+                  )
+                : null
+            }
             rescheduleHref={rescheduleHref}
             startAtIso={startAtIso}
             endAtIso={endAtIso}
@@ -203,6 +193,6 @@ export default async function ManageViewingPage({ params }: Props) {
           })}
         />
       </div>
-    </div>
+    </main>
   );
 }

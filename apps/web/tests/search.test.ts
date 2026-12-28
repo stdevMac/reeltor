@@ -134,4 +134,27 @@ describe('searchWorkspace — sample exclusion + LIKE escaping (D-g)', () => {
     expect(listingHits).toHaveLength(1);
     expect(listingHits[0]?.label).toBe('50% off Avenue');
   });
+
+  it('finds listings and buyers typed without accents, and by title', async () => {
+    const userId = await seedAgent();
+    await db.insert(listings).values({
+      userId,
+      slug: `lst-${rnd()}`,
+      status: 'active',
+      title: 'Ático luminoso',
+      addressFull: 'Güemes 100',
+    });
+    await db.insert(conversations).values({
+      userId,
+      buyerName: 'María Núñez',
+      buyerJid: `${rnd()}@s.whatsapp.net`,
+    });
+    for (const q of ['guemes', 'atico', 'ÁTICO']) {
+      const [hit] = await searchWorkspace(userId, q);
+      expect(hit).toMatchObject({ kind: 'listing', label: 'Ático luminoso', own: true });
+    }
+    expect(await searchWorkspace(userId, 'maria nunez')).toMatchObject([
+      { kind: 'conversation', label: 'María Núñez' },
+    ]);
+  });
 });

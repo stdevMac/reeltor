@@ -94,6 +94,7 @@ const copy: Record<string, string> = {
     'A payment dispute was opened on your subscription. Your access may be affected. Check your billing page.',
   'notifications.leadUnclaimed':
     'A lead assigned to your team was not claimed in time.',
+  'notifications.leadAssigned': 'A new buyer was passed to you. Open Leads to answer.',
   'notifications.leadDormantWarning':
     'A quiet lead is about to sleep. Follow up soon.',
   'notifications.leadMatchesListing':
@@ -161,6 +162,7 @@ const baseLabels: NotificationsBellLabels = {
   kindVideo: 'video',
   kindMessage: 'message',
   leadUnclaimed: 'Unclaimed lead',
+  leadAssigned: 'A new buyer was passed to you. Open Leads to answer.',
   leadDormantWarning: 'Lead going quiet',
   leadMatchesListing: 'New matches',
   kindTouchup: 'touch-up',

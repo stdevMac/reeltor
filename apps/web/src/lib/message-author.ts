@@ -1,28 +1,25 @@
+import { messageKind, type MessageRow } from '@reeltor/db/message-kind';
+
 export type MessageAuthor = 'buyer' | 'ai' | 'agent' | 'escalation' | 'agent_reply' | 'system';
 
-// Outbound messages authored by the AI, keyed by aiMeta.source. The wa-runner
-// engine tags WhatsApp AI replies 'ai_assist'; the web-chat route
-// (api/listing-chat) tags every AI reply 'web_chat' (with optional optOut /
-// escalated / viewing flags, but the source string stays 'web_chat'). Both must
-// classify as 'ai' so the inbox never labels an AI message "You" — otherwise a
-// reply that literally says "I'm Marcos's AI assistant" reads as the agent, and
-// the inbox disagrees with the leads view (which already calls it the AI).
-const AI_OUT_SOURCES = new Set(['ai_assist', 'web_chat']);
-
-export function messageAuthor(msg: {
-  direction: string;
-  aiMeta?: Record<string, unknown> | null;
-}): MessageAuthor {
-  switch (msg.direction) {
-    case 'in': return 'buyer';
-    case 'escalation_out': return 'escalation';
-    case 'agent_reply_in': return 'agent_reply';
-    case 'system': return 'system';
-    case 'out': {
-      const source = (msg.aiMeta as { source?: unknown } | null)?.source;
-      return typeof source === 'string' && AI_OUT_SOURCES.has(source) ? 'ai' : 'agent';
-    }
-    default: return 'system';
+/** Who the inbox names as the author of a message. */
+export function messageAuthor(msg: MessageRow): MessageAuthor {
+  switch (messageKind(msg)) {
+    case 'buyer':
+      return 'buyer';
+    case 'agent_inbox':
+    case 'first_touch':
+      return 'agent';
+    case 'agent_phone':
+      return 'agent_reply';
+    case 'ai':
+    case 'holding':
+    case 'viewing_notice':
+      return 'ai';
+    case 'agent_alert':
+      return 'escalation';
+    default:
+      return 'system';
   }
 }
 

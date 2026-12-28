@@ -108,8 +108,15 @@ export function ReadyPackage({
         slideIndex: asset.slideIndex,
       }))
     : assets;
-  const carouselSlides = activeAssets
-    .filter((a) => typeof a.slideIndex === 'number' && a.slideIndex > 0)
+  // Every format has all the slides; one post takes one format.
+  const allSlides = activeAssets.filter(
+    (a) => typeof a.slideIndex === 'number' && a.slideIndex > 0,
+  );
+  const slideAspect =
+    ['1x1', '4x5'].find((aspect) => allSlides.some((a) => a.aspect === aspect)) ??
+    allSlides[0]?.aspect;
+  const carouselSlides = allSlides
+    .filter((a) => a.aspect === slideAspect)
     .sort((a, b) => (a.slideIndex ?? 0) - (b.slideIndex ?? 0));
   const activeCaption =
     selectedVariant && !isRecommendedVariant ? selectedVariant.caption : caption;

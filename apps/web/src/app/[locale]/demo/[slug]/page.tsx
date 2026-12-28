@@ -49,7 +49,7 @@ export async function generateMetadata({
     ? [
         publicListingTitle(localized, locale),
         localized.priceCents !== null
-          ? formatPrice(localized.priceCents, localized.currency, locale)
+          ? formatPrice(localized.priceCents, localized.currency, locale, localized.operationType)
           : null,
         t('listingMetaTitle'),
       ]
@@ -116,6 +116,7 @@ export default async function DemoListingPage({
       demo={buildDemoCtaConfig(locale, tDemo, listingSlug)}
       demoAgentCopy={buildDemoAgentCopy(tDemo)}
       brand={instance.productName || 'Realtor'}
+      aiConfigured={instance.capabilities.ai}
     />
   );
 }

@@ -50,6 +50,14 @@ describe('lead dormancy', () => {
     expect(slept.map((l) => l.id)).toContain(leadId);
   });
 
+  it('leaves a merged lead out of both sweeps', async () => {
+    const id = await seed('qualified', (DORMANT_QUALIFIED_DAYS + 1) * DAY);
+    const survivorId = await seed('soft', 0);
+    await db.update(leads).set({ mergedIntoLeadId: survivorId }).where(eq(leads.id, id));
+    expect((await claimDormantWarnings(new Date())).map((l) => l.id)).not.toContain(id);
+    expect((await claimDormantLeads(new Date())).map((l) => l.id)).not.toContain(id);
+  });
+
   it('warns a qualified lead at day 25 and sleeps it at day 30', async () => {
     const warnId = await seed('qualified', (DORMANT_QUALIFIED_WARN_DAYS + 1) * DAY);
     const warned = await claimDormantWarnings(new Date());

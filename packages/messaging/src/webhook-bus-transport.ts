@@ -1,3 +1,4 @@
+import { NotSentError } from './send-failure';
 import {
   e164ToJid,
   type ConnectionHandler,
@@ -133,7 +134,7 @@ export abstract class WebhookBusTransport implements MessagingTransport {
 
   protected assertConnected(op: string): void {
     if (!this.connected) {
-      throw new Error(`${this.kind}.${op} while disconnected`);
+      throw new NotSentError(`${this.kind}.${op} while disconnected`);
     }
   }
 

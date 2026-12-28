@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { fallbackCampaignCopy } from './campaign-copy';
 import { FakeLlmClient, type LlmClient } from '@reeltor/conversation';
 import {
   buildCampaignCreativeBriefPrompt,
@@ -342,5 +343,72 @@ describe('generateCampaignCreativeBrief', () => {
     );
     expect(out.meta).toEqual({ fallback: true });
     expect(out.variants[0]?.creative.headline).not.toContain('Oceanfront');
+  });
+});
+
+it.each(['en-US', 'es-AR', 'es-MX', 'es-ES', 'pt-BR'] as const)(
+  'writes nothing for the agent on a poster without a model (%s)',
+  (lang) => {
+    for (const template of ['just_listed', 'price_improved', 'brand_card'] as const) {
+      const sparse = { lang, template } as CreativeBriefInput;
+      const facts = { ...base, lang, template, amenities: [] };
+      for (const input of [sparse, facts]) {
+        const emotional = fallbackCampaignCreativeBrief(input).variants.find((v) => v.id === 'emotional')!;
+        expect(emotional.creative.subheadline).toBeTruthy();
+        expect(emotional.creative.subheadline).not.toMatch(/publish|publicar|present|apresenta|escribime/i);
+      }
+    }
+  },
+);
+
+describe('what every variant has to say', () => {
+  const when = 'Sat, Oct 3, 2:00 PM';
+  const open: CreativeBriefInput = { ...base, template: 'open_house', templateInputs: { openHouseWhen: when } };
+  const copyOf = (variant: ReturnType<typeof fallbackCampaignCreativeBrief>['variants'][number]) =>
+    fallbackCampaignCopy({ ...open, variant } as unknown as Parameters<typeof fallbackCampaignCopy>[0]);
+
+  it.each(['en-US', 'es-AR', 'pt-BR'] as const)('the day and hour of an open house (%s)', (lang) => {
+    for (const variant of fallbackCampaignCreativeBrief({ ...open, lang }).variants) {
+      expect(JSON.stringify(variant.creative)).toContain(when);
+      expect(copyOf(variant).caption).toMatch(/^(Open house|Visita aberta): /);
+      expect(copyOf(variant).copyPack.emailTeaser).toMatch(/^(Open house|Visita aberta): /);
+      expect(copyOf(variant).caption).toContain(when);
+      expect(copyOf(variant).copyPack.socialBlurb).toContain(when);
+    }
+  });
+
+  it('that a home is sold, and not its price', () => {
+    for (const variant of fallbackCampaignCreativeBrief({ ...base, template: 'just_sold' }).variants) {
+      expect(variant.creative.headline).toMatch(/sold/i);
+      expect(JSON.stringify(variant.creative)).not.toMatch(/350,000|Ask for details/);
+      const copy = fallbackCampaignCopy({ ...base, template: 'just_sold', variant } as unknown as Parameters<typeof fallbackCampaignCopy>[0]);
+      expect(JSON.stringify(copy)).not.toContain('350,000');
+    }
+  });
+
+  it('nothing of a new listing in a post about the agent', () => {
+    for (const lang of ['en-US', 'es-AR', 'pt-BR'] as const) {
+      const about = { ...base, lang, template: 'brand_card', price: undefined, stats: undefined, brandName: 'Ana Homes' } as unknown as CreativeBriefInput;
+      const { variants } = fallbackCampaignCreativeBrief(about);
+      for (const { creative } of variants) {
+        expect(creative.headline).toBe(variants[0]!.creative.headline);
+        expect(creative.featureBadge).toBe('Ana Homes');
+        expect(JSON.stringify(creative)).not.toMatch(/New in|Nuevo en|Novo em|Ask for details|Más detalles|Peça os/);
+      }
+    }
+  });
+
+  it('also when the model leaves the day out', async () => {
+    const { variants } = fallbackCampaignCreativeBrief(base);
+    const { meta: _meta, ...campaign } = fallbackCampaignCreativeBrief(base);
+    const llm: LlmClient = {
+      complete: vi.fn(async () => ({
+        text: JSON.stringify({ ...campaign, variants: variants.map(({ creative, ...v }) => ({ ...v, ...creative })) }),
+        model: 'm',
+        costUsd: 0,
+      })),
+    } as unknown as LlmClient;
+    const out = await generateCampaignCreativeBrief(llm, open);
+    for (const variant of out.variants) expect(JSON.stringify(variant.creative)).toContain(when);
   });
 });

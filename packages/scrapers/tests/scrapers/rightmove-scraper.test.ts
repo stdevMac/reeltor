@@ -164,4 +164,20 @@ describe('RightmoveScraper', () => {
     );
     expect(result.address).toBe('Loop St');
   });
+
+  it.each([1, 2, 3, 5])('keeps %i bedrooms even though that is also a position', (beds) => {
+    const arr: unknown[] = Array.from({ length: 200 }, (_, i) => `text ${i}`);
+    arr[0] = { propertyData: 1 };
+    arr[1] = { bedrooms: 20, bathrooms: 21, sizings: 22, address: 30 };
+    arr[4] = null;
+    arr[20] = beds;
+    arr[21] = 1;
+    arr[22] = [23];
+    arr[23] = { unit: 24, minimumSize: 25, maximumSize: 25 };
+    arr[24] = 'sqm';
+    arr[25] = 75;
+    arr[30] = { displayAddress: 31 };
+    const result = RightmoveScraper.parseHtml(pageModel(arr));
+    expect(result).toMatchObject({ beds, baths: 1, m2: 75, address: 'text 31' });
+  });
 });

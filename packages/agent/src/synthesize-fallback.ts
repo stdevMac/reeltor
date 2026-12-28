@@ -1,5 +1,6 @@
 import type { AgentResponse } from './types';
 import type { ToolCallRecord } from './types';
+import { wantsOpsBillingNav, wantsOpsProductPricing } from './intent-routing';
 import { getWorkflow } from './playbooks';
 import { localizeAgentResponse } from './response-localization';
 
@@ -9,13 +10,13 @@ import { localizeAgentResponse } from './response-localization';
  */
 export function synthesizeFallback(
   toolCalls: ToolCallRecord[],
-  toolResults: Array<{ name: string; summary: string }>,
+  _toolResults: Array<{ name: string; summary: string }>,
   persona: 'ops',
   locale: string,
   userMessage: string,
 ): AgentResponse | null {
   const names = new Set(toolCalls.map((t) => t.name));
-  const dataBlob = toolResults.map((t) => t.summary).join(' ');
+  const topic = requestedTopic(toolCalls);
   const localized = (response: AgentResponse) => localizeAgentResponse(response, locale);
 
   if (persona === 'ops') {
@@ -81,13 +82,11 @@ export function synthesizeFallback(
       return localized(noPaidPlans(locale));
     }
 
-    const whatsappTools = [
-      'get_workflow',
-      'get_plugin_or_integration_status',
-      'search_operator_help',
-      'navigate_to_tab',
-    ];
-    if (whatsappTools.some((n) => names.has(n)) || /whatsapp/i.test(userMessage)) {
+    if (
+      topic === 'whatsapp' ||
+      (!topic &&
+        (names.has('get_plugin_or_integration_status') || /whatsapp/i.test(userMessage)))
+    ) {
       const wf = getWorkflow('whatsapp');
       return localized({
         answer:
@@ -109,7 +108,7 @@ export function synthesizeFallback(
       });
     }
 
-    if (names.has('get_workflow') && /listing|import|publish|video/i.test(userMessage + dataBlob)) {
+    if (topic === 'listings') {
       const wf = getWorkflow('listings');
       return localized({
         answer:
@@ -132,7 +131,7 @@ export function synthesizeFallback(
       });
     }
 
-    if (names.has('get_workflow') && /inbox|pause|conversation/i.test(userMessage + dataBlob)) {
+    if (topic === 'inbox') {
       const wf = getWorkflow('inbox');
       return localized({
         answer:
@@ -154,15 +153,32 @@ export function synthesizeFallback(
       });
     }
 
+    const helpQueries = toolCalls
+      .filter((t) => t.name === 'search_operator_help')
+      .map((t) => String(t.arguments.query ?? ''))
+      .join(' ');
     if (
-      names.has('search_operator_help') ||
-      names.has('get_active_tab_help') ||
-      /pricing|cost|plan/i.test(userMessage)
+      topic === 'billing' ||
+      (!topic &&
+        (wantsOpsProductPricing(userMessage) ||
+          wantsOpsBillingNav(userMessage) ||
+          /\b(pricing|billing|(paid|premium|my|your|subscription) plans?)\b/i.test(
+            `${userMessage} ${helpQueries}`,
+          )))
     ) {
       return localized(noPaidPlans(locale));
     }
   }
 
+  return null;
+}
+
+/** The app area the turn looked up. Any other area has no canned answer here. */
+function requestedTopic(toolCalls: ToolCallRecord[]): string | null {
+  for (const call of [...toolCalls].reverse()) {
+    if (call.name === 'get_workflow') return String(call.arguments.id ?? '') || null;
+    if (call.name === 'navigate_to_tab') return String(call.arguments.tab_id ?? '') || null;
+  }
   return null;
 }
 

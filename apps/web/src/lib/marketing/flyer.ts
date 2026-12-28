@@ -38,6 +38,8 @@ export interface BuildFlyerInputArgs {
   heroPhoto?: Buffer;
   price?: string;
   addressPublic?: string;
+  /** The street or area for the headline, when the listing shows one. */
+  where?: string;
   stats?: { beds?: number; baths?: number; m2?: number };
   /** Unit the listing's market uses; the stats stay in m². */
   areaUnit?: FlyerInput['areaUnit'];
@@ -55,7 +57,7 @@ export function buildFlyerPosterInput(args: BuildFlyerInputArgs): FlyerInput {
   return {
     heroPhoto: args.heroPhoto,
     eyebrow: EYEBROW[args.lang],
-    headline: flyerHeadline(args.lang, args.addressPublic),
+    headline: flyerHeadline(args.lang, args.where),
     price: args.price,
     addressPublic: args.addressPublic,
     stats: args.stats,

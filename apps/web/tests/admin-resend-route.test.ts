@@ -33,7 +33,7 @@ function req(body: unknown): Request {
     headers: { 'content-type': 'application/json' },
   });
 }
-const ctx = { params: Promise.resolve({ id: 'u9' }) };
+const ctx = { params: Promise.resolve({ id: '00000000-0000-4000-8000-000000000009' }) };
 
 describe('POST /api/admin/users/[id]/resend', () => {
   const selectWhere = vi.fn(async () => [] as { id: string; email: string; locale: string; marketingOptOutAt: Date | null }[]);
@@ -44,7 +44,7 @@ describe('POST /api/admin/users/[id]/resend', () => {
       from: vi.fn(() => ({ where: selectWhere })),
     } as unknown as ReturnType<typeof db.select>);
     selectWhere.mockResolvedValue([
-      { id: 'u9', email: 'buyer@test.local', locale: 'en', marketingOptOutAt: null },
+      { id: '00000000-0000-4000-8000-000000000009', email: 'buyer@test.local', locale: 'en', marketingOptOutAt: null },
     ]);
   });
 
@@ -59,7 +59,7 @@ describe('POST /api/admin/users/[id]/resend', () => {
     const res = await POST(req({ kind: 'connect_whatsapp' }), ctx);
     expect(res.status).toBe(200);
     expect(notifyConnectWhatsapp).toHaveBeenCalledWith(
-      expect.objectContaining({ to: 'buyer@test.local', userId: 'u9' }),
+      expect.objectContaining({ to: 'buyer@test.local', userId: '00000000-0000-4000-8000-000000000009' }),
     );
     // Audit success entry recorded only because the send actually went out.
     expect(recordAdminAction).toHaveBeenCalledWith(
@@ -107,7 +107,7 @@ describe('POST /api/admin/users/[id]/resend', () => {
 
   it('blocks a promotional nudge for an opted-out user', async () => {
     vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com', emailVerified: new Date('2026-01-01') } as never);
-    selectWhere.mockResolvedValue([{ id: 'u9', email: 'buyer@test.local', locale: 'en', marketingOptOutAt: new Date() }]);
+    selectWhere.mockResolvedValue([{ id: '00000000-0000-4000-8000-000000000009', email: 'buyer@test.local', locale: 'en', marketingOptOutAt: new Date() }]);
     const res = await POST(req({ kind: 'connect_whatsapp' }), ctx);
     expect(res.status).toBe(409);
     expect(notifyConnectWhatsapp).not.toHaveBeenCalled();
@@ -115,7 +115,7 @@ describe('POST /api/admin/users/[id]/resend', () => {
 
   it('allows transactional welcome even when opted out', async () => {
     vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com', emailVerified: new Date('2026-01-01') } as never);
-    selectWhere.mockResolvedValue([{ id: 'u9', email: 'buyer@test.local', locale: 'en', marketingOptOutAt: new Date() }]);
+    selectWhere.mockResolvedValue([{ id: '00000000-0000-4000-8000-000000000009', email: 'buyer@test.local', locale: 'en', marketingOptOutAt: new Date() }]);
     const res = await POST(req({ kind: 'welcome' }), ctx);
     expect(res.status).toBe(200);
     expect(notifyWelcome).toHaveBeenCalled();

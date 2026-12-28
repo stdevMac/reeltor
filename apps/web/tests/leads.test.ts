@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
-import { AssignedRecordCollisionError, agentProfile, conversations, db, leads, listings, messages, organizations, orgMembers, users } from '@reeltor/db';
+import { AssignedRecordCollisionError, agentProfile, conversations, db, leads, listings, mergeLeads, messages, organizations, orgMembers, users } from '@reeltor/db';
 import {
   queryLeads,
   getLead,
+  getLeadEnrichments,
   upsertLead,
   PAGE_SIZE,
   type LeadCursor,
@@ -16,6 +17,7 @@ function rnd(): string {
 
 afterEach(async () => {
   await db.delete(leads);
+  await db.delete(conversations);
   await db.update(users).set({ activeOrgId: null });
   await db.delete(orgMembers);
   await db.delete(organizations);
@@ -98,6 +100,30 @@ describe('leads', () => {
     expect(row.state).toBe('qualified');
   });
 
+  it('an imported contact is not shown as a buyer who just wrote', async () => {
+    const userId = await seedAgent();
+    const lead = await upsertLead({
+      userId,
+      conversationId: null,
+      buyerJid: '5491122223333@s.whatsapp.net',
+      preferences: { source: 'import' },
+      state: 'soft',
+    });
+    expect(lead.lastMessageAt).toBeNull();
+  });
+
+  it('writes to the lead a merged contact now lives on', async () => {
+    const userId = await seedAgent();
+    const add = (buyerJid: string, preferences = {}) =>
+      upsertLead({ userId, conversationId: null, buyerJid, preferences, state: 'soft' });
+    const survivor = await add('a@s.whatsapp.net');
+    const merged = await add('b@s.whatsapp.net');
+    await mergeLeads({ survivorId: survivor.id, mergedId: merged.id, actorUserId: userId });
+    const updated = await add('b@s.whatsapp.net', { agentNotes: 'Wants a garage' });
+    expect(updated.id).toBe(survivor.id);
+    expect(updated.preferences.agentNotes).toBe('Wants a garage');
+  });
+
   it('upsertLead updates on (userId, buyerJid) conflict', async () => {
     const userId = await seedAgent();
     await upsertLead({
@@ -118,6 +144,47 @@ describe('leads', () => {
     expect(updated.preferences?.neighborhoods).toEqual(['Palermo']);
     expect(updated.state).toBe('qualified');
     expect((await queryLeads(userId, { q: '', filters: {}, sort: 'recency', cursor: null })).rows).toHaveLength(1);
+  });
+
+  it('keeps a teammate’s messages out of the list when only the assigned agent may read them', async () => {
+    const ownerId = await seedAgent();
+    const memberId = await seedAgent();
+    const orgId = randomUUID();
+    await db.insert(organizations).values({
+      id: orgId,
+      ownerUserId: ownerId,
+      name: 'Private threads',
+      slug: `private-threads-${orgId}`,
+      clientVisibility: 'assigned',
+    });
+    await db.insert(orgMembers).values([
+      { orgId, userId: ownerId, role: 'manager', status: 'active' },
+      { orgId, userId: memberId, role: 'agent', status: 'active' },
+    ]);
+    await db
+      .update(users)
+      .set({ activeOrgId: orgId })
+      .where(inArray(users.id, [ownerId, memberId]));
+    const [conv] = await db
+      .insert(conversations)
+      .values({ userId: memberId, orgId, buyerJid: 'private@s.whatsapp.net', mode: 'auto' })
+      .returning();
+    await db
+      .insert(messages)
+      .values({ conversationId: conv!.id, direction: 'in', bodyText: 'private text' });
+    const [lead] = await db
+      .insert(leads)
+      .values({ userId: memberId, orgId, buyerJid: conv!.buyerJid, conversationId: conv!.id })
+      .returning();
+
+    expect((await getLeadEnrichments(ownerId, [lead!])).get(lead!.id)).toMatchObject({
+      lastMessagePreview: null,
+      canOpenConversation: false,
+    });
+    expect((await getLeadEnrichments(memberId, [lead!])).get(lead!.id)).toMatchObject({
+      lastMessagePreview: 'private text',
+      canOpenConversation: true,
+    });
   });
 
   it('does not merge a Team lead assigned to another agent', async () => {
@@ -683,5 +750,30 @@ describe('leads buyer-name, search tokens, filters, sort, pagination', () => {
       state: 'soft',
     });
     expect(imported.conversationId).toBe(conversationId);
+  });
+
+  it('finds a buyer by name in any script, by formatted phone and by private note', async () => {
+    const userId = await seedAgent();
+    const add = async (buyerJid: string, name: string | null, preferences = {}) =>
+      upsertLead({
+        userId,
+        conversationId: name ? await seedConversation(userId, buyerJid, name) : null,
+        buyerJid,
+        preferences,
+        state: 'soft',
+      });
+    await add('5491122223333@s.whatsapp.net', 'José Núñez');
+    await add('web:1', 'محمد', { phone: '+5491144445555' });
+    await add('5491166667777@s.whatsapp.net', null, { agentNotes: 'Name: Lucía' });
+    const find = async (q: string) =>
+      (await queryLeads(userId, { q, filters: {}, sort: 'recency', cursor: null })).rows.map(
+        (r) => r.buyerJid,
+      );
+    expect(await find('jose nunez')).toEqual(['5491122223333@s.whatsapp.net']);
+    expect(await find('+54 9 11 2222-3333')).toEqual(['5491122223333@s.whatsapp.net']);
+    expect(await find('011 4444-5555')).toEqual(['web:1']);
+    expect(await find('(011) 4444-5555')).toEqual(['web:1']);
+    expect(await find('محمد')).toEqual(['web:1']);
+    expect(await find('lucia')).toEqual(['5491166667777@s.whatsapp.net']);
   });
 });

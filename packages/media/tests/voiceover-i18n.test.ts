@@ -13,6 +13,7 @@ import type { ListingMeta } from '../src/types';
 const meta: ListingMeta = {
   address: '123 Ocean Drive',
   price: 'USD 1,200,000',
+  operationType: 'sale',
   beds: 3,
   baths: 2,
   sqm: 180,
@@ -29,6 +30,13 @@ describe('localeToLang', () => {
 });
 
 describe('buildScriptFor', () => {
+  it.each([
+    ['en', 2.5, '2.5 bathrooms.'], ['es', 2.5, 'dos baños y medio.'], ['es', 1.5, 'un baño y medio.'], ['es', 2, 'dos baños.'],
+    ['pt', 2.5, 'dois banheiros e meio.'], ['pt', 1.5, 'um banheiro e meio.'],
+  ] as const)('says half baths in %s: %s', (lang, baths, said) => {
+    expect(buildScriptFor({ address: 'X', price: 'P', beds: 3, baths }, lang)).toContain(said);
+  });
+
   it('exposes exactly en, es, pt', () => {
     expect(SUPPORTED_LANGUAGES).toEqual(['en', 'es', 'pt']);
   });
@@ -65,6 +73,7 @@ describe('buildScriptFor', () => {
         address: 'Honduras 4800',
         city: 'Palermo Soho, CABA',
         price: 'ARS 24.500.000',
+        operationType: 'sale',
         currency: 'ARS',
         beds: 2,
         baths: 1,
@@ -75,7 +84,7 @@ describe('buildScriptFor', () => {
           'dos dormitorios, un baño. ' +
           'sesenta y ocho metros cuadrados. ' +
           'En venta por veinticuatro millones quinientos mil pesos. ' +
-          'Agendá una visita hoy.',
+          'Coordinemos una visita hoy.',
       );
     });
 
@@ -106,7 +115,7 @@ describe('buildScriptFor', () => {
     it('preserves a genuine 2-digit decimal (Spanish falls back to digits)', () => {
       // "12,5" is one-point-five, not a thousands group — must stay intact and
       // is read as digits rather than spelled.
-      const s = buildScriptFor({ address: 'X', price: 'USD 12,5' }, 'es');
+      const s = buildScriptFor({ address: 'X', price: 'USD 12,5', operationType: 'sale' }, 'es');
       expect(s).toContain('En venta por USD 12,5.');
     });
 
@@ -152,6 +161,7 @@ describe('Portuguese spells numbers out', () => {
       address: 'Honduras 4800',
       city: 'Palermo Soho, CABA',
       price: 'ARS 24.500.000',
+      operationType: 'sale',
       currency: 'ARS',
       beds: 2,
       baths: 1,
@@ -205,6 +215,33 @@ describe('stripDigitGrouping', () => {
   it('preserves a genuine 2-digit decimal', () => {
     expect(stripDigitGrouping('USD 12,5')).toBe('USD 12,5');
   });
+});
+
+describe('price sentence follows the operation', () => {
+  it.each([
+    ['en', 'rent', 'For rent at USD 1200 per month.'],
+    ['en', 'temporary', 'Short-term rental at USD 1200.'],
+    ['es', 'rent', 'En alquiler por mil doscientos dólares por mes.'],
+    ['es', 'temporary', 'En alquiler temporal por mil doscientos dólares.'],
+    ['es', undefined, 'Precio: mil doscientos dólares.'],
+    ['pt', 'rent', 'Para alugar por mil e duzentos dólares por mês.'],
+    ['pt', 'temporary', 'Aluguel por temporada por mil e duzentos dólares.'],
+    ['pt', undefined, 'Preço: mil e duzentos dólares.'],
+  ] as const)('%s / %s', async (lang, operationType, expected) => {
+    const { listingMeta } = await ingestFromUpload(
+      ['k'],
+      { address: 'X', price: 'USD 1,200', operationType },
+      lang,
+    );
+    const script = buildScriptFor(listingMeta, lang);
+    expect(script).toContain(expected);
+    expect(script).not.toMatch(/en venta|à venda|for sale/i);
+  });
+});
+
+it('narrates a size stored with decimals as a whole number', () => {
+  const s = buildScriptFor({ address: 'X', price: 'P', sqm: 102.19 }, 'es');
+  expect(s).toContain('ciento dos metros cuadrados.');
 });
 
 describe('listings without a price', () => {

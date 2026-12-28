@@ -29,15 +29,12 @@ describe('POST /api/listing-chat/contact column select', () => {
     expect(columns).not.toContain('agentProfile,');
   });
 
-  it('still selects listing identity, agent market, and notify fields', () => {
+  it('still selects listing identity and agent market', () => {
     const columns = listingSelect();
     expect(columns).toContain('listings.id');
     expect(columns).toContain('listings.userId');
     expect(columns).toContain('listings.orgId');
     expect(columns).toContain('agentProfile.market');
-    expect(columns).toContain('agentProfile.displayName');
-    expect(columns).toContain('users.email');
-    expect(columns).toContain('users.locale');
   });
 
   it('never loads replyToken, pendingDraft, or adReferral from conversations', () => {

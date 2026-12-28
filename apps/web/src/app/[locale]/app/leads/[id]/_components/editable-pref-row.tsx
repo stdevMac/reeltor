@@ -5,7 +5,7 @@ import { Pencil, Check } from '@phosphor-icons/react';
 import { Select } from '@/components/select';
 import { APP_EYEBROW, APP_INPUT } from '@/components/app-chrome';
 
-type FieldKind = 'number' | 'text' | 'select';
+type FieldKind = 'number' | 'amount' | 'text' | 'select';
 
 interface Option {
   value: string;
@@ -18,8 +18,12 @@ interface Props {
   rawValue: string; // string used to seed the input
   kind: FieldKind;
   options?: Option[]; // when kind === 'select'
+  /** A select without the empty choice. */
+  required?: boolean;
   numberMin?: number;
   numberMax?: number;
+  /** Smallest step of a number: 0.5 for baths. */
+  numberStep?: number;
   placeholder?: string;
   action: (formData: FormData) => Promise<void>;
   /** Show the value without edit controls (e.g. a teammate's lead). */
@@ -42,8 +46,10 @@ export function EditablePrefRow({
   rawValue,
   kind,
   options,
+  required = false,
   numberMin,
   numberMax,
+  numberStep = 1,
   placeholder,
   action,
   readOnly = false,
@@ -87,12 +93,22 @@ export function EditablePrefRow({
     }
   };
 
+  const submitInput = (input: HTMLInputElement) => {
+    // What a number field cannot read comes back empty, and empty erases.
+    if (input.validity.badInput) {
+      setError(true);
+      setEditing(false);
+      return;
+    }
+    submit(input.value);
+  };
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') {
       setEditing(false);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      submit(e.currentTarget.value);
+      submitInput(e.currentTarget);
     }
   };
 
@@ -129,7 +145,7 @@ export function EditablePrefRow({
             onChange={(e) => submit(e.currentTarget.value)}
             className="rounded-lg border border-white/[0.08] bg-surface-elevated py-1 pl-2.5 pr-8 text-sm text-neutral-100 outline-none transition-colors duration-150 ease-out focus:border-sand-300/60 focus-visible:ring-2 focus-visible:ring-sand-300/40"
           >
-            <option value="">—</option>
+            {!required && <option value="">—</option>}
             {options?.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
@@ -141,14 +157,14 @@ export function EditablePrefRow({
             ref={inputRef as React.RefObject<HTMLInputElement>}
             type={kind === 'number' ? 'number' : 'text'}
             aria-label={label}
-            inputMode={kind === 'number' ? 'numeric' : undefined}
+            inputMode={kind === 'amount' || (kind === 'number' && numberStep >= 1) ? 'numeric' : kind === 'number' ? 'decimal' : undefined}
             min={numberMin}
             max={numberMax}
-            step={kind === 'number' ? '1' : undefined}
+            step={kind === 'number' ? numberStep : undefined}
             defaultValue={rawValue}
             disabled={pending}
             placeholder={placeholder}
-            onBlur={(e) => submit(e.currentTarget.value)}
+            onBlur={(e) => submitInput(e.currentTarget)}
             onKeyDown={onKeyDown}
             className={`${APP_INPUT} py-1 tabular-nums`}
           />

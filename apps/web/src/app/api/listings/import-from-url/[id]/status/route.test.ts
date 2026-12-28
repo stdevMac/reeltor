@@ -28,7 +28,7 @@ describe('GET /api/listings/import-from-url/[id]/status', () => {
     });
 
     const res = await GET(new Request('http://localhost/api'), {
-      params: Promise.resolve({ id: 'import-1' }),
+      params: Promise.resolve({ id: '0b5f3f0e-3f58-4d4e-9d7f-1c2b3a4d5e6f' }),
     });
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -45,7 +45,7 @@ describe('GET /api/listings/import-from-url/[id]/status', () => {
       payload: { photoStatus: 'pending' },
     });
     const res = await GET(new Request('http://localhost/api'), {
-      params: Promise.resolve({ id: 'import-2' }),
+      params: Promise.resolve({ id: '0b5f3f0e-3f58-4d4e-9d7f-1c2b3a4d5e6f' }),
     });
     const body = await res.json();
     expect(body).toEqual({
@@ -63,7 +63,7 @@ describe('GET /api/listings/import-from-url/[id]/status', () => {
       payload: { photoStatus: null, failureCode: 'blocked_by_portal' },
     });
     const res = await GET(new Request('http://localhost/api'), {
-      params: Promise.resolve({ id: 'import-3' }),
+      params: Promise.resolve({ id: '0b5f3f0e-3f58-4d4e-9d7f-1c2b3a4d5e6f' }),
     });
     const body = await res.json();
     expect(body).toEqual({

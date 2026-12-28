@@ -21,6 +21,8 @@ export interface OpsSnapshot {
   waRunnerHeartbeatAt: string | null;
   /** When explicitly false, external messaging is disabled so missing messaging heartbeat is expected. */
   messagingEnabled?: boolean;
+  /** When explicitly false, no daily backup runs, so an old one is expected. */
+  backupScheduled?: boolean;
   backupHeartbeat: { at: string; offsite: boolean } | null;
   videosLast24h: { total: number; failed: number };
   importsLast24h: { source: string; total: number; failed: number }[];
@@ -95,25 +97,18 @@ export function evaluateOpsRules(s: OpsSnapshot): OpsAlertArgs[] {
     });
   }
 
-  // 3. Backups. A null heartbeat means no backup job reports here (the default
-  // self-hosted stack has none), so only a heartbeat that went stale alerts.
+  // 3. Backups. Only a daily backup that stopped alerts: with the profile off,
+  // a one-off run (install.sh makes one before upgrades) ages normally. A local-only
+  // backup is the default setup, so the Ops page shows it and nobody is emailed.
   const maxBackupAgeMs = numberEnv('OPS_ALERT_BACKUP_MAX_AGE_HOURS', 30) * 3_600_000;
   const backupAge = ageMs(s.now, s.backupHeartbeat?.at ?? null);
-  if (backupAge != null && backupAge > maxBackupAgeMs) {
+  if (s.backupScheduled !== false && backupAge != null && backupAge > maxBackupAgeMs) {
     out.push({
       rule: 'backup_stale',
       severity: 'critical',
       subject: 'postgres',
       detail:
         `newest verified backup is ${hours(backupAge)} old (threshold ${hours(maxBackupAgeMs)})`,
-    });
-  } else if (s.backupHeartbeat && !s.backupHeartbeat.offsite) {
-    out.push({
-      rule: 'backup_stale',
-      severity: 'critical',
-      subject: 'postgres',
-      detail:
-        'the newest backup is local-only: it lives on the same box as the database, so losing the box loses the customers and the backups together',
     });
   }
 

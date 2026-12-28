@@ -1,8 +1,10 @@
-import type { ListingScraper, ScrapedListing } from './types';
+import type { ListingScraper, NormalizedListing, RentPeriod, ScrapedListing } from './types';
+import { extractNextData } from './next-data';
+import { normalizeListing } from './normalize-listing';
 import { pinPhotoHosts, PHOTO_CDN_DOMAINS } from './pin-photo-host';
 import { fetchUnlockedHtml } from './web-unlocker';
 import { usableListingOrThrow } from './challenge';
-import { M2_TO_SQFT } from '@reeltor/listings/markets';
+import { sqftToM2 } from '@reeltor/listings/markets';
 import { urlHostInAllowlist } from './host-allowlist';
 
 const DUBIZZLE_HOSTS = ['dubizzle.com'] as const;
@@ -18,6 +20,17 @@ function asNumber(s: string | undefined): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
+/** Rents are yearly here unless the ad says how often they are paid. */
+function rentPeriod(payload: Record<string, unknown>): RentPeriod {
+  const said = Object.entries(payload)
+    .filter(([key]) => /period|frequency|rent_is_paid/i.test(key))
+    .map(([, value]) => JSON.stringify(value) ?? '')
+    .join(' ');
+  if (/month/i.test(said)) return 'month';
+  if (/week/i.test(said)) return 'week';
+  return /dai|day|night/i.test(said) ? 'day' : 'year';
+}
+
 export class DubizzleScraper implements ListingScraper {
   readonly source = 'dubizzle';
 
@@ -25,27 +38,18 @@ export class DubizzleScraper implements ListingScraper {
     return urlHostInAllowlist(url, DUBIZZLE_HOSTS);
   }
 
-  static parseHtml(html: string): ScrapedListing {
+  static parseHtml(html: string): NormalizedListing {
     const fromJson = DubizzleScraper.parseFromJson(html);
     const listing = fromJson ?? DubizzleScraper.parseFromDom(html);
     listing.photos = pinPhotoHosts(listing.photos, PHOTO_CDN_DOMAINS.dubizzle);
-    return listing;
+    return normalizeListing(listing);
   }
 
   private static parseFromJson(html: string): ScrapedListing | null {
-    const match = html.match(
-      /<script id="__NEXT_DATA__"[^>]*type="application\/json"[^>]*>([\s\S]*?)<\/script>/i,
-    );
-    if (!match?.[1]) return null;
+    const data = extractNextData(html);
+    if (!data) return null;
 
-    let data: Record<string, unknown>;
-    try {
-      data = JSON.parse(match[1].trim());
-    } catch {
-      return null;
-    }
-
-    const props = (data as Record<string, unknown>).props as Record<string, unknown> | undefined;
+    const props = data.props as Record<string, unknown> | undefined;
     const pageProps = props?.pageProps as Record<string, unknown> | undefined;
     const reduxWrapperActions = pageProps?.reduxWrapperActionsGIPP;
     if (!Array.isArray(reduxWrapperActions)) return null;
@@ -73,7 +77,7 @@ export class DubizzleScraper implements ListingScraper {
     const sizeRaw = payload.size;
     const m2 =
       typeof sizeRaw === 'number' && sizeRaw > 0
-        ? Math.round(sizeRaw / M2_TO_SQFT)
+        ? sqftToM2(sizeRaw)
         : undefined;
 
     const beds = asNumber(
@@ -116,8 +120,7 @@ export class DubizzleScraper implements ListingScraper {
       .filter((u): u is string => typeof u === 'string' && u.length > 0);
 
     // Operation type from the listing section, e.g. "property-for-rent" /
-    // "property-for-sale". Without it the app can't tell rent from sale (so a
-    // per-year rent price would be treated as a sale price).
+    // "property-for-sale". Without it the app can't tell rent from sale.
     const sectionSlug =
       typeof payload.section_slug === 'string' ? payload.section_slug.toLowerCase() : '';
     const operationType: ScrapedListing['operationType'] = /rent/.test(sectionSlug)
@@ -133,6 +136,7 @@ export class DubizzleScraper implements ListingScraper {
       operationType,
       priceCents,
       currency: priceCents != null ? (payloadCurrency ?? 'AED') : undefined,
+      pricePeriod: operationType === 'rent' ? rentPeriod(payload) : undefined,
       beds,
       baths,
       m2,
@@ -150,7 +154,7 @@ export class DubizzleScraper implements ListingScraper {
     };
   }
 
-  async scrape(url: string): Promise<ScrapedListing> {
+  async scrape(url: string): Promise<NormalizedListing> {
     const html = await fetchUnlockedHtml(url, {
       country: 'AE',
       languages: ['en-AE', 'en'],

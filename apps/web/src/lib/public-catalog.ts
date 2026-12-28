@@ -1,4 +1,5 @@
-import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { formatAreaUnit } from '@/lib/format-area';
+import { and, asc, desc, eq, gt, inArray, or, sql } from 'drizzle-orm';
 import {
   agentProfile,
   db,
@@ -14,7 +15,8 @@ import {
   resolveMarket,
   type MarketCode,
 } from '@reeltor/listings';
-import { defaultLocale } from '@reeltor/i18n';
+import { amenityLabels, defaultLocale, locales } from '@reeltor/i18n';
+import { amenityKey } from '@reeltor/i18n/amenities';
 import { publicCoverUrl, publicPhotoUrl } from '@/lib/public-cover';
 
 export interface PublicCatalogAgent {
@@ -130,6 +132,14 @@ export async function loadPublicAgents({
   const origin = normalizeOrigin(baseUrl);
   const capped = Math.min(Math.max(1, limit), 200);
 
+  const activeListingCount = sql<number>`(
+    SELECT count(*)::int FROM ${listings}
+    WHERE ${listings.userId} = ${agentProfile.userId}
+      AND ${listings.isPublished} = true
+      AND ${listings.status} = 'active'
+      AND ${listings.isSample} = false
+      AND ${listings.isDemo} = false
+  )`;
   const rows = await db
     .select({
       slug: agentProfile.slug,
@@ -146,22 +156,17 @@ export async function loadPublicAgents({
       instagramHandle: agentProfile.instagramHandle,
       tiktokHandle: agentProfile.tiktokHandle,
       updatedAt: agentProfile.updatedAt,
-      activeListingCount: sql<number>`(
-        SELECT count(*)::int FROM ${listings}
-        WHERE ${listings.userId} = ${agentProfile.userId}
-          AND ${listings.isPublished} = true
-          AND ${listings.status} = 'active'
-          AND ${listings.isSample} = false
-          AND ${listings.isDemo} = false
-      )`,
+      activeListingCount,
     })
     .from(agentProfile)
     .innerJoin(users, eq(users.id, agentProfile.userId))
-    .where(eq(users.isDemo, false))
+    .where(
+      and(eq(users.isDemo, false), sql`trim(${agentProfile.displayName}) <> ''`),
+    )
+    .orderBy(desc(activeListingCount), asc(agentProfile.displayName))
     .limit(capped);
 
   return rows
-    .filter((r) => r.displayName.trim().length > 0)
     .sort(
       (a, b) =>
         b.activeListingCount - a.activeListingCount ||
@@ -187,62 +192,69 @@ export async function loadPublicAgents({
     }));
 }
 
+/** Searching happens on the projected rows, so all are read, this many at a time. */
+const CATALOG_BATCH = 1_000;
+
 export async function loadPublicListings({
   baseUrl,
-  locale = defaultLocale,
+  locale: requestedLocale,
   filters = {},
   includePhotos = false,
   idOrSlug,
 }: {
   baseUrl: string;
+  /** Titles are English unless one is asked for; links need one either way. */
   locale?: string;
   filters?: PublicCatalogSearchFilters;
   includePhotos?: boolean;
   /** Only rows whose id, public slug or workspace slug is exactly this. */
   idOrSlug?: string;
 }): Promise<{ items: PublicCatalogListing[]; total: number }> {
+  const locale = requestedLocale ?? defaultLocale;
   const origin = normalizeOrigin(baseUrl);
   const limit = Math.min(Math.max(1, filters.limit ?? 50), 100);
   const offset = Math.max(0, filters.offset ?? 0);
 
-  const rows = await db
-    .select({
-      listing: listings,
-      agentSlug: agentProfile.slug,
-      agentDisplayName: agentProfile.displayName,
-      agentCity: agentProfile.city,
-      agentSpecialty: agentProfile.specialty,
-      agentMarket: agentProfile.market,
-      coverR2Key: sql<string | null>`(
-        select coalesce(lp.touched_up_r2_key, lp.r2_key)
-        from ${listingPhotos} as lp
-        where lp.listing_id = ${sql.raw('"listings"."id"')}
-          and lp.is_public = true
-        order by lp.order_index asc
-        limit 1
-      )`,
-    })
-    .from(listings)
-    .innerJoin(agentProfile, eq(agentProfile.userId, listings.userId))
-    .innerJoin(users, eq(users.id, listings.userId))
-    .where(
-      and(
-        eq(listings.isPublished, true),
-        eq(listings.status, 'active'),
-        eq(listings.isSample, false),
-        eq(listings.isDemo, false),
-        eq(users.isDemo, false),
-        idOrSlug
-          ? or(
-              eq(listings.publicSlug, idOrSlug),
-              eq(listings.slug, idOrSlug),
-              UUID_RE.test(idOrSlug) ? eq(listings.id, idOrSlug) : undefined,
-            )
-          : undefined,
-      ),
-    )
-    .orderBy(desc(listings.updatedAt))
-    .limit(500);
+  const loadBatch = (afterId: string | undefined) =>
+    db
+      .select({
+        listing: listings,
+        agentSlug: agentProfile.slug,
+        agentDisplayName: agentProfile.displayName,
+        agentCity: agentProfile.city,
+        agentSpecialty: agentProfile.specialty,
+        agentMarket: agentProfile.market,
+        coverR2Key: sql<string | null>`(
+          select coalesce(lp.touched_up_r2_key, lp.r2_key)
+          from ${listingPhotos} as lp
+          where lp.listing_id = ${sql.raw('"listings"."id"')}
+            and lp.is_public = true
+          order by lp.order_index asc
+          limit 1
+        )`,
+      })
+      .from(listings)
+      .innerJoin(agentProfile, eq(agentProfile.userId, listings.userId))
+      .innerJoin(users, eq(users.id, listings.userId))
+      .where(
+        and(
+          eq(listings.isPublished, true),
+          eq(listings.status, 'active'),
+          eq(listings.isSample, false),
+          eq(listings.isDemo, false),
+          eq(users.isDemo, false),
+          afterId ? gt(listings.id, afterId) : undefined,
+          idOrSlug
+            ? or(
+                eq(listings.publicSlug, idOrSlug),
+                eq(listings.slug, idOrSlug),
+                UUID_RE.test(idOrSlug) ? eq(listings.id, idOrSlug) : undefined,
+              )
+            : undefined,
+        ),
+      )
+      .orderBy(asc(listings.id))
+      .limit(CATALOG_BATCH);
 
   const q = filters.query?.trim().toLowerCase() ?? '';
   const cityFilter = filters.city?.trim().toLowerCase() ?? '';
@@ -252,145 +264,168 @@ export async function loadPublicListings({
   const agentFilter = filters.agentSlug?.trim().toLowerCase() ?? '';
   const currencyFilter = filters.currency?.trim().toUpperCase() ?? '';
 
-  const filtered = rows
-    .filter(({ listing }) => isPublicListingVisible(listing))
-    .map((row) => {
-      const pub = projectPublic(row.listing);
-      const market = resolveMarket(pub.market, row.agentMarket);
-      const areaUnit = getMarketProfile(market).areaUnit;
-      const title = publicListingTitle(pub);
-      const price =
-        pub.priceCents !== null ? Math.round(pub.priceCents) / 100 : null;
-      const canonicalUrl = `${origin}${canonicalListingPath(
-        locale,
-        row.agentSlug,
-        pub.slug,
-        pub.publicSlug,
-      )}`;
-      const coverImageUrl = row.coverR2Key
-        ? `${origin}${publicCoverUrl(pub.id, row.coverR2Key, 960)}`
-        : null;
+  const toMatches = (rows: Awaited<ReturnType<typeof loadBatch>>) =>
+    rows
+      .filter(({ listing }) => isPublicListingVisible(listing))
+      .map((row) => {
+        const pub = projectPublic(row.listing);
+        const market = resolveMarket(pub.market, row.agentMarket);
+        const areaUnit = getMarketProfile(market).areaUnit;
+        const title = publicListingTitle(pub, requestedLocale);
+        const price =
+          pub.priceCents !== null ? Math.round(pub.priceCents) / 100 : null;
+        const canonicalUrl = `${origin}${canonicalListingPath(
+          locale,
+          row.agentSlug,
+          pub.slug,
+          pub.publicSlug,
+        )}`;
+        const coverImageUrl = row.coverR2Key
+          ? `${origin}${publicCoverUrl(pub.id, row.coverR2Key, 960)}`
+          : null;
 
-      return {
-        id: pub.id,
-        slug: pub.slug,
-        publicSlug: pub.publicSlug,
-        title,
-        status: pub.status,
-        operationType: pub.operationType ?? null,
-        propertyType: pub.propertyType ?? null,
-        priceCents: pub.priceCents,
-        price,
-        currency: pub.currency ?? 'USD',
-        beds: pub.beds,
-        baths: pub.baths,
-        m2: pub.m2,
-        m2Covered: pub.m2Covered,
-        areaUnit,
-        parkingSpots: pub.parkingSpots,
-        floor: pub.floor,
-        age: pub.age,
-        orientation: pub.orientation,
-        disposition: pub.disposition,
-        neighborhood: pub.neighborhood,
-        addressPublicPart: pub.addressPublicPart,
-        city: row.agentCity ?? null,
-        market,
-        lat: pub.lat,
-        lng: pub.lng,
-        amenities: pub.amenities ?? [],
-        fees: pub.fees ?? [],
-        description: pub.descriptionLong,
-        acceptsViewings: pub.acceptsViewings,
-        coverImageUrl,
-        photoUrls: coverImageUrl ? [coverImageUrl] : [],
-        canonicalUrl,
-        bookingUrl:
-          pub.acceptsViewings && pub.publicSlug
-            ? `${origin}/${locale}/p/${pub.publicSlug}/book`
-            : null,
-        markdownUrl: pub.publicSlug
-          ? `${origin}/api/public/listings/${encodeURIComponent(pub.publicSlug)}/markdown`
-          : null,
-        agent: {
-          slug: row.agentSlug,
-          displayName: row.agentDisplayName,
+        const item = {
+          id: pub.id,
+          slug: pub.slug,
+          publicSlug: pub.publicSlug,
+          title,
+          status: pub.status,
+          operationType: pub.operationType ?? null,
+          propertyType: pub.propertyType ?? null,
+          priceCents: pub.priceCents,
+          price,
+          currency: pub.currency ?? getMarketProfile(market).defaultCurrency,
+          beds: pub.beds,
+          baths: pub.baths,
+          // Unrounded: rounding before converting to ft² gives a size nobody typed.
+          m2: pub.m2,
+          m2Covered: pub.m2Covered,
+          areaUnit,
+          parkingSpots: pub.parkingSpots,
+          floor: pub.floor,
+          age: pub.age,
+          orientation: pub.orientation,
+          disposition: pub.disposition,
+          neighborhood: pub.neighborhood,
+          addressPublicPart: pub.addressPublicPart,
           city: row.agentCity ?? null,
-          specialty: row.agentSpecialty ?? null,
-          profileUrl: `${origin}/${locale}/u/${row.agentSlug}`,
-        },
-        publishedAt: row.listing.publishedAt?.toISOString() ?? null,
-        updatedAt: row.listing.updatedAt.toISOString(),
-      } satisfies PublicCatalogListing;
-    })
-    .filter((item) => {
-      if (agentFilter && item.agent.slug.toLowerCase() !== agentFilter) return false;
-      if (opFilter && (item.operationType ?? '').toLowerCase() !== opFilter) return false;
-      if (typeFilter && (item.propertyType ?? '').toLowerCase() !== typeFilter) return false;
-      if (currencyFilter && item.currency.toUpperCase() !== currencyFilter) return false;
-      if (cityFilter && !(item.city ?? '').toLowerCase().includes(cityFilter)) return false;
-      if (
-        neighborhoodFilter &&
-        !(item.neighborhood ?? '').toLowerCase().includes(neighborhoodFilter)
-      ) {
-        return false;
-      }
-      if (
-        typeof filters.minPrice === 'number' &&
-        Number.isFinite(filters.minPrice) &&
-        (item.price === null || item.price < filters.minPrice)
-      ) {
-        return false;
-      }
-      if (
-        typeof filters.maxPrice === 'number' &&
-        Number.isFinite(filters.maxPrice) &&
-        (item.price === null || item.price > filters.maxPrice)
-      ) {
-        return false;
-      }
-      if (
-        typeof filters.minBeds === 'number' &&
-        Number.isFinite(filters.minBeds) &&
-        (item.beds === null || item.beds < filters.minBeds)
-      ) {
-        return false;
-      }
-      if (
-        typeof filters.minBaths === 'number' &&
-        Number.isFinite(filters.minBaths) &&
-        (item.baths === null || item.baths < filters.minBaths)
-      ) {
-        return false;
-      }
-      if (
-        typeof filters.minM2 === 'number' &&
-        Number.isFinite(filters.minM2) &&
-        (item.m2 === null || item.m2 < filters.minM2)
-      ) {
-        return false;
-      }
-      if (filters.acceptsViewings === true && !item.acceptsViewings) return false;
-      if (q) {
-        const haystack = [
-          item.title,
-          item.neighborhood,
-          item.city,
-          item.addressPublicPart,
-          item.propertyType,
-          item.operationType,
-          item.disposition,
-          item.description,
-          item.agent.displayName,
-          ...item.amenities,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
-      return true;
-    });
+          market,
+          lat: pub.lat,
+          lng: pub.lng,
+          amenities: amenityLabels(pub.amenities, requestedLocale ?? 'en'),
+          fees: pub.fees ?? [],
+          description: pub.descriptionLong,
+          acceptsViewings: pub.acceptsViewings,
+          coverImageUrl,
+          photoUrls: coverImageUrl ? [coverImageUrl] : [],
+          canonicalUrl,
+          bookingUrl:
+            pub.acceptsViewings && pub.publicSlug
+              ? `${origin}/${locale}/p/${pub.publicSlug}/book`
+              : null,
+          markdownUrl: pub.publicSlug
+            ? `${origin}/api/public/listings/${encodeURIComponent(pub.publicSlug)}/markdown`
+            : null,
+          agent: {
+            slug: row.agentSlug,
+            displayName: row.agentDisplayName,
+            city: row.agentCity ?? null,
+            specialty: row.agentSpecialty ?? null,
+            profileUrl: `${origin}/${locale}/u/${row.agentSlug}`,
+          },
+          publishedAt: row.listing.publishedAt?.toISOString() ?? null,
+          updatedAt: row.listing.updatedAt.toISOString(),
+        } satisfies PublicCatalogListing;
+        return { item, storedAmenities: pub.amenities ?? [] };
+      })
+      .filter(({ item, storedAmenities }) => {
+        if (agentFilter && item.agent.slug.toLowerCase() !== agentFilter) return false;
+        if (opFilter && (item.operationType ?? '').toLowerCase() !== opFilter) return false;
+        if (typeFilter && (item.propertyType ?? '').toLowerCase() !== typeFilter) return false;
+        if (currencyFilter && item.currency.toUpperCase() !== currencyFilter) return false;
+        if (cityFilter && !(item.city ?? '').toLowerCase().includes(cityFilter)) return false;
+        if (
+          neighborhoodFilter &&
+          !(item.neighborhood ?? '').toLowerCase().includes(neighborhoodFilter)
+        ) {
+          return false;
+        }
+        if (
+          typeof filters.minPrice === 'number' &&
+          Number.isFinite(filters.minPrice) &&
+          (item.price === null || item.price < filters.minPrice)
+        ) {
+          return false;
+        }
+        if (
+          typeof filters.maxPrice === 'number' &&
+          Number.isFinite(filters.maxPrice) &&
+          (item.price === null || item.price > filters.maxPrice)
+        ) {
+          return false;
+        }
+        if (
+          typeof filters.minBeds === 'number' &&
+          Number.isFinite(filters.minBeds) &&
+          (item.beds === null || item.beds < filters.minBeds)
+        ) {
+          return false;
+        }
+        if (
+          typeof filters.minBaths === 'number' &&
+          Number.isFinite(filters.minBaths) &&
+          (item.baths === null || item.baths < filters.minBaths)
+        ) {
+          return false;
+        }
+        if (
+          typeof filters.minM2 === 'number' &&
+          Number.isFinite(filters.minM2) &&
+          (item.m2 === null || item.m2 < filters.minM2)
+        ) {
+          return false;
+        }
+        if (filters.acceptsViewings === true && !item.acceptsViewings) return false;
+        if (q) {
+          const haystack = [
+            item.title,
+            item.neighborhood,
+            item.city,
+            item.addressPublicPart,
+            item.propertyType,
+            item.operationType,
+            item.disposition,
+            item.description,
+            item.agent.displayName,
+            // The stored words too: a listing says "Alberca", a buyer "pool".
+            ...storedAmenities,
+            ...locales.flatMap((l) => amenityLabels(storedAmenities, l)),
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          const askedAmenity = amenityKey(q);
+          const hasAmenity =
+            askedAmenity !== null &&
+            storedAmenities.some((a) => amenityKey(a) === askedAmenity);
+          if (!hasAmenity && !haystack.includes(q)) return false;
+        }
+        return true;
+      })
+      .map(({ item }) => item);
+
+  const filtered: PublicCatalogListing[] = [];
+  let afterId: string | undefined;
+  for (;;) {
+    const rows = await loadBatch(afterId);
+    filtered.push(...toMatches(rows));
+    if (rows.length < CATALOG_BATCH) break;
+    afterId = rows.at(-1)!.listing.id;
+  }
+  filtered.sort(
+    (a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id),
+  );
 
   const page = filtered.slice(offset, offset + limit);
 
@@ -429,7 +464,7 @@ export async function loadPublicListings({
 export async function loadPublicListingBySlug({
   slug,
   baseUrl,
-  locale = defaultLocale,
+  locale,
 }: {
   slug: string;
   baseUrl: string;
@@ -460,8 +495,8 @@ export function renderListingMarkdown(
   const areaLine =
     listing.m2 !== null
       ? listing.areaUnit === 'sqft'
-        ? `${Math.round(listing.m2 * 10.7639)} sq ft (${listing.m2} m2)`
-        : `${listing.m2} m2`
+        ? `${formatAreaUnit(listing.m2, 'sqft', 'en')} (${formatAreaUnit(listing.m2, 'm2', 'en')})`
+        : formatAreaUnit(listing.m2, 'm2', 'en')
       : null;
 
   const facts: string[] = [
@@ -576,7 +611,7 @@ export function buildRssFeed({
         item.operationType ? item.operationType.toUpperCase() : null,
         item.beds !== null ? `${item.beds} bed` : null,
         item.baths !== null ? `${item.baths} bath` : null,
-        item.m2 !== null ? `${item.m2} m2` : null,
+        item.m2 !== null ? formatAreaUnit(item.m2, item.areaUnit, 'en') : null,
         item.neighborhood,
         item.city,
         item.description,

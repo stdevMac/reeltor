@@ -89,7 +89,7 @@ describe('PUT /api/uploads/[token]', () => {
       key,
       contentType: 'image/jpeg',
       maxBytes: 128,
-      intentToken: 'tok-1',
+      intentToken: crypto.randomUUID(),
     });
     const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 

@@ -13,6 +13,7 @@ export const BELL_NOTIFICATION_KINDS = [
   'member_left',
   'cap_reached',
   'lead_unclaimed',
+  'lead_assigned',
   'lead_dormant_warning',
   'lead_matches_listing',
 ] as const;

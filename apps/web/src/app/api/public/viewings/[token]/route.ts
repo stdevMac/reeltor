@@ -10,6 +10,10 @@ import {
   users,
 } from '@reeltor/db';
 import { cancelViewingByBuyerToken } from '@reeltor/scheduling';
+import { viewingLabelForBuyer } from '@reeltor/listings';
+import { viewingLink } from '@reeltor/storage-notify/notify';
+import { env } from '@/env';
+import { pickLeadLocale } from '@/lib/first-lead';
 import { checkRateLimit, clientIpFromHeaders } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
@@ -18,6 +22,11 @@ interface Ctx {
   params: Promise<{ token: string }>;
 }
 const TOKEN_RE = /^[0-9a-f]{32}$/;
+const FALLBACK_BUYER = {
+  en: 'A buyer',
+  'es-AR': 'Un comprador',
+  'pt-BR': 'Um comprador',
+} as const;
 // Rescheduling is a cancel plus a fresh booking on the public page, so the API
 // surface stays one verb. The page links straight to /p/<slug>/book afterwards.
 const Body = z.object({ action: z.literal('cancel') });
@@ -54,22 +63,25 @@ export async function POST(req: Request, ctx: Ctx) {
       executor: tx,
       onCancelled: async (viewing, executor) => {
         const [profile] = await tx
-          .select({ timezone: agentProfile.timezone })
+          .select({
+            timezone: agentProfile.timezone,
+            displayName: agentProfile.displayName,
+          })
           .from(agentProfile)
           .where(eq(agentProfile.userId, viewing.userId))
           .limit(1);
         const [owner] = await tx
-          .select({ locale: users.locale })
+          .select({ locale: users.locale, email: users.email })
           .from(users)
           .where(eq(users.id, viewing.userId))
           .limit(1);
         const [listing] = viewing.listingId
           ? await tx
-              .select({ label: listings.addressPublicPart })
+              .select()
               .from(listings)
               .where(eq(listings.id, viewing.listingId))
               .limit(1)
-          : [{ label: null as string | null }];
+          : [];
         const [convo] = viewing.conversationId
           ? await tx
               .select({ buyerLocale: conversations.buyerLocale })
@@ -77,9 +89,10 @@ export async function POST(req: Request, ctx: Ctx) {
               .where(eq(conversations.id, viewing.conversationId))
               .limit(1)
           : [{ buyerLocale: null as string | null }];
+        const agentLocale = pickLeadLocale(owner?.locale);
         // Buyer-facing acknowledgement (reason 'buyer' so the copy does not
-        // claim the listing is gone) plus an agent ping so they learn about it
-        // without opening the app.
+        // claim the listing is gone) plus an agent email so they do not travel
+        // to a visit nobody is coming to. Its .ics removes the calendar event.
         await insertOutbox(executor, {
           topic: 'viewing-notification',
           dedupeKey: `viewing-decision_${viewing.id}_cancelled`,
@@ -94,11 +107,54 @@ export async function POST(req: Request, ctx: Ctx) {
               decision: 'cancelled',
               cancelReason: 'buyer',
               startAtIso: viewing.startAt.toISOString(),
-              listingLabel: listing?.label ?? null,
+              listingLabel: listing
+                ? viewingLabelForBuyer(
+                    listing,
+                    false,
+                    convo?.buyerLocale ?? owner?.locale,
+                  )
+                : null,
               agentTimezone: profile?.timezone ?? null,
               locale: owner?.locale ?? null,
               buyerLocale: convo?.buyerLocale ?? null,
             },
+            ...(owner?.email
+              ? {
+                  email: {
+                    to: owner.email,
+                    agentDisplayName: profile?.displayName?.trim() || 'there',
+                    agentLocale,
+                    buyerName:
+                      viewing.buyerName?.trim() || FALLBACK_BUYER[agentLocale],
+                    whenText: new Intl.DateTimeFormat(agentLocale, {
+                      timeZone: profile?.timezone ?? 'UTC',
+                      weekday: 'short',
+                      day: 'numeric',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      hour12: false,
+                    }).format(viewing.startAt),
+                    listingLabel: listing?.addressPublicPart || null,
+                    inboxHref: viewingLink(
+                      env.APP_URL,
+                      agentLocale,
+                      viewing.startAt,
+                    ),
+                    calendar: {
+                      viewingId: viewing.id,
+                      startAtIso: viewing.startAt.toISOString(),
+                      endAtIso: viewing.endAt.toISOString(),
+                      method: 'CANCEL',
+                      sequence: 1,
+                    },
+                  },
+                  emailDelivery: {
+                    state: 'pending',
+                    idempotencyKey: `viewing-cancel-ics_${viewing.id}`,
+                  },
+                }
+              : {}),
           },
         });
         await insertOutbox(executor, {

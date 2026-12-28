@@ -68,6 +68,9 @@ with runtime `{brand}` substitution from `GET /api/instance`.
 - **Navigation chrome**: 3 clean sidebar sections (Core workflow, Channels &
   Growth, Workspace & Settings) plus a single dismissible Setup Checklist on the
   dashboard.
+- **Forms with a server action**: a refused save returns `{ error }`, it does not
+  redirect: Next rebuilds the form after a redirect and what was typed is lost. Use
+  `useSaveForm` (`src/lib/use-save-form.ts`) or `SaveForm`.
 - **i18n**: All user-facing strings live in `packages/i18n` across `en`,
   `es-AR`, and `pt-BR`. Never hardcode `"Realtor"` in UI strings—use `{brand}`
   placeholders so runtime white-labeling updates every surface automatically.

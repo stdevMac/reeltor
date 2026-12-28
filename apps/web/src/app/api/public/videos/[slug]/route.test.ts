@@ -149,6 +149,20 @@ describe('GET /api/public/videos/[slug] — rate limit (M-4 / Task 2.4)', () => 
     expect(res.status).toBe(200);
   });
 
+  it('titles the listing in the requested language', async () => {
+    await seedReady('pub-locale');
+    const title = async (query: string) => {
+      const res = await GET(
+        new Request(`http://localhost/api/public/videos/pub-locale${query}`),
+        { params: Promise.resolve({ slug: 'pub-locale' }) },
+      );
+      return (await res.json()).listing.address;
+    };
+    expect(await title('?locale=es-AR')).toBe('Departamento en Palermo');
+    expect(await title('')).toBe('Apartment in Palermo');
+    expect(await title('?locale=xx')).toBe('Apartment in Palermo');
+  });
+
   it('404s when the listing is active but unpublished', async () => {
     const slug = 'pub-unpublished';
     const [u] = await db

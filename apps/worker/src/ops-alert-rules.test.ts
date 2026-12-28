@@ -73,12 +73,19 @@ describe('evaluateOpsRules', () => {
     expect(alerts.map((a) => a.rule)).toContain('backup_stale');
   });
 
-  it('fires when a backup exists but never left the box', () => {
+  it('stays quiet about an old one-off backup when no daily backup runs', () => {
+    const backupHeartbeat = { at: new Date(NOW - 720 * 3600_000).toISOString(), offsite: false };
+    expect(evaluateOpsRules(snapshot({ backupHeartbeat, backupScheduled: false }))).toEqual([]);
+    expect(
+      evaluateOpsRules(snapshot({ backupHeartbeat, backupScheduled: true })).map((a) => a.rule),
+    ).toEqual(['backup_stale']);
+  });
+
+  it('does not email the default setup about a fresh local-only backup', () => {
     const alerts = evaluateOpsRules(
       snapshot({ backupHeartbeat: { at: new Date(NOW - 2 * 3600_000).toISOString(), offsite: false } }),
     );
-    const a = alerts.find((x) => x.rule === 'backup_stale');
-    expect(a?.detail).toMatch(/local-only/i);
+    expect(alerts.map((a) => a.rule)).not.toContain('backup_stale');
   });
 
   it('fires on a video failure spike above the rate, ignoring tiny samples', () => {

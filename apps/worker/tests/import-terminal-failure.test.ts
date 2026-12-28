@@ -138,7 +138,6 @@ describe('handlePhotoTerminalFailure (W3a)', () => {
     expect(notify).toHaveBeenCalledWith(
       expect.objectContaining({
         to: user.email,
-        reason: 'job stalled more than allowable limit',
       }),
     );
   });
@@ -250,23 +249,22 @@ describe('handleScrapeTerminalFailure (W3a)', () => {
       .where(eq(dbm.listingImports.id, importId));
     expect(row?.status).toBe('failed');
     expect(row?.error).toBe('job stalled more than allowable limit');
+    expect(row?.payload).toEqual({ failureCode: 'unknown' });
     expect(notify).toHaveBeenCalledTimes(1);
     expect(notify).toHaveBeenCalledWith(
       expect.objectContaining({
         to: user.email,
         sourceUrl,
-        reason: 'job stalled more than allowable limit',
       }),
     );
   });
 
-  it('does not re-notify when import is already failed (processScrapeListing path)', async () => {
+  it('does not re-notify when import is already failed', async () => {
     const user = await seedUser();
     const importId = await seedImport(user.id, {
       status: 'failed',
       payload: {},
     });
-    // Pre-set error from processScrapeListing catch.
     await dbm.db
       .update(dbm.listingImports)
       .set({ error: 'scrape timeout' })

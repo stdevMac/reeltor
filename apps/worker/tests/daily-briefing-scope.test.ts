@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import { resolveWorkerTestDatabaseUrl } from './worker-test-database-url.js';
 
 process.env.DATABASE_URL = resolveWorkerTestDatabaseUrl();
@@ -251,6 +251,35 @@ describe('default daily briefing workspace scope', () => {
     expect(
       result.todayViewings.map((item) => item.listingLabel).sort(),
     ).toEqual(['Agent Team', 'Manager Team']);
+  });
+
+  it('does not count a merged duplicate as a new lead', async () => {
+    const { agent } = await seedBriefingWorkspace();
+    const [lead] = await dbm.db
+      .select()
+      .from(dbm.leads)
+      .where(and(eq(dbm.leads.userId, agent.id), isNotNull(dbm.leads.orgId)));
+    await dbm.db.insert(dbm.leads).values({
+      userId: agent.id,
+      orgId: lead!.orgId,
+      buyerJid: 'merged-duplicate@s.whatsapp.net',
+      mergedIntoLeadId: lead!.id,
+      createdAt: lead!.createdAt,
+    });
+    const result = await dbBriefingDeps().getContent(agent.id, BRIEFING_WINDOW);
+    expect(result.newLeads).toBe(1);
+  });
+
+  it('hides teammates’ buyers from a manager when only the assigned agent may see them', async () => {
+    const { manager } = await seedBriefingWorkspace();
+    await dbm.db
+      .update(dbm.organizations)
+      .set({ leadVisibility: 'assigned', clientVisibility: 'assigned' })
+      .where(eq(dbm.organizations.ownerUserId, manager.id));
+    const result = await dbBriefingDeps().getContent(manager.id, BRIEFING_WINDOW);
+    expect(result.newLeads).toBe(1);
+    expect(result.newMessages).toBe(1);
+    expect(result.todayViewings.map((item) => item.buyerName)).toEqual(['Manager buyer']);
   });
 
   it('gives a Team viewer the same read-only org aggregate', async () => {

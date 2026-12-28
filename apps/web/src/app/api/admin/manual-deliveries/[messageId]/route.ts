@@ -7,6 +7,7 @@ import {
   ManualDeliveryOperatorTokenLostError,
   reconcileManualDeliveryOperator,
 } from '@/lib/manual-delivery-operator';
+import { isUuid } from '@/lib/uuid';
 
 const Body = z
   .discriminatedUnion('outcome', [
@@ -35,6 +36,7 @@ export async function GET(
   const guard = await adminGuard();
   if ('response' in guard) return guard.response;
   const { messageId } = await context.params;
+  if (!isUuid(messageId)) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   return NextResponse.json(await getManualDeliveryOperatorStatus(messageId));
 }
 
@@ -49,6 +51,7 @@ export async function POST(
     return NextResponse.json({ error: 'invalid_reconciliation' }, { status: 400 });
   }
   const { messageId } = await context.params;
+  if (!isUuid(messageId)) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   const status = await getManualDeliveryOperatorStatus(messageId);
   if (status.state !== 'in_flight' && status.state !== 'delivery_unknown') {
     return NextResponse.json({ error: 'not_reconcilable' }, { status: 409 });

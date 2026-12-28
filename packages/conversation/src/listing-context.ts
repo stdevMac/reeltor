@@ -1,4 +1,5 @@
 import type { Listing } from '@reeltor/db';
+import { amenityLabels } from '@reeltor/i18n';
 import { isFieldPublic, projectPublic, publicListingTitle, getMarketProfile, M2_TO_SQFT } from '@reeltor/listings';
 import { formatFee, formatListingPrice } from './format-currency';
 import type { ListingContext } from './build-prompt';
@@ -13,18 +14,6 @@ const OPERATION_LABEL: Record<string, string> = {
 export interface ListingContextOpts {
   /** Raw agent_profile.rental_requirements jsonb (unvalidated). */
   agentRentalRequirements?: unknown;
-  /**
-   * Transport the buyer is reaching the AI through. 'whatsapp' (default) is the
-   * agent's own paired number — a trusted surface where the AI may ground on
-   * the listing's CONFIDENTIAL notes (it must still never repeat them). 'web'
-   * is the public on-listing page: an anonymous visitor talking to a
-   * third-party LLM. CV-c (M5/L30): on 'web' the confidential notes are NEVER
-   * injected — a prompt-injection bypass on a public surface must not be able
-   * to leak seller-confidential notes to a buyer. Defense-in-depth, not the
-   * sole protection (the prompt instruction + the runtime overlap backstop in
-   * the handler also guard the WhatsApp path).
-   */
-  channel?: 'whatsapp' | 'web';
 }
 
 /**
@@ -33,6 +22,9 @@ export interface ListingContextOpts {
  * visibility) and a null-guard. `locale` is the buyer's chat locale mapped to a
  * BCP-47 tag (es-AR / pt-BR / en) so prices and expensas group digits the way
  * the buyer expects; it defaults to es-AR since most callers are LATAM agents.
+ *
+ * `listing.notes` (the agent's internal notes) is deliberately left out: anything
+ * the model can read, a buyer can talk it into repeating.
  */
 export function buildListingContext(
   listing: Listing,
@@ -47,7 +39,8 @@ export function buildListingContext(
   // instructs the buyer) in the market's customary unit. US default when null.
   const sqft = getMarketProfile(listing.market).areaUnit === 'sqft';
   const areaUnit = sqft ? 'ft²' : 'm²';
-  const toArea = (m2: number) => (sqft ? Math.round(m2 * M2_TO_SQFT) : m2);
+  const toArea = (m2: number) =>
+    sqft ? Math.round(m2 * M2_TO_SQFT) : Math.round(m2 * 10) / 10;
 
   if (isFieldPublic('addressPublicPart', fv) && listing.addressPublicPart) {
     lines.push(`- area: ${listing.addressPublicPart}`);
@@ -69,7 +62,12 @@ export function buildListingContext(
     listing.priceCents !== undefined
   ) {
     lines.push(
-      `- price: ${formatListingPrice(listing.priceCents, listing.currency ?? 'USD', locale)}`,
+      `- price: ${formatListingPrice(
+        listing.priceCents,
+        listing.currency ?? 'USD',
+        locale,
+        isFieldPublic('operationType', fv) ? listing.operationType : null,
+      )}`,
     );
   }
   if (isFieldPublic('fees', fv) && listing.fees?.length) {
@@ -108,7 +106,7 @@ export function buildListingContext(
     lines.push(`- disposition: ${listing.disposition}`);
   }
   if (isFieldPublic('amenities', fv) && listing.amenities.length > 0) {
-    lines.push(`- amenities: ${listing.amenities.join(', ')}`);
+    lines.push(`- amenities: ${amenityLabels(listing.amenities, locale).join(', ')}`);
   }
   if (isFieldPublic('descriptionLong', fv) && listing.descriptionLong) {
     lines.push(`- description: ${listing.descriptionLong}`);
@@ -116,22 +114,15 @@ export function buildListingContext(
 
   const effectiveReqs = resolveRentalRequirements(listing, opts.agentRentalRequirements);
 
-  // CV-c (M5/L30): the listing's confidential notes are grounding context only
-  // for the agent's own trusted WhatsApp number. On the public web chat (an
-  // anonymous visitor + third-party LLM) they are never injected at all, so a
-  // prompt-injection bypass cannot exfiltrate seller-confidential notes.
-  const privateNotes = opts.channel === 'web' ? null : listing.notes;
-
   return {
     // The title is fed verbatim into the LLM's LISTING grounding block, so the
     // model can repeat it to the buyer. It must NEVER be addressFull (private):
     // use the same leak-proof helper as every public surface — addressPublicPart
-    // → "<type> in <neighborhood>" → neighborhood → prettified slug.
+    // → "<type> in <neighborhood>" → neighborhood → a generic label.
     // The projection comes first: it drops fields the agent marked private.
-    title: publicListingTitle(projectPublic(listing)),
+    title: publicListingTitle(projectPublic(listing), locale),
     status: listing.status,
     publicSummary: lines.join('\n') || '(no public details)',
-    privateNotes,
     rentalRequisitos: effectiveReqs ? renderRequisitosBlock(effectiveReqs) : null,
     areaUnit,
   };

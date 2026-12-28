@@ -1,3 +1,6 @@
+import { listingLabel } from '@/lib/listing-label';
+import { publicFacts } from '@/lib/public-facts';
+import { publicListingTitle } from '@reeltor/listings/public-title';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
@@ -93,12 +96,15 @@ export default async function LeadMatchesPage({
       ) : (
         <ul className="mt-10 divide-y divide-white/[0.06] border-y border-white/[0.06]">
           {matchesWithThumbs.map((m) => {
-            const address = m.addressPublicPart ?? m.addressFull ?? '';
+            const label = listingLabel(m) ?? m.slug;
             const publicUrl = m.videoSlug
               ? `${env.APP_URL}/${locale}/v/${m.videoSlug}`
               : null;
             const waText = publicUrl
-              ? buildWhatsAppShareText({ address, url: publicUrl })
+              ? buildWhatsAppShareText({
+                  address: publicListingTitle(publicFacts(m), locale),
+                  url: publicUrl,
+                })
               : '';
             return (
             <li key={m.listingId} className="group py-4 transition-colors duration-150 ease-out hover:bg-surface-hover/40">
@@ -125,7 +131,7 @@ export default async function LeadMatchesPage({
                   className="group min-w-0 rounded transition-opacity duration-150 ease-out hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
                 >
                   <div className="line-clamp-1 font-display text-base font-medium tracking-tight text-neutral-50">
-                    {address}
+                    {label}
                   </div>
                   <div className="mt-1 font-mono text-xs tabular-nums text-neutral-300">
                     {formatPrice(m.priceCents, m.currency, locale)}

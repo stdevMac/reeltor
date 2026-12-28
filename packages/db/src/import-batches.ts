@@ -5,8 +5,7 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from './client';
 import {
-  countWorkspaceImportsInCycle,
-  resolveImportCycleStart,
+  lockRemainingImports,
   workspaceImportPredicate,
   type ImportCapWorkspace,
 } from './import-cap-scope';
@@ -274,12 +273,8 @@ export async function fanOutImportBatch(input: {
       : [];
     const already = new Set(existingRows.map((r) => r.url));
 
-    let capRemaining: number | null = null;
-    if (cap !== null) {
-      const cycleStart = await resolveImportCycleStart(workspace, tx, now);
-      const used = await countWorkspaceImportsInCycle(workspace, cycleStart, tx);
-      capRemaining = Math.max(0, cap - used);
-    }
+    const room = await lockRemainingImports(tx, workspace, cap, now);
+    const capRemaining = room?.remaining ?? null;
 
     const queued: FanOutImportBatchResult['queued'] = [];
     let skippedForCap = 0;

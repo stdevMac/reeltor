@@ -24,14 +24,27 @@ export function EvolutionQrPanel({
   const [paired, setPaired] = useState(initialPaired);
 
   useEffect(() => {
-    if (paired || typeof EventSource === 'undefined') return;
+    // Also while a phone is linked: Reconnect may find out that it is not.
+    if (typeof EventSource === 'undefined') return;
     const es = new EventSource('/api/whatsapp/status');
+
+    // Sent first: the phone may have been scanned while this page was loading.
+    es.addEventListener('status', (evt) => {
+      try {
+        const now = JSON.parse((evt as MessageEvent).data) as { paired: boolean };
+        setPaired(now.paired);
+        if (now.paired !== initialPaired) router.refresh();
+      } catch {
+        // ignore malformed event
+      }
+    });
 
     es.addEventListener('qr', (evt) => {
       try {
         const parsed = JSON.parse((evt as MessageEvent).data) as { qr?: string; code?: string };
         const raw = parsed.qr ?? parsed.code;
         if (!raw) return;
+        setPaired(false);
         if (raw.startsWith('data:image/')) {
           setQrDataUrl(raw);
           setStatusKey('scan');
@@ -53,6 +66,19 @@ export function EvolutionQrPanel({
       router.refresh();
     });
 
+    es.addEventListener('disconnected', () => {
+      setPaired(false);
+      setQrDataUrl(null);
+      setStatusKey('waiting');
+      router.refresh();
+    });
+
+    // The browser reconnects by itself; the next QR code replaces this one.
+    es.addEventListener('open', () => {
+      setQrDataUrl(null);
+      setStatusKey('waiting');
+    });
+
     es.addEventListener('error', () => {
       setStatusKey('reconnecting');
     });
@@ -60,7 +86,7 @@ export function EvolutionQrPanel({
     return () => {
       es.close();
     };
-  }, [paired, router]);
+  }, [router, initialPaired]);
 
   const statusText =
     statusKey === 'connected'

@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { db } from './client';
+import { visibleMessageSql } from './message-kind';
 import {
   conversations,
   leads,
@@ -11,6 +12,8 @@ import {
   viewings,
   whatsappSessions,
 } from './schema';
+import type { WhatsappPairing } from './whatsapp-pairing';
+import { loadWhatsappPairings } from './whatsapp-session-state';
 
 export interface CommandCenterMetrics {
   since: Date | null;
@@ -100,7 +103,7 @@ export async function queryCommandCenterMetrics(args?: {
     leadRows,
     marketingRows,
     viewingRows,
-    whatsappRows,
+    whatsapp,
   ] = await Promise.all([
     db
       .select({
@@ -163,7 +166,8 @@ export async function queryCommandCenterMetrics(args?: {
           ? sql<number>`COUNT(*) FILTER (WHERE ${messages.createdAt} >= ${sinceExpr} AND ${messages.direction} IN ('out', 'escalation_out'))::int`
           : sql<number>`COUNT(*) FILTER (WHERE ${messages.direction} IN ('out', 'escalation_out'))::int`,
       })
-      .from(messages),
+      .from(messages)
+      .where(visibleMessageSql()),
     db
       .select({
         total: sql<number>`COUNT(*)::int`,
@@ -198,14 +202,7 @@ export async function queryCommandCenterMetrics(args?: {
         cancelled: sql<number>`COUNT(*) FILTER (WHERE ${viewings.status} = 'cancelled')::int`,
       })
       .from(viewings),
-    db
-      .select({
-        paired: sql<number>`COUNT(*)::int`,
-        connected: sql<number>`COUNT(*) FILTER (WHERE ${whatsappSessions.workJid} IS NOT NULL AND ${whatsappSessions.lastConnectedAt} IS NOT NULL AND ${whatsappSessions.lastDisconnectReason} IS NULL)::int`,
-        disconnected: sql<number>`COUNT(*) FILTER (WHERE ${whatsappSessions.lastDisconnectReason} IS NOT NULL)::int`,
-        neverConnected: sql<number>`COUNT(*) FILTER (WHERE ${whatsappSessions.lastConnectedAt} IS NULL)::int`,
-      })
-      .from(whatsappSessions),
+    countWhatsapp(),
   ]);
 
   const u = userRows[0];
@@ -216,7 +213,6 @@ export async function queryCommandCenterMetrics(args?: {
   const lead = leadRows[0];
   const marketing = marketingRows[0];
   const viewing = viewingRows[0];
-  const wa = whatsappRows[0];
 
   return {
     since,
@@ -278,11 +274,23 @@ export async function queryCommandCenterMetrics(args?: {
       expired: n(viewing?.expired),
       cancelled: n(viewing?.cancelled),
     },
-    whatsapp: {
-      paired: n(wa?.paired),
-      connected: n(wa?.connected),
-      disconnected: n(wa?.disconnected),
-      neverConnected: n(wa?.neverConnected),
-    },
+    whatsapp,
+  };
+}
+
+async function countWhatsapp(): Promise<CommandCenterMetrics['whatsapp']> {
+  const rows = await db
+    .select({ userId: whatsappSessions.userId })
+    .from(whatsappSessions);
+  const pairings = [
+    ...(await loadWhatsappPairings(rows.map((r) => r.userId))).values(),
+  ];
+  const count = (page: WhatsappPairing['page']) =>
+    pairings.filter((p) => p.page === page).length;
+  return {
+    paired: rows.length,
+    connected: count('connected'),
+    disconnected: count('disconnected'),
+    neverConnected: count('no_session'),
   };
 }

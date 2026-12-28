@@ -1,10 +1,15 @@
-// Area is stored in m² in the DB (single source of truth — converting on
-// write would propagate rounding error across exports). On display we
+// Area is stored in m² with two decimals (single source of truth; enough to
+// return the exact ft² an agent typed). On display we
 // surface the locale-customary unit: m² for AR / BR (and any other locale
 // we add), ft² for en-US. The conversion factor is exact by definition
 // (1 ft = 0.3048 m, so 1 m² = 10.7639104 ft²).
 
 export const M2_TO_SQFT = 10.7639104;
+
+/** For machine-readable output: the same precision people are shown. */
+export function roundM2(m2: number): number {
+  return Math.round(m2 * 10) / 10;
+}
 
 function localeUsesImperial(locale: string): boolean {
   // Whitelist explicitly to keep the rule visible; default to metric so
@@ -31,7 +36,7 @@ export function formatAreaUnit(
   let formatted: string;
   try {
     formatted = new Intl.NumberFormat(locale, {
-      maximumFractionDigits: 0,
+      maximumFractionDigits: imperial ? 0 : 1,
     }).format(value);
   } catch {
     formatted = String(Math.round(value));

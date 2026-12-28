@@ -25,6 +25,8 @@ const labels: FirstTouchErrorLabels = {
   modalErrorTeamAccessRevoked: "team-access-revoked",
   modalErrorTeamSubscriptionRequired: "team-subscription-required",
   modalErrorOutsideWindow: "outside-window",
+  modalErrorAlreadyContacted: "already-contacted",
+  modalErrorUnsupportedPeer: "unsupported-peer",
 };
 
 describe("firstTouchErrorLabel", () => {

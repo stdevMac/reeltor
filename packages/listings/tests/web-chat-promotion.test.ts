@@ -5,6 +5,7 @@ import {
   conversations,
   createOrganization,
   db,
+  leadEvents,
   leads,
   listingPhotos,
   listings,
@@ -321,7 +322,7 @@ describe('promoteWebChatConversation', () => {
     expect(rows).toHaveLength(1);
   });
 
-  it('creates a distinct lead on the phone JID when a WA thread already owns it', async () => {
+  it('leaves the WhatsApp lead that already has the number its thread and preferences', async () => {
     const conv = await ensureWebChatConversation({
       agentUserId: userId,
       listingId,
@@ -329,11 +330,9 @@ describe('promoteWebChatConversation', () => {
     });
 
     // Production case: a real WhatsApp thread for the same agent already owns
-    // the phone's JID AND has its lead row on (userId, phoneJid). Promotion of
-    // the web thread must not clobber that WA conversation; the web thread keeps
-    // its web: jid, and its lead is upserted onto the phone JID — the same
-    // (userId, phoneJid) lead the WA thread holds, so it now points at the web
-    // conversation (the buyer's live, identified thread).
+    // the phone's JID AND has its lead row on (userId, phoneJid). Whoever typed
+    // that number in the chat may not be its owner, so the lead keeps its WA
+    // thread and its preferences, and only shows the new activity.
     const [existingWa] = await db
       .insert(conversations)
       .values({
@@ -350,12 +349,10 @@ describe('promoteWebChatConversation', () => {
       userId,
       conversationId: existingWa!.id,
       buyerJid: e164ToJid(PHONE),
-      // Richer preferences a live WA lead would have accumulated — promotion
-      // must overlay the web_chat origin WITHOUT clobbering these.
       preferences: { beds: 3, budgetMaxUsd: 250000 },
       state: 'soft',
-      lastUpdatedAt: new Date(),
-      lastMessageAt: new Date(),
+      lastUpdatedAt: new Date(0),
+      lastMessageAt: new Date(0),
     });
 
     const res = await promoteWebChatConversation({
@@ -383,22 +380,15 @@ describe('promoteWebChatConversation', () => {
     expect(waAfter!.buyerJid).toBe(e164ToJid(PHONE));
     expect(waAfter!.buyerName).toBe('Pre-existing WA');
 
-    // The (userId, phoneJid) lead is upserted to point at the web conversation
-    // (the buyer's live identified thread) and carries the web_chat source.
     const [lead] = await db
       .select()
       .from(leads)
       .where(
         and(eq(leads.userId, userId), eq(leads.buyerJid, e164ToJid(PHONE))),
       );
-    expect(lead!.conversationId).toBe(conv.id);
-    // The web_chat origin is overlaid AND the accumulated WA preferences survive.
-    expect(lead!.preferences).toMatchObject({
-      source: 'web_chat',
-      phone: PHONE,
-      beds: 3,
-      budgetMaxUsd: 250000,
-    });
+    expect(lead!.conversationId).toBe(existingWa!.id);
+    expect(lead!.preferences).toEqual({ beds: 3, budgetMaxUsd: 250000 });
+    expect(lead!.lastMessageAt!.getTime()).toBeGreaterThan(0);
   });
 
   it('two concurrent promotions on the same conversation: exactly ONE wins (promoted:true)', async () => {
@@ -463,7 +453,7 @@ describe('promoteWebChatConversation', () => {
     ).rejects.toThrow('invalid phone');
   });
 
-  it('does not reassign another Team agent lead that owns the same phone JID', async () => {
+  it('shows the thread to the listing agent without taking the lead a teammate owns', async () => {
     const { org } = await createOrganization({
       ownerUserId: userId,
       name: 'Lead Assignment Team',
@@ -504,13 +494,13 @@ describe('promoteWebChatConversation', () => {
       })
       .returning();
 
-    await expect(
-      promoteWebChatConversation({
-        conversationId: conv.id,
-        name: 'Ana',
-        phoneE164: PHONE,
-      }),
-    ).rejects.toThrow(/assigned/i);
+    const res = await promoteWebChatConversation({
+      conversationId: conv.id,
+      name: 'Ana',
+      phoneE164: PHONE,
+    });
+    expect(res.promoted).toBe(true);
+    expect(await db.select().from(leads)).toHaveLength(1);
 
     const [leadAfter] = await db
       .select()
@@ -525,10 +515,51 @@ describe('promoteWebChatConversation', () => {
       .select()
       .from(conversations)
       .where(eq(conversations.id, conv.id));
-    expect(convAfter?.pendingContact).toBe(true);
+    expect(convAfter).toMatchObject({ pendingContact: false, buyerName: 'Ana' });
   });
 
-  it('rolls back the conversation claim when another assignee wins the lead race', async () => {
+  it('wakes a teammate’s lead that ours was merged into, on its own thread', async () => {
+    const { org } = await createOrganization({ ownerUserId: userId, name: 'Merged Team' });
+    const second = await seedAgent();
+    await db
+      .insert(orgMembers)
+      .values({ orgId: org.id, userId: second.userId, role: 'agent' });
+    await db.update(users).set({ activeOrgId: org.id }).where(eq(users.id, second.userId));
+    const [teamListing] = await db
+      .insert(listings)
+      .values({
+        userId: second.userId,
+        orgId: org.id,
+        slug: `promotion-${rnd()}`,
+        addressFull: 'Merged lead listing',
+      })
+      .returning();
+    const [kept] = await db
+      .insert(leads)
+      .values({ userId, orgId: org.id, buyerJid: 'web:kept', dormantAt: new Date() })
+      .returning();
+    await db.insert(leads).values({
+      userId: second.userId,
+      orgId: org.id,
+      buyerJid: e164ToJid(PHONE),
+      mergedIntoLeadId: kept!.id,
+    });
+    const conv = await ensureWebChatConversation({
+      agentUserId: second.userId,
+      listingId: teamListing!.id,
+      sessionId: SESSION,
+    });
+    await promoteWebChatConversation({
+      conversationId: conv.id,
+      name: 'Ana',
+      phoneE164: PHONE,
+    });
+    const [now] = await db.select().from(leads).where(eq(leads.id, kept!.id));
+    expect(now).toMatchObject({ userId, conversationId: null, dormantAt: null });
+    expect(now!.lastMessageAt).not.toBeNull();
+  });
+
+  it('still promotes the thread when a teammate wins the lead race', async () => {
     const { org } = await createOrganization({
       ownerUserId: userId,
       name: 'Promotion Race Team',
@@ -587,12 +618,214 @@ describe('promoteWebChatConversation', () => {
     });
     release();
 
-    await expect(promotion).rejects.toThrow(/assigned/i);
+    expect((await promotion).promoted).toBe(true);
+    const leadRows = await db.select().from(leads);
+    expect(leadRows).toHaveLength(1);
+    expect(leadRows[0]).toMatchObject({ userId, conversationId: null });
     const [after] = await db
       .select()
       .from(conversations)
       .where(eq(conversations.id, conv.id));
-    expect(after).toMatchObject({ pendingContact: true, buyerName: null });
+    expect(after).toMatchObject({ pendingContact: false, buyerName: 'Ana' });
     __setPromotionBeforeLeadInsertForTests(null);
+  });
+
+  describe('replacePhone', () => {
+    const WRONG = '+5491144440000';
+
+    async function promotedWithWrongNumber() {
+      const conv = await ensureWebChatConversation({
+        agentUserId: userId,
+        listingId,
+        sessionId: SESSION,
+      });
+      await promoteWebChatConversation({
+        conversationId: conv.id,
+        name: 'Buyer',
+        phoneE164: WRONG,
+      });
+      return conv;
+    }
+    const correct = (conversationId: string) =>
+      promoteWebChatConversation({
+        conversationId,
+        name: 'Ana',
+        phoneE164: PHONE,
+        replacePhone: true,
+      });
+
+    it('moves the lead to the number the buyer submitted', async () => {
+      const conv = await promotedWithWrongNumber();
+      const res = await correct(conv.id);
+      expect(res.promoted).toBe(false);
+      expect(res.conversation.buyerName).toBe('Ana');
+      const rows = await db.select().from(leads);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        conversationId: conv.id,
+        buyerJid: e164ToJid(PHONE),
+        preferences: { phone: PHONE },
+      });
+    });
+
+    it('joins an existing lead with that number and retires the wrong one', async () => {
+      const conv = await promotedWithWrongNumber();
+      const [existing] = await db
+        .insert(leads)
+        .values({ userId, buyerJid: e164ToJid(PHONE), preferences: { beds: 3 } })
+        .returning();
+      await correct(conv.id);
+      const rows = await db.select().from(leads);
+      expect(rows.find((l) => l.id === existing!.id)).toMatchObject({
+        conversationId: conv.id,
+        preferences: { beds: 3 },
+      });
+      expect(rows.find((l) => l.id !== existing!.id)).toMatchObject({
+        conversationId: null,
+        mergedIntoLeadId: existing!.id,
+      });
+      // The owner of the wrong number must not be taken for this buyer.
+      expect(rows.some((l) => l.buyerJid === e164ToJid(WRONG))).toBe(false);
+    });
+
+    it('never renumbers a lead another chat created', async () => {
+      const conv = await ensureWebChatConversation({
+        agentUserId: userId,
+        listingId,
+        sessionId: SESSION,
+      });
+      // Bob leaves his number in a chat opened later than this one.
+      const bobs = await ensureWebChatConversation({
+        agentUserId: userId,
+        listingId,
+        sessionId: '99999999-2222-3333-4444-555555555555',
+      });
+      await promoteWebChatConversation({
+        conversationId: bobs.id,
+        name: 'Bob',
+        phoneE164: WRONG,
+      });
+      const [bob] = await db.select().from(leads);
+      await promoteWebChatConversation({
+        conversationId: conv.id,
+        name: 'Buyer',
+        phoneE164: WRONG,
+      });
+      await correct(conv.id);
+      const rows = await db.select().from(leads);
+      expect(rows).toHaveLength(2);
+      expect(rows.find((l) => l.id === bob!.id)).toMatchObject({
+        buyerJid: e164ToJid(WRONG),
+        conversationId: bobs.id,
+        mergedIntoLeadId: null,
+        preferences: { phone: WRONG },
+      });
+      expect(rows.find((l) => l.id !== bob!.id)).toMatchObject({
+        buyerJid: e164ToJid(PHONE),
+        conversationId: conv.id,
+      });
+    });
+
+    it('stops renumbering its own lead once the owner of the number uses it', async () => {
+      const conv = await promotedWithWrongNumber();
+      const bobs = await ensureWebChatConversation({
+        agentUserId: userId,
+        listingId,
+        sessionId: '99999999-2222-3333-4444-555555555555',
+      });
+      await promoteWebChatConversation({
+        conversationId: bobs.id,
+        name: 'Bob',
+        phoneE164: WRONG,
+      });
+      await correct(conv.id);
+      const jids = (await db.select().from(leads)).map((l) => l.buyerJid);
+      expect(jids.sort()).toEqual([e164ToJid(WRONG), e164ToJid(PHONE)].sort());
+    });
+
+    it('wakes a sleeping lead that already had the number', async () => {
+      const conv = await promotedWithWrongNumber();
+      const [existing] = await db
+        .insert(leads)
+        .values({ userId, buyerJid: e164ToJid(PHONE), dormantAt: new Date() })
+        .returning();
+      await correct(conv.id);
+      const [now] = await db.select().from(leads).where(eq(leads.id, existing!.id));
+      expect(now?.dormantAt).toBeNull();
+      const events = await db
+        .select()
+        .from(leadEvents)
+        .where(eq(leadEvents.leadId, existing!.id));
+      expect(events.map((e) => e.kind)).toContain('woken');
+    });
+
+    it('keeps a lead whose merged twin holds the corrected number', async () => {
+      const conv = await promotedWithWrongNumber();
+      const [lead] = await db.select().from(leads);
+      await db.insert(leads).values({
+        userId,
+        buyerJid: e164ToJid(PHONE),
+        mergedIntoLeadId: lead!.id,
+        mergedAt: new Date(),
+      });
+      await correct(conv.id);
+      const open = (await db.select().from(leads)).filter((l) => !l.mergedIntoLeadId);
+      expect(open).toHaveLength(1);
+      expect(open[0]).toMatchObject({
+        id: lead!.id,
+        conversationId: conv.id,
+        preferences: { phone: PHONE },
+      });
+    });
+
+    it('gives an older lead its WhatsApp thread back', async () => {
+      const [thread] = await db
+        .insert(conversations)
+        .values({ userId, buyerJid: e164ToJid(WRONG), lastMessageAt: new Date() })
+        .returning();
+      const [stranger] = await db
+        .insert(leads)
+        .values({
+          userId,
+          conversationId: thread!.id,
+          buyerJid: e164ToJid(WRONG),
+          preferences: { beds: 2 },
+          createdAt: new Date(Date.now() - 86_400_000),
+        })
+        .returning();
+      const conv = await promotedWithWrongNumber();
+      await correct(conv.id);
+      const [after] = await db
+        .select()
+        .from(leads)
+        .where(eq(leads.id, stranger!.id));
+      expect(after!.conversationId).toBe(thread!.id);
+      expect(after!.preferences.source).toBeUndefined();
+      expect(after!.preferences.beds).toBe(2);
+    });
+
+    it('leaves alone an older lead the wrong number happened to match', async () => {
+      const [stranger] = await db
+        .insert(leads)
+        .values({
+          userId,
+          buyerJid: e164ToJid(WRONG),
+          preferences: { beds: 2 },
+          createdAt: new Date(Date.now() - 86_400_000),
+        })
+        .returning();
+      const conv = await promotedWithWrongNumber();
+      await correct(conv.id);
+      const rows = await db.select().from(leads);
+      expect(rows.find((l) => l.id === stranger!.id)).toMatchObject({
+        buyerJid: e164ToJid(WRONG),
+        conversationId: null,
+        mergedIntoLeadId: null,
+      });
+      expect(rows.find((l) => l.id !== stranger!.id)).toMatchObject({
+        buyerJid: e164ToJid(PHONE),
+        conversationId: conv.id,
+      });
+    });
   });
 });

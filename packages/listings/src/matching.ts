@@ -1,7 +1,6 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   actorRecordPredicate,
-  aggregateRecordPredicate,
   db,
   leads,
   listingPhotos,
@@ -59,8 +58,8 @@ const BUDGET_NEUTRAL = 15;
  * signal that no comparable range exists.
  *
  * Preference order:
- *  - native budget (budgetNativeMin/Max) when budgetCurrency === listing.currency
  *  - USD budget (budgetMinUsd/Max) ONLY when the listing currency is USD
+ *  - native budget (budgetNativeMin/Max) when budgetCurrency === listing.currency
  *
  * Returns:
  *  - { kind: 'none' }      — buyer quoted no budget at all → 0 pts
@@ -80,21 +79,21 @@ function resolveBudgetCents(
     prefs.budgetNativeMin != null || prefs.budgetNativeMax != null;
   const hasUsd = prefs.budgetMinUsd != null || prefs.budgetMaxUsd != null;
 
-  // Native budget, same currency as the listing → directly comparable.
-  if (hasNative && nativeCode && nativeCode === code) {
-    return {
-      kind: 'range',
-      min: prefs.budgetNativeMin != null ? prefs.budgetNativeMin * 100 : null,
-      max: prefs.budgetNativeMax != null ? prefs.budgetNativeMax * 100 : null,
-    };
-  }
-
   // USD budget against a USD listing → directly comparable.
   if (hasUsd && code === 'USD') {
     return {
       kind: 'range',
       min: prefs.budgetMinUsd != null ? prefs.budgetMinUsd * 100 : null,
       max: prefs.budgetMaxUsd != null ? prefs.budgetMaxUsd * 100 : null,
+    };
+  }
+
+  // Native budget, same currency as the listing → directly comparable.
+  if (hasNative && nativeCode && nativeCode === code) {
+    return {
+      kind: 'range',
+      min: prefs.budgetNativeMin != null ? prefs.budgetNativeMin * 100 : null,
+      max: prefs.budgetNativeMax != null ? prefs.budgetNativeMax * 100 : null,
     };
   }
 
@@ -159,7 +158,8 @@ function scoreBeds(beds: number | null, prefs: LeadPreferences): number {
 function scoreBaths(baths: number | null, prefs: LeadPreferences): number {
   if (baths == null || prefs.baths == null) return 0;
   const diff = Math.abs(baths - prefs.baths);
-  if (diff === 0) return 10;
+  // Half a bath away is near: 2 or 3 for a wish of 2.5.
+  if (diff < 1) return diff === 0 ? 10 : 8;
   if (diff === 1) return 5;
   return 0;
 }
@@ -290,7 +290,9 @@ export async function rankLeadsForListing(
   const rows = await db
     .select()
     .from(leads)
-    .where(actorRecordPredicate(scope, leads));
+    .where(
+      and(actorRecordPredicate(scope, leads), isNull(leads.mergedIntoLeadId)),
+    );
   const scored = rows.map((lead) => ({
     lead,
     breakdown: scoreLeadAgainstListing(listing, lead),
@@ -386,8 +388,12 @@ export async function rankListingsForLead(
 export interface LeadMatchListingRow {
   listingId: string;
   slug: string;
+  title: string | null;
   addressPublicPart: string | null;
   addressFull: string;
+  neighborhood: string | null;
+  propertyType: Listing['propertyType'];
+  fieldVisibility: Listing['fieldVisibility'];
   priceCents: number | null;
   currency: string | null;
   beds: number | null;
@@ -409,8 +415,12 @@ export async function getStoredMatchListingsForLead(
     .select({
       listingId: matchScores.listingId,
       slug: listings.slug,
+      title: listings.title,
       addressPublicPart: listings.addressPublicPart,
       addressFull: listings.addressFull,
+      neighborhood: listings.neighborhood,
+      propertyType: listings.propertyType,
+      fieldVisibility: listings.fieldVisibility,
       priceCents: listings.priceCents,
       currency: listings.currency,
       beds: listings.beds,
@@ -486,8 +496,12 @@ export async function getStoredMatchListingsForLead(
   return rows.map((r) => ({
     listingId: r.listingId,
     slug: r.slug,
+    title: r.title,
     addressPublicPart: r.addressPublicPart,
     addressFull: r.addressFull,
+    neighborhood: r.neighborhood,
+    propertyType: r.propertyType,
+    fieldVisibility: r.fieldVisibility,
     priceCents: r.priceCents,
     currency: r.currency,
     beds: r.beds,
@@ -502,9 +516,9 @@ export async function getStoredMatchListingsForLead(
 /**
  * Stored lead matches for a listing. The rows returned here are full buyer
  * records, so the query carries its own tenancy predicate rather than trusting
- * the caller: a manager sees the org's leads, an agent only their own, and a
- * Personal workspace only its own (aggregateRecordPredicate). match_scores
- * only guarantees both parents share a workspace, so a Team match row can pair
+ * the caller: only the leads of whoever looks, since the panel is there to write
+ * to them and a teammate's buyer is the teammate's to write to. match_scores only
+ * guarantees both parents share a workspace, so a Team match row can pair
  * one agent's listing with a teammate's lead once that lead is reassigned.
  */
 export async function getStoredMatchesForListing(
@@ -524,7 +538,8 @@ export async function getStoredMatchesForListing(
     .where(
       and(
         eq(matchScores.listingId, listingId),
-        aggregateRecordPredicate(scope, leads),
+        actorRecordPredicate(scope, leads),
+        isNull(leads.mergedIntoLeadId),
       ),
     )
     .orderBy(sql`${matchScores.score} DESC`)

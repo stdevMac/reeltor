@@ -1,25 +1,39 @@
 import type { ViewingCancelReason, ViewingNotification } from '@reeltor/scheduling';
 import { buildOutcomePrompt } from '@reeltor/scheduling';
+import { getMessages } from '@reeltor/i18n';
+import type { ViewingNoticeKind } from '@reeltor/storage-notify/notify';
 
 
 export interface ViewingSenders {
-  /** Send a plain text to an arbitrary JID (the agent's personal number). */
-  sendToJid: (jid: string, text: string) => Promise<void>;
+  /**
+   * Send a plain text to an arbitrary JID (the agent's personal number).
+   * Resolves to the provider's message id when there is one.
+   */
+  sendToJid: (jid: string, text: string) => Promise<string | null | void>;
   /** Production durable agent-facing provider boundary. */
   sendAgent?: (args: {
     deliveryKey: string;
     viewingId: string;
     jid: string;
     text: string;
+    /** What the email says when WhatsApp cannot reach the agent. */
+    emailKind: ViewingNoticeKind;
   }) => Promise<void>;
-  /** Send a buyer-facing message into the buyer's conversation thread. */
+  /**
+   * Send a buyer-facing message into the buyer's conversation thread. `refused`
+   * means it will not be sent, now or later: the provider will not take it, or
+   * the buyer asked us to stop.
+   */
   sendBuyer: (args: {
     deliveryKey: string;
+    viewingId: string;
     conversationId: string | null;
     buyerJid: string | null;
     text: string;
     listingId: string | null;
-  }) => Promise<void>;
+  }) => Promise<'refused' | void>;
+  /** Tell the agent of the visit. Throws when they could not be told either. */
+  reportBuyerNotTold?: (n: ViewingNotification) => Promise<void>;
   /**
    * FIX 1b (CAN-SPAM): true when the buyer's conversation is terminally
    * opted_out. Consulted BEFORE any buyer-facing viewing send (confirmations /
@@ -40,20 +54,21 @@ async function sendBuyerUnlessOptedOut(
   senders: ViewingSenders,
   args: {
     deliveryKey: string;
+    viewingId: string;
     conversationId: string | null;
     buyerJid: string | null;
     text: string;
     listingId: string | null;
   },
-): Promise<void> {
+): Promise<'refused' | void> {
   if (senders.isBuyerOptedOut) {
     const optedOut = await senders.isBuyerOptedOut({
       conversationId: args.conversationId,
       buyerJid: args.buyerJid,
     });
-    if (optedOut) return;
+    if (optedOut) return 'refused';
   }
-  await senders.sendBuyer(args);
+  return senders.sendBuyer(args);
 }
 
 // ── i18n ──────────────────────────────────────────────────────────────────
@@ -173,10 +188,10 @@ const BUYER_REMINDER_COPY: Record<ViewingLocale, (args: { when: string; label: s
 };
 
 // Localized fallbacks for a missing listing label, per message family.
-const LISTING_LABEL_FALLBACK: Record<ViewingLocale, { listing: string; property: string; viewing: string }> = {
-  en: { listing: 'a listing', property: 'the property', viewing: 'your viewing' },
-  'es-AR': { listing: 'una propiedad', property: 'la propiedad', viewing: 'tu visita' },
-  'pt-BR': { listing: 'um imóvel', property: 'o imóvel', viewing: 'sua visita' },
+const LISTING_LABEL_FALLBACK: Record<ViewingLocale, { listing: string; property: string }> = {
+  en: { listing: 'a listing', property: 'the property' },
+  'es-AR': { listing: 'una propiedad', property: 'la propiedad' },
+  'pt-BR': { listing: 'um imóvel', property: 'o imóvel' },
 };
 
 // Optional manage link appended to a CONFIRMED message only. Absent on legacy
@@ -187,102 +202,124 @@ const MANAGE_LINK_COPY: Record<ViewingLocale, (url: string) => string> = {
   'pt-BR': (url) => ` Precisa mudar? ${url}`,
 };
 
-export async function handleViewingNotification(n: ViewingNotification, senders: ViewingSenders): Promise<void> {
-  const agentLocale = normalizeLocale(n.locale);
-  if (n.kind === 'agent_new_request') {
-    if (!n.agentPersonalJid) return; // no personal number → email/inbox cover it
-    const label = n.listingLabel ?? LISTING_LABEL_FALLBACK[agentLocale].listing;
-    const text = AGENT_NEW_REQUEST_COPY[agentLocale]({
-        when: whenText(n.startAtIso, n.agentTimezone, agentLocale),
-        label,
-        buyerName: n.buyerName,
-        inboxUrl: n.inboxUrl,
-      });
-    if (senders.sendAgent && n.deliveryKey) {
-      await senders.sendAgent({
-        deliveryKey: n.deliveryKey,
-        viewingId: n.viewingId,
-        jid: n.agentPersonalJid,
-        text,
-      });
-    } else {
-      await senders.sendToJid(n.agentPersonalJid, text);
-    }
-    return;
-  }
-  if (n.kind === 'agent_reminder') {
-    if (!n.agentPersonalJid) return; // nothing to reach; the agenda covers it
-    const text = AGENT_REMINDER_COPY[agentLocale]({
-      when: whenText(n.startAtIso, n.agentTimezone, agentLocale),
-      label: n.listingLabel ?? LISTING_LABEL_FALLBACK[agentLocale].listing,
-      buyerName: n.buyerName,
-    });
-    if (senders.sendAgent && n.deliveryKey) {
-      await senders.sendAgent({
-        deliveryKey: n.deliveryKey,
-        viewingId: n.viewingId,
-        jid: n.agentPersonalJid,
-        text,
-      });
-    } else {
-      await senders.sendToJid(n.agentPersonalJid, text);
-    }
-    return;
-  }
-  if (n.kind === 'agent_outcome_prompt') {
-    if (!n.agentPersonalJid) return;
-    const text = buildOutcomePrompt({
-      locale: n.locale,
-      when: whenText(n.startAtIso, n.agentTimezone, agentLocale),
-      label: n.listingLabel ?? LISTING_LABEL_FALLBACK[agentLocale].listing,
-      buyerName: n.buyerName,
-    });
-    if (senders.sendAgent && n.deliveryKey) {
-      await senders.sendAgent({
-        deliveryKey: n.deliveryKey,
-        viewingId: n.viewingId,
-        jid: n.agentPersonalJid,
-        text,
-      });
-    } else {
-      await senders.sendToJid(n.agentPersonalJid, text);
-    }
-    return;
-  }
-  // Buyer-facing: key copy + date off the buyer's chat locale, defaulting to
-  // the agent locale when the buyer's locale is unknown.
+/** The rendered buyer-facing message, or null for agent-facing notifications. */
+export function buyerViewingMessage(
+  n: ViewingNotification,
+): Parameters<ViewingSenders['sendBuyer']>[0] | null {
+  if (n.kind !== 'buyer_decision' && n.kind !== 'buyer_reminder') return null;
+  // Key copy + date off the buyer's chat locale, defaulting to the agent locale
+  // when the buyer's locale is unknown.
   const buyerLocale = normalizeLocale(n.buyerLocale ?? n.locale);
-  if (n.kind === 'buyer_decision') {
+  const when = whenText(n.startAtIso, n.agentTimezone, buyerLocale);
+  const target = {
+    viewingId: n.viewingId,
+    conversationId: n.conversationId,
+    buyerJid: n.buyerJid,
+    listingId: n.listingId,
+  };
+  if (n.kind === 'buyer_reminder') {
     const label = n.listingLabel ?? LISTING_LABEL_FALLBACK[buyerLocale].property;
-    const when = whenText(n.startAtIso, n.agentTimezone, buyerLocale);
-    const text =
+    return {
+      ...target,
+      deliveryKey: `wa-viewing:${n.viewingId}:reminder:${n.startAtIso}`,
+      text: BUYER_REMINDER_COPY[buyerLocale]({ when, label }),
+    };
+  }
+  const label = n.listingLabel ?? LISTING_LABEL_FALLBACK[buyerLocale].property;
+  return {
+    ...target,
+    deliveryKey: `wa-viewing:${n.viewingId}:decision:${n.decision}`,
+    text:
       n.decision === 'cancelled'
         ? BUYER_CANCELLED_COPY[buyerLocale][n.cancelReason ?? 'listing_unavailable']({ when, label })
         : BUYER_DECISION_COPY[buyerLocale][n.decision]({ when, label }) +
           (n.decision === 'confirmed' && n.manageUrl
             ? MANAGE_LINK_COPY[buyerLocale](n.manageUrl)
-            : '');
-    await sendBuyerUnlessOptedOut(senders, {
-      deliveryKey: `wa-viewing:${n.viewingId}:decision:${n.decision}`,
-      conversationId: n.conversationId,
-      buyerJid: n.buyerJid,
-      text,
-      listingId: n.listingId,
-    });
+            : ''),
+  };
+}
+
+type AgentViewingNotification = Extract<
+  ViewingNotification,
+  { agentPersonalJid: string | null }
+>;
+
+function agentViewingMessage(n: AgentViewingNotification): string {
+  const locale = normalizeLocale(n.locale);
+  const facts = {
+    when: whenText(n.startAtIso, n.agentTimezone, locale),
+    label: n.listingLabel ?? LISTING_LABEL_FALLBACK[locale].listing,
+    buyerName: n.buyerName,
+  };
+  switch (n.kind) {
+    case 'agent_new_request':
+      return AGENT_NEW_REQUEST_COPY[locale]({ ...facts, inboxUrl: n.inboxUrl });
+    case 'agent_reminder':
+      return AGENT_REMINDER_COPY[locale](facts);
+    case 'agent_outcome_prompt':
+      return buildOutcomePrompt({ ...facts, locale: n.locale });
+  }
+}
+
+const EMAIL_KIND = {
+  agent_new_request: 'request',
+  agent_reminder: 'reminder',
+  agent_outcome_prompt: 'outcome',
+} as const satisfies Record<AgentViewingNotification['kind'], ViewingNoticeKind>;
+
+/** Null when it is for the buyer. */
+export function agentNoticeKind(n: ViewingNotification): ViewingNoticeKind | null {
+  return n.kind in EMAIL_KIND
+    ? EMAIL_KIND[n.kind as AgentViewingNotification['kind']]
+    : null;
+}
+
+/**
+ * The message whose loss the agent has to hear about. Not the receipt of what
+ * the buyer did themselves, on a page that already showed it as done.
+ */
+export function buyerMustKnow(
+  n: ViewingNotification,
+): ReturnType<typeof buyerViewingMessage> {
+  const theirOwnDoing =
+    n.kind === 'buyer_decision' &&
+    n.decision === 'cancelled' &&
+    n.cancelReason === 'buyer';
+  return theirOwnDoing ? null : buyerViewingMessage(n);
+}
+
+/** For the agent of the visit: the buyer did not get this one. */
+export function buyerNotToldMessage(n: ViewingNotification): string | null {
+  const message = buyerMustKnow(n);
+  return (
+    message &&
+    getMessages(normalizeLocale(n.locale)).waCommand.buyerNotReached.replace(
+      '{text}',
+      () => message.text,
+    )
+  );
+}
+
+export async function handleViewingNotification(n: ViewingNotification, senders: ViewingSenders): Promise<void> {
+  const message = buyerViewingMessage(n);
+  if (message) {
+    if ((await sendBuyerUnlessOptedOut(senders, message)) === 'refused') {
+      await senders.reportBuyerNotTold?.(n);
+    }
     return;
   }
-  if (n.kind === 'buyer_reminder') {
-    const label = n.listingLabel ?? LISTING_LABEL_FALLBACK[buyerLocale].viewing;
-    const text = BUYER_REMINDER_COPY[buyerLocale]({
-      when: whenText(n.startAtIso, n.agentTimezone, buyerLocale),
-      label,
-    });
-    await sendBuyerUnlessOptedOut(senders, {
-      deliveryKey: `wa-viewing:${n.viewingId}:reminder:${n.startAtIso}`,
-      conversationId: n.conversationId,
-      buyerJid: n.buyerJid,
+  const notice = n as AgentViewingNotification;
+  if (!notice.agentPersonalJid) return; // no personal number → email/agenda cover it
+  const text = agentViewingMessage(notice);
+  if (senders.sendAgent && notice.deliveryKey) {
+    await senders.sendAgent({
+      deliveryKey: notice.deliveryKey,
+      viewingId: notice.viewingId,
+      jid: notice.agentPersonalJid,
       text,
-      listingId: n.listingId,
+      emailKind: EMAIL_KIND[notice.kind],
     });
+  } else {
+    await senders.sendToJid(notice.agentPersonalJid, text);
   }
 }

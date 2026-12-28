@@ -1,7 +1,7 @@
 import type { ScrapedListing } from './types';
 
 /** Sources that belong to the AR market. */
-const AR_SOURCES = new Set(['zonaprop', 'argenprop', 'mercadolibre', 'properati']);
+const AR_SOURCES = new Set(['zonaprop', 'argenprop', 'mercadolibre']);
 /** Sources that belong to the UAE market. */
 const UAE_SOURCES = new Set(['bayut', 'propertyfinder', 'dubizzle']);
 /** Sources that belong to the MX market. */
@@ -44,10 +44,16 @@ export function bayutMarketFromUrl(sourceUrl: string | undefined): ImportMarket 
   return 'UAE';
 }
 
+/** Properati also runs in countries that have no market here: leave those open. */
+function properatiMarketFromUrl(sourceUrl: string | undefined): ImportMarket | null {
+  return /(?:^|\.)properati\.com\.(?:co|pe|ec|uy|pa)$/.test(hostnameOf(sourceUrl)) ? null : 'AR';
+}
+
 export function sourceToMarket(
   source: string,
   sourceUrl?: string,
 ): ImportMarket | null {
+  if (source === 'properati') return properatiMarketFromUrl(sourceUrl);
   if (AR_SOURCES.has(source)) return 'AR';
   if (BR_SOURCES.has(source)) return 'BR';
   if (source === 'bayut') return bayutMarketFromUrl(sourceUrl);

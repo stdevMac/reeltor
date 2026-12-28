@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../src/client';
 import { conversations, messages, users, whatsappSessions } from '../src/schema';
 import { queryWhatsappInboundFreshness } from '../src/admin-ops';
+
+vi.stubEnv('WA_TRANSPORT', 'evolution');
+vi.stubEnv('EVOLUTION_API_URL', 'http://evolution.test');
+vi.stubEnv('EVOLUTION_API_KEY', 'k');
 
 async function seedUser(): Promise<string> {
   const [u] = await db
@@ -48,6 +52,14 @@ describe('queryWhatsappInboundFreshness', () => {
       { conversationId: conv!.id, direction: 'in', bodyText: 'hola', createdAt: older },
       { conversationId: conv!.id, direction: 'in', bodyText: 'hola de nuevo', createdAt: newer },
       { conversationId: conv!.id, direction: 'out', bodyText: 'respuesta', createdAt: new Date() },
+      // Sent from the website form: says nothing about the number.
+      {
+        conversationId: conv!.id,
+        direction: 'in',
+        bodyText: 'consulta',
+        aiMeta: { source: 'public_site_contact' },
+        createdAt: new Date(),
+      },
     ]);
     const rows = await queryWhatsappInboundFreshness(50);
     expect(rows[0]?.lastInboundAt?.getTime()).toBe(newer.getTime());

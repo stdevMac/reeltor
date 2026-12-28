@@ -7,6 +7,7 @@ import {
   recordAdminAction,
 } from '@reeltor/db';
 import { adminGuard } from '@/lib/admin';
+import { isUuid } from '@/lib/uuid';
 
 const RoomTag = z.enum([
   'general',
@@ -49,6 +50,7 @@ export async function GET(
   const guard = await adminGuard();
   if ('response' in guard) return guard.response;
   const { photoId } = await context.params;
+  if (!isUuid(photoId)) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   return NextResponse.json(
     await getPhotoClassificationOperatorStatus(photoId),
   );
@@ -68,6 +70,7 @@ export async function POST(
     );
   }
   const { photoId } = await context.params;
+  if (!isUuid(photoId)) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   await recordAdminAction({
     actorUserId: guard.actor.id,
     actorEmail: guard.actor.email,

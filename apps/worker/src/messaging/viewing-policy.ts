@@ -1,4 +1,9 @@
-import { detectViewingIntent, detectOptOut } from '@reeltor/conversation';
+import {
+  detectOptOut,
+  detectViewingIntent,
+  detectVisitChange,
+  pickedTimeIndex,
+} from '@reeltor/conversation';
 import {
   decideViewingPolicy,
   type ViewingPolicyDeps,
@@ -12,7 +17,10 @@ import {
  * are wired here, not by callers) and same decideViewing signature.
  */
 
-export type ViewingDeps = Omit<ViewingPolicyDeps, 'detectViewingIntent' | 'detectOptOut'>;
+export type ViewingDeps = Omit<
+  ViewingPolicyDeps,
+  'detectViewingIntent' | 'detectOptOut' | 'detectVisitChange' | 'pickedTimeIndex'
+>;
 export type ViewingInput = ViewingPolicyInput;
 export type ViewingDecision =
   | { kind: 'answer'; text: string }
@@ -27,6 +35,8 @@ export async function decideViewing(
     ...deps,
     detectViewingIntent,
     detectOptOut,
+    detectVisitChange,
+    pickedTimeIndex,
   });
   if (!out) return null;
   if (out.kind === 'escalate') {

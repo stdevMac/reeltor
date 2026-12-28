@@ -6,6 +6,7 @@ import {
   db,
   leads,
   messages,
+  organizations,
   orgMembers,
   users,
 } from '@reeltor/db';
@@ -28,9 +29,13 @@ vi.mock('@/lib/rate-limit', () => ({
 }));
 
 vi.mock('next-intl/server', () => ({
-  getTranslations: async () => (key: string) => key,
+  getTranslations:
+    async ({ namespace }: { namespace: string }) =>
+    (key: string) =>
+      `${namespace}.${key}`,
 }));
 
+import { countUnreadConversations } from '@/lib/inbox-read-state';
 import { GET as getConversationsCsv } from './conversations.csv/route';
 import { GET as getLeadsCsv } from './leads.csv/route';
 
@@ -67,10 +72,10 @@ async function seedCsvWorkspace() {
   const [managerPersonal, managerTeam, agentPersonal, agentTeam] = await db
     .insert(conversations)
     .values([
-      { userId: manager.id, orgId: null, buyerJid: markers.managerPersonal },
-      { userId: manager.id, orgId: org.id, buyerJid: markers.managerTeam },
-      { userId: agent.id, orgId: null, buyerJid: markers.agentPersonal },
-      { userId: agent.id, orgId: org.id, buyerJid: markers.agentTeam },
+      { userId: manager.id, orgId: null, buyerJid: markers.managerPersonal, buyerName: markers.managerPersonal },
+      { userId: manager.id, orgId: org.id, buyerJid: markers.managerTeam, buyerName: markers.managerTeam },
+      { userId: agent.id, orgId: null, buyerJid: markers.agentPersonal, buyerName: markers.agentPersonal },
+      { userId: agent.id, orgId: org.id, buyerJid: markers.agentTeam, buyerName: markers.agentTeam },
     ])
     .returning();
   if (!managerPersonal || !managerTeam || !agentPersonal || !agentTeam) {
@@ -128,6 +133,21 @@ function expectMarkers(
 }
 
 describe('conversation and lead CSV workspace scope', () => {
+  it('hides teammates’ buyers when the team shows them to the assigned agent only', async () => {
+    const { manager, viewer, agent, org, markers } = await seedCsvWorkspace();
+    await db
+      .update(organizations)
+      .set({ leadVisibility: 'assigned', clientVisibility: 'assigned' })
+      .where(eq(organizations.id, org.id));
+    for (const user of [manager, viewer, agent]) {
+      await db.update(users).set({ activeOrgId: org.id }).where(eq(users.id, user.id));
+    }
+    expectMarkers(await exportTexts(manager.id), [markers.managerTeam], [markers.agentTeam]);
+    expectMarkers(await exportTexts(viewer.id), [], [markers.managerTeam, markers.agentTeam]);
+    expectMarkers(await exportTexts(agent.id), [markers.agentTeam], [markers.managerTeam]);
+    expect(await countUnreadConversations(manager.id)).toBe(1);
+  });
+
   beforeEach(() => {
     mockUserId = '';
   });
@@ -186,5 +206,39 @@ describe('conversation and lead CSV workspace scope', () => {
       [markers.managerTeam, markers.agentTeam],
       [markers.managerPersonal, markers.agentPersonal],
     );
+  });
+
+  it('writes a readable phone, never the internal buyer address', async () => {
+    const [user] = await db
+      .insert(users)
+      .values({ email: `${unique('csv-phone')}@test.local` })
+      .returning();
+    const jids = ['5491122223333@s.whatsapp.net', 'web:visitor-token'];
+    for (const buyerJid of jids) {
+      const [conversation] = await db
+        .insert(conversations)
+        .values({ userId: user!.id, buyerJid })
+        .returning();
+      await db.insert(messages).values({
+        conversationId: conversation!.id,
+        direction: 'in',
+        bodyText: 'hi',
+      });
+      await db.insert(leads).values({
+        userId: user!.id,
+        conversationId: conversation!.id,
+        buyerJid,
+        preferences: buyerJid.startsWith('web:') ? { phone: '+5491144445555' } : {},
+        state: 'soft',
+      });
+    }
+    const csv = await exportTexts(user!.id);
+    expect(csv.leads).toContain('+5491122223333');
+    // Cells read like the app, not like the database.
+    expect(csv.leads).not.toMatch(/,soft,/);
+    expect(csv.conversations).not.toMatch(/,(auto|web_only|in),/);
+    expect(csv.leads).toContain('+5491144445555');
+    expect(csv.conversations).toContain('+5491122223333');
+    expect(csv.leads + csv.conversations).not.toMatch(/s\.whatsapp\.net|visitor-token/);
   });
 });

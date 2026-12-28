@@ -1,16 +1,16 @@
 import { getActivationState } from '@/lib/activation';
-import { isWhatsappPaired } from '@/app/[locale]/app/listings/[id]/_pairing';
 import {
   aggregateRecordPredicate,
   agentProfile,
   db,
   resolveWorkspaceScope,
   videos,
-  whatsappSessions,
+  loadWhatsappPairing,
   users,
 } from '@reeltor/db';
 import { desc, eq } from 'drizzle-orm';
 import { sanitizeBuyerText } from '@reeltor/conversation';
+import { workJidToE164 } from '@reeltor/listings';
 import { loadAgenda } from '@/lib/agenda';
 import { countLeads, queryLeads, PAGE_SIZE } from '@/lib/leads';
 
@@ -277,19 +277,10 @@ export async function loadOpsUpcomingViewings(
 }
 
 export async function loadOpsIntegrationStatus(userId: string) {
-  const [wa] = await db
-    .select({
-      workJid: whatsappSessions.workJid,
-      lastConnectedAt: whatsappSessions.lastConnectedAt,
-      lastDisconnectReason: whatsappSessions.lastDisconnectReason,
-      displayPhoneNumber: whatsappSessions.displayPhoneNumber,
-    })
-    .from(whatsappSessions)
-    .where(eq(whatsappSessions.userId, userId))
-    .limit(1);
+  const { usable, ownJid, session } = await loadWhatsappPairing(userId);
   return {
-    whatsappPaired: isWhatsappPaired(wa ?? null),
-    displayPhoneNumber: wa?.displayPhoneNumber ?? null,
-    lastConnectedAt: wa?.lastConnectedAt?.toISOString() ?? null,
+    whatsappPaired: usable,
+    displayPhoneNumber: workJidToE164(ownJid),
+    lastConnectedAt: session?.lastConnectedAt?.toISOString() ?? null,
   };
 }

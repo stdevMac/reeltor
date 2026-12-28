@@ -4,6 +4,7 @@ import type { listings } from '@reeltor/db';
 type Row = typeof listings.$inferSelect;
 
 const HIDEABLE = [
+  'operationType',
   'addressPublicPart',
   'neighborhood',
   'propertyType',

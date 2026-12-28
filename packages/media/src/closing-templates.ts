@@ -43,7 +43,8 @@ export interface TemplateStyle {
 /** Localized closing-card call-to-action, keyed by voiceover language. */
 export const CLOSING_CTA: Record<Lang, string> = {
   en: 'Schedule a Viewing',
-  es: 'Agendá una visita',
+  // Reads the same in Argentina, Mexico and Spain.
+  es: 'Coordinemos una visita',
   pt: 'Agende uma visita',
 };
 

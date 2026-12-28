@@ -1,21 +1,26 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import {
+  needsAgentSql,
   agentProfile,
   conversations,
   db,
+  jobOutbox,
   leads,
   listingPhotos,
   listings,
   matchScores,
   messages,
   users,
+  viewings,
 } from '@reeltor/db';
 import {
   countPausedConversations,
   getConversationModeCounts,
   getConversationWithMessages,
   listConversationsForAgent,
+  pauseAllAutoConversations,
+  resumeAllPausedConversations,
   setConversationMode,
 } from '../src/lib/threads';
 
@@ -245,6 +250,89 @@ describe('threads', () => {
     expect(row?.mode).toBe('auto');
   });
 
+  it('keeps an open web chat question with the agent when the AI takes over again', async () => {
+    const { userId } = await seedAgent();
+    const waits = async (id: string) =>
+      (await db.select({ yes: needsAgentSql() }).from(conversations).where(eq(conversations.id, id)))[0]!.yes;
+    for (const [buyerJid, after] of [[`web:${rnd()}`, true], [`54911${rnd()}@s.whatsapp.net`, false]] as const) {
+      const [conv] = await db.insert(conversations).values({ userId, buyerJid, mode: 'paused' }).returning();
+      await db.insert(messages).values({
+        conversationId: conv!.id,
+        direction: 'in',
+        bodyText: 'Is the pool heated?',
+        aiMeta: { source: 'web_chat' },
+      });
+      expect(await waits(conv!.id)).toBe(true);
+      await setConversationMode(userId, conv!.id, 'auto');
+      expect(await waits(conv!.id)).toBe(after);
+      await setConversationMode(userId, conv!.id, 'taken_over');
+      expect(await waits(conv!.id)).toBe(false);
+    }
+  });
+
+  describe('giving a thread back to the AI', () => {
+    const signalsFor = async (userId: string) =>
+      (
+        await db
+          .select()
+          .from(jobOutbox)
+          .where(sql`${jobOutbox.payload}->>'userId' = ${userId}`)
+      ).map((row) => ({ topic: row.topic, payload: row.payload }));
+    const signal = (userId: string, conv: { id: string; buyerJid: string }) => ({
+      topic: 'wa-outbound',
+      payload: {
+        userId,
+        orgId: null,
+        command: { kind: 'resume', buyerJid: conv.buyerJid, conversationId: conv.id },
+      },
+    });
+
+    it('asks the worker to answer what is open, and only then', async () => {
+      const { userId } = await seedAgent();
+      const conv = await seedConversation(userId);
+      await setConversationMode(userId, conv.id, 'taken_over');
+      await setConversationMode(userId, conv.id, 'paused');
+      expect(await signalsFor(userId)).toEqual([]);
+      await setConversationMode(userId, conv.id, 'auto');
+      expect(await signalsFor(userId)).toEqual([signal(userId, conv)]);
+      // Every handback counts, not just the first one.
+      await setConversationMode(userId, conv.id, 'taken_over');
+      await setConversationMode(userId, conv.id, 'auto');
+      expect(await signalsFor(userId)).toHaveLength(2);
+    });
+
+    it('never signals for a buyer who opted out or someone else’s thread', async () => {
+      const { userId } = await seedAgent();
+      const other = await seedAgent();
+      const conv = await seedConversation(userId);
+      await expect(
+        setConversationMode(other.userId, conv.id, 'auto'),
+      ).rejects.toThrow();
+      await db
+        .update(conversations)
+        .set({ mode: 'opted_out' })
+        .where(eq(conversations.id, conv.id));
+      await setConversationMode(userId, conv.id, 'auto');
+      expect(await signalsFor(userId)).toEqual([]);
+      expect(await signalsFor(other.userId)).toEqual([]);
+    });
+
+    it('covers every paused thread on resume all, except the web chat', async () => {
+      const { userId } = await seedAgent();
+      const wa = await seedConversation(userId);
+      const held = await seedConversation(userId);
+      const web = await seedConversation(userId);
+      await db
+        .update(conversations)
+        .set({ buyerJid: `web:${rnd()}`, channel: 'web' })
+        .where(eq(conversations.id, web.id));
+      await pauseAllAutoConversations(userId);
+      await setConversationMode(userId, held.id, 'taken_over');
+      expect(await resumeAllPausedConversations(userId)).toBe(2);
+      expect(await signalsFor(userId)).toEqual([signal(userId, wa)]);
+    });
+  });
+
   // D-g (L50): free-text search must treat LIKE metacharacters (% _ \) as
   // literals so a query containing one doesn't silently over-match.
   it('listConversationsForAgent treats % in the query as a literal', async () => {
@@ -399,5 +487,43 @@ describe('threads', () => {
     const { paused, auto } = await countPausedConversations(userId);
     expect(Number(paused)).toBe(1);
     expect(Number(auto)).toBe(1);
+  });
+
+  it('says where the buyer came from: a web booking is not a WhatsApp chat yet', async () => {
+    const { userId } = await seedAgent();
+    const listingId = await seedListing(userId);
+    const booked = await seedConversation(userId, listingId);
+    const chat = await seedConversation(userId, listingId);
+    const [form] = await db
+      .insert(conversations)
+      .values({ userId, listingId, buyerJid: `web:${rnd()}`, lastMessageAt: new Date() })
+      .returning();
+    await db.insert(messages).values({ conversationId: chat.id, direction: 'in', bodyText: 'hi' });
+    const startAt = new Date(Date.now() + 86_400_000);
+    await db.insert(viewings).values(
+      [booked, chat].map((c, i) => ({
+        userId,
+        listingId,
+        conversationId: c.id,
+        buyerJid: c.buyerJid,
+        startAt: new Date(startAt.getTime() + i * 3_600_000),
+        endAt: new Date(startAt.getTime() + i * 3_600_000 + 1_800_000),
+        source: 'public_page' as const,
+      })),
+    );
+    const origins = Object.fromEntries(
+      (await listConversationsForAgent(userId)).map((c) => [c.id, c.originChannel]),
+    );
+    expect(origins).toEqual({
+      [booked.id]: 'web',
+      [chat.id]: 'whatsapp',
+      [form!.id]: 'web',
+    });
+    expect((await getConversationWithMessages(userId, booked.id))?.originChannel).toBe('web');
+
+    await db
+      .insert(messages)
+      .values({ conversationId: booked.id, direction: 'in', bodyText: 'hola' });
+    expect((await getConversationWithMessages(userId, booked.id))?.originChannel).toBe('whatsapp');
   });
 });

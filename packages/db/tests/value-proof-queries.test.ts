@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../src/client';
 import { conversations, messages, users, viewings } from '../src/schema';
@@ -77,6 +78,29 @@ describe('loadHandledWithoutYou', () => {
     await db.delete(users);
   });
 
+  it('does not take what went out on its own for a reply by hand', async () => {
+    const userId = await seedUser();
+    const t0 = new Date('2026-07-20T12:00:00Z');
+    const c = await seedThread(userId, t0);
+    await msg(c, 'in', t0);
+    await msg(c, 'out', new Date(t0.getTime() + 1000), { source: 'ai_assist' });
+    await msg(c, 'out', new Date(t0.getTime() + 2000), {
+      source: 'viewing_notification',
+      deliveryState: 'accepted',
+    });
+    await msg(c, 'out', new Date(t0.getTime() + 3000), {
+      source: 'manual_agent',
+      deliveryState: 'failed',
+    });
+    const stats = await loadHandledWithoutYou(userId, {
+      since: t0,
+      until: new Date('2026-07-27T00:00:00Z'),
+      timezone: BA,
+      businessHours: HOURS,
+    });
+    expect(stats.resolvedWithoutAgent).toBe(1);
+  });
+
   it('counts enquiries, agent-free threads, off-hours AI replies and viewings', async () => {
     const userId = await seedUser();
     const since = new Date('2026-07-20T00:00:00Z');
@@ -91,15 +115,25 @@ describe('loadHandledWithoutYou', () => {
     await msg(touchedThread, 'in', t0);
     await msg(touchedThread, 'out', new Date(t0.getTime() + 1000), null); // the agent typed
 
-    await db.insert(viewings).values({
-      userId,
-      conversationId: autoThread,
-      startAt: new Date('2026-07-25T15:00:00Z'),
-      endAt: new Date('2026-07-25T16:00:00Z'),
-      status: 'confirmed',
-      source: 'whatsapp_ai',
-      createdAt: new Date('2026-07-22T10:00:00Z'),
-    });
+    // Passed on to the agent, who has not answered.
+    const waiting = await seedThread(userId, t0);
+    await msg(waiting, 'in', t0);
+    await msg(waiting, 'out', new Date(t0.getTime() + 1000), { source: 'ai_assist' });
+    await db.update(conversations).set({ mode: 'awaiting_agent' }).where(eq(conversations.id, waiting));
+    // Nobody answered at all.
+    await msg(await seedThread(userId, t0), 'in', t0);
+
+    for (const [i, status] of (['confirmed', 'completed', 'declined', 'expired', 'cancelled', 'pending'] as const).entries()) {
+      await db.insert(viewings).values({
+        userId,
+        conversationId: autoThread,
+        startAt: new Date(`2026-07-25T1${i}:00:00Z`),
+        endAt: new Date(`2026-07-25T1${i}:30:00Z`),
+        status,
+        source: 'whatsapp_ai',
+        createdAt: new Date('2026-07-22T10:00:00Z'),
+      });
+    }
 
     const stats = await loadHandledWithoutYou(userId, {
       since,
@@ -107,9 +141,9 @@ describe('loadHandledWithoutYou', () => {
       timezone: BA,
       businessHours: HOURS,
     });
-    expect(stats.enquiries).toBe(2);
+    expect(stats.enquiries).toBe(4);
     expect(stats.resolvedWithoutAgent).toBe(1);
     expect(stats.answeredOffHours).toBe(1);
-    expect(stats.viewingsBooked).toBe(1);
+    expect(stats.viewingsBooked).toBe(2);
   });
 });

@@ -86,4 +86,35 @@ describe('inbound bus', () => {
     expect(errors).toHaveBeenCalledTimes(1);
     errors.mockRestore();
   });
+
+  it('stop() refuses new messages and waits for the one being handled', async () => {
+    const listeners: Array<(ch: string, msg: string) => unknown> = [];
+    const subscribed = new Set<string>();
+    const redis: RedisLike = {
+      async publish(ch, msg) {
+        if (!subscribed.has(ch)) return 0;
+        for (const h of listeners) void h(ch, msg);
+        return 1;
+      },
+      async subscribe(ch) { subscribed.add(ch); return 1; },
+      async unsubscribe(ch) { subscribed.delete(ch); return 0; },
+      on(_e, h) { listeners.push(h); return redis; },
+      off() { return redis; },
+    };
+    const sub = new WaInboundSubscriber(redis);
+    let finished = false;
+    await sub.onInbound('u1', async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      finished = true;
+    });
+    const wire: InboundWireMessage = {
+      fromE164: '+1', fromName: null, text: 'x', providerMessageId: null, nonTextKind: null, timestampMs: 1, media: null,
+    };
+    const pub = new WaInboundPublisher(redis);
+    await pub.publishInbound('u1', wire);
+    await sub.stop();
+    expect(finished).toBe(true);
+    // Zero receivers is what sends the next message to the durable backlog.
+    expect(await pub.publishInbound('u1', wire)).toBe(0);
+  });
 });

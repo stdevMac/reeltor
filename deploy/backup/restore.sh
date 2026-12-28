@@ -20,7 +20,8 @@
 #      staging directory (.reeltor-restore-staging).
 #   5. Only after steps 3 and 4 succeed: atomically renames <db> ->
 #      <db>_pre_restore and <db>_restore -> <db>, swaps /data/storage contents
-#      with chown to APP_UID (1000 = node), and drops <db>_pre_restore.
+#      with chown to APP_UID (1000 = node), swaps MinIO contents keeping their
+#      recorded owners, and drops <db>_pre_restore.
 set -eu
 
 BACKUP_ROOT=${BACKUP_ROOT:-/backups}
@@ -112,7 +113,7 @@ SQL
 
 others=$(other_connections "$PGDATABASE")
 if [ "${others:-0}" -ne 0 ]; then
-	die "$others active connection(s) to '$PGDATABASE'; run 'docker compose stop web worker' first (plus 'evolution' if you use the whatsapp-qr profile)"
+	die "$others active connection(s) to '$PGDATABASE'; run 'docker compose stop web worker' first (plus 'evolution' if you use the whatsapp-qr profile, and 'minio' if you use the minio profile)"
 fi
 
 leftover=$(psql -X -At -d postgres -v ON_ERROR_STOP=1 -v olddb="$olddb" <<'SQL'
@@ -158,6 +159,28 @@ SQL
 pg_restore --exit-on-error --no-owner --no-privileges --dbname="$tmpdb" "$set_dir/db.dump" ||
 	die "pg_restore failed; live database and storage were not modified"
 
+# The dump holds the report of the backup before it, and the set may be old:
+# report the newest complete set on this disk, or none.
+newest_complete_set() {
+	for manifest in "$BACKUP_ROOT"/daily/*/MANIFEST "$BACKUP_ROOT"/weekly/*/MANIFEST "$BACKUP_ROOT"/monthly/*/MANIFEST; do
+		[ -f "$manifest" ] && ! grep -q '^archives_failed=' "$manifest" || continue
+		sed -n 's/^created=\(....\)\(..\)\(..\)T\(..\)\(..\)\(..\)Z$/\1-\2-\3T\4:\5:\6Z/p' "$manifest"
+	done | sort | tail -n 1
+}
+
+report_newest_set() {
+	[ "$(psql -X -At -d "$tmpdb" -c "SELECT to_regclass('public.instance_settings') IS NOT NULL")" = t ] || return 0
+	made_at=$(newest_complete_set)
+	heartbeat=""
+	[ -z "$made_at" ] || heartbeat="{\"at\":\"$made_at\",\"offsite\":false}"
+	psql -X -q -d "$tmpdb" -v ON_ERROR_STOP=1 -v heartbeat="$heartbeat" <<'SQL'
+DELETE FROM public.instance_settings WHERE key = 'system.backup_heartbeat';
+INSERT INTO public.instance_settings (key, value_encrypted, is_secret, updated_at)
+SELECT 'system.backup_heartbeat', :'heartbeat', false, now() WHERE :'heartbeat' <> '';
+SQL
+}
+report_newest_set || log "WARNING: could not update the backup time shown on the admin Ops page"
+
 stage_volume() {
 	archive=$1
 	dest=$2
@@ -172,9 +195,17 @@ swap_volume() {
 	dest=$1
 	find "$dest" -mindepth 1 -maxdepth 1 ! -name "$STAGING_NAME" -exec rm -rf {} + || return 1
 	find "$dest/$STAGING_NAME" -mindepth 1 -maxdepth 1 -exec mv {} "$dest"/ \; || return 1
+	# The archive's own top directory was unpacked onto the staging directory.
+	top_owner=$(stat -c %u:%g "$dest/$STAGING_NAME") || return 1
+	top_mode=$(stat -c %a "$dest/$STAGING_NAME") || return 1
 	rmdir "$dest/$STAGING_NAME" || return 1
-	chown -R "$APP_UID:$APP_UID" "$dest" || return 1
-	chmod 0750 "$dest"
+	chown "$top_owner" "$dest" || return 1
+	chmod "$top_mode" "$dest"
+}
+
+own_by_app() {
+	chown -R "$APP_UID:$APP_UID" "$1" || return 1
+	chmod 0750 "$1"
 }
 
 if [ "$restore_storage" -eq 1 ]; then
@@ -206,9 +237,11 @@ swap_failed() {
 }
 if [ "$restore_storage" -eq 1 ]; then
 	log "swapping storage volume"
-	swap_volume "$STORAGE_DST" || swap_failed "$STORAGE_DST"
+	{ swap_volume "$STORAGE_DST" && own_by_app "$STORAGE_DST"; } || swap_failed "$STORAGE_DST"
 fi
 if [ "$restore_minio" -eq 1 ]; then
+	# MinIO runs without file-access capabilities, so its files must keep the
+	# owner recorded in the archive.
 	log "swapping MinIO volume"
 	swap_volume "$MINIO_DST" || swap_failed "$MINIO_DST"
 fi

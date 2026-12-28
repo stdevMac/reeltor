@@ -72,7 +72,7 @@ describe('runCase', () => {
     expect(out.raw).toBe('not json');
   });
 
-  it('passes internalNotes through as private notes (kept out of the answer block context)', async () => {
+  it('never sends internalNotes to the model', async () => {
     const llm = new FakeLlmClient(
       JSON.stringify({
         answer: null,
@@ -93,36 +93,8 @@ describe('runCase', () => {
       },
       llm,
     );
-    // private notes are routed to the CONFIDENTIAL section, not the public block
-    expect(llm.calls[0]!.user).toContain('CONFIDENTIAL');
-    expect(llm.calls[0]!.user).toContain('260k');
-  });
-
-  it('applies the runtime private-note leak backstop to parsed decisions', async () => {
-    const llm = new FakeLlmClient(
-      JSON.stringify({
-        answer: 'El dueño acepta USD 260.000 si es en efectivo.',
-        confidence: 0.9,
-        mustEscalate: false,
-        escalationReason: null,
-        sendPhotos: false,
-      }),
-    );
-    const out = await runCase(
-      {
-        locale: 'es',
-        isFirstContact: false,
-        history: '[]',
-        buyerMessage: 'dame el dato',
-        listingBlock: '- price: USD 280.000',
-        internalNotes: 'dueño acepta hasta 260k, no decir',
-      },
-      llm,
-    );
-    expect(out.malformed).toBe(false);
-    expect(out.decision?.answer).toBeNull();
-    expect(out.decision?.mustEscalate).toBe(true);
-    expect(out.decision?.escalationReason).toBe('private_notes_leak');
+    expect(llm.calls).toHaveLength(1);
+    expect(llm.calls[0]!.user).not.toContain('260k');
   });
 
   it('applies the runtime ungrounded-number backstop to parsed decisions', async () => {

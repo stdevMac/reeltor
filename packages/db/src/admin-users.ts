@@ -1,4 +1,4 @@
-import { sql, eq, and, ilike, desc, or } from 'drizzle-orm';
+import { sql, and, ilike, desc, or } from 'drizzle-orm';
 import { db } from './client';
 import {
   conversations,
@@ -6,8 +6,8 @@ import {
   listings,
   users,
   videos,
-  whatsappSessions,
 } from './schema';
+import { loadWhatsappPairings } from './whatsapp-session-state';
 
 export interface DirectoryRow {
   id: string;
@@ -57,10 +57,6 @@ export async function queryUserDirectory(
       email: users.email,
       role: users.role,
       createdAt: users.createdAt,
-      waUserId: whatsappSessions.userId,
-      waWorkJid: whatsappSessions.workJid,
-      waLastConnectedAt: whatsappSessions.lastConnectedAt,
-      waLastDisconnectReason: whatsappSessions.lastDisconnectReason,
       listingsCount: sql<number>`(SELECT COUNT(*)::int FROM ${listings} WHERE ${listings.userId} = ${users.id})`,
       videosCount: sql<number>`(SELECT COUNT(*)::int FROM ${videos} WHERE ${videos.userId} = ${users.id})`,
       failedVideosCount: sql<number>`(SELECT COUNT(*)::int FROM ${videos} WHERE ${videos.userId} = ${users.id} AND ${videos.status} = 'failed')`,
@@ -68,12 +64,12 @@ export async function queryUserDirectory(
       leadsCount: sql<number>`(SELECT COUNT(*)::int FROM ${leads} WHERE ${leads.userId} = ${users.id})`,
     })
     .from(users)
-    .leftJoin(whatsappSessions, eq(whatsappSessions.userId, users.id))
     .where(where)
     .orderBy(desc(users.createdAt))
     .limit(limit)
     .offset(offset);
 
+  const pairings = await loadWhatsappPairings(raw.map((r) => r.id));
   const rows: DirectoryRow[] = raw.map((r) => ({
     id: r.id,
     email: r.email,
@@ -87,11 +83,10 @@ export async function queryUserDirectory(
       leads: r.leadsCount,
     },
     whatsapp: {
-      paired: Boolean(r.waUserId),
-      connected: Boolean(
-        r.waWorkJid && r.waLastConnectedAt && !r.waLastDisconnectReason,
-      ),
-      lastDisconnectReason: r.waLastDisconnectReason,
+      paired: pairings.get(r.id)!.page !== 'no_session',
+      connected: pairings.get(r.id)!.usable,
+      lastDisconnectReason:
+        pairings.get(r.id)!.session?.lastDisconnectReason ?? null,
     },
   }));
 

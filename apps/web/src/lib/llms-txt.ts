@@ -1,3 +1,4 @@
+import { formatAreaUnit } from '@/lib/format-area';
 import { MARKET_CODES, MARKET_PROFILES } from '@reeltor/listings';
 import { locales, type Locale } from '@reeltor/i18n';
 import {
@@ -49,7 +50,9 @@ function formatListingSummaryLine(listing: PublicCatalogListing): string {
     formatPriceShort(listing),
     listing.beds !== null ? `${listing.beds} bed` : null,
     listing.baths !== null ? `${listing.baths} bath` : null,
-    listing.m2 !== null ? `${listing.m2} m2` : null,
+    listing.m2 !== null
+      ? formatAreaUnit(listing.m2, listing.areaUnit, 'en')
+      : null,
     listing.neighborhood || listing.city,
   ]
     .filter(Boolean)
@@ -214,7 +217,9 @@ export function buildLlmsFullTxt(options: LlmsTxtOptions): string {
                     `- Specs: ${[
                       l.beds !== null ? `${l.beds} bedrooms` : null,
                       l.baths !== null ? `${l.baths} bathrooms` : null,
-                      l.m2 !== null ? `${l.m2} m2` : null,
+                      l.m2 !== null
+                        ? formatAreaUnit(l.m2, l.areaUnit, 'en')
+                        : null,
                       l.parkingSpots ? `${l.parkingSpots} parking` : null,
                     ]
                       .filter(Boolean)

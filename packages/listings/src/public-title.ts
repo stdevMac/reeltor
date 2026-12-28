@@ -38,11 +38,11 @@ function titleLang(locale: string | null | undefined): TitleLang {
   return 'en';
 }
 
-const prettifySlug = (s: string) =>
-  s
-    .split('-')
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ');
+const ANY_PROPERTY: Record<TitleLang, string> = {
+  en: 'Property',
+  es: 'Propiedad',
+  pt: 'Imóvel',
+};
 
 /**
  * Returns a safe public title for a listing.
@@ -51,23 +51,24 @@ const prettifySlug = (s: string) =>
  *   1. `addressPublicPart` — agent-curated public part (e.g. "Av. del Libertador 500")
  *   2. "<PropType> in <neighborhood>" — generic but informative
  *   3. `neighborhood` alone — when no property type
- *   4. prettified slug — last resort, never the raw slug
+ *   4. the property type alone, then a plain "Property"
  *
  * Pass the page locale so the generic form reads "Departamento en Palermo" on a
  * Spanish page; without one it stays English.
  *
- * NEVER uses `addressFull` (private field — must not appear on public surfaces).
+ * NEVER uses `addressFull` (private field — must not appear on public surfaces)
+ * nor the slug, which older listings may have built from that address.
  */
 export function publicListingTitle(l: {
   addressPublicPart?: string | null;
   neighborhood?: string | null;
   propertyType?: string | null;
-  slug: string;
 }, locale?: string | null): string {
   const lang = titleLang(locale);
   if (l.addressPublicPart?.trim()) return l.addressPublicPart.trim();
-  if (l.neighborhood && l.propertyType)
-    return `${PROP_LABEL[lang][l.propertyType] ?? l.propertyType} ${IN[lang]} ${l.neighborhood}`;
-  if (l.neighborhood) return l.neighborhood;
-  return prettifySlug(l.slug);
+  const type = l.propertyType
+    ? (PROP_LABEL[lang][l.propertyType] ?? l.propertyType)
+    : null;
+  if (l.neighborhood && type) return `${type} ${IN[lang]} ${l.neighborhood}`;
+  return l.neighborhood || type || ANY_PROPERTY[lang];
 }

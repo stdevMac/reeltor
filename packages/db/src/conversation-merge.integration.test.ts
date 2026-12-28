@@ -2,10 +2,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db } from './client';
 import { mergeConversations } from './conversation-merge';
+import { mergeLeads } from './lead-merge';
 import {
   conversations,
   leads,
   messages,
+  organizations,
+  orgMembers,
   users,
 } from './schema';
 
@@ -137,6 +140,145 @@ describe('mergeConversations (DB)', () => {
     expect(open[0]!.buyerBsuid).toBe('US.13491208655302741918');
     expect(open[0]!.conversationId).toBe(phoneConvId);
     expect(open[0]!.state).toBe('qualified');
+  });
+
+  it('keeps a hand-merged lead merged when its phone thread absorbs another', async () => {
+    const rows = await db.select().from(leads);
+    const phoneLead = rows.find((l) => l.buyerJid.endsWith('@s.whatsapp.net'))!;
+    const bsuidLead = rows.find((l) => l.buyerJid.endsWith('@bsuid.kapso'))!;
+    await mergeLeads({
+      survivorId: bsuidLead.id,
+      mergedId: phoneLead.id,
+      actorUserId: userId,
+    });
+    await mergeConversations({
+      survivorId: phoneConvId,
+      mergedId: bsuidConvId,
+      actorUserId: userId,
+      identity: {
+        buyerJid: '15551234567@s.whatsapp.net',
+        buyerBsuid: 'US.13491208655302741918',
+      },
+    });
+    const open = (await db.select().from(leads)).filter((l) => !l.mergedIntoLeadId);
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({
+      id: bsuidLead.id,
+      buyerJid: '15551234567@s.whatsapp.net',
+      buyerBsuid: 'US.13491208655302741918',
+      conversationId: phoneConvId,
+    });
+  });
+
+  it('makes one lead of the phone lead and the one the BSUID lead was merged into', async () => {
+    const rows = await db.select().from(leads);
+    const phoneLead = rows.find((l) => l.buyerJid.endsWith('@s.whatsapp.net'))!;
+    const bsuidLead = rows.find((l) => l.buyerJid.endsWith('@bsuid.kapso'))!;
+    const [other] = await db
+      .insert(leads)
+      .values({ userId, buyerJid: '15557654321@s.whatsapp.net', preferences: { beds: 3 } })
+      .returning();
+    await mergeLeads({ survivorId: other!.id, mergedId: bsuidLead.id, actorUserId: userId });
+    await mergeConversations({
+      survivorId: phoneConvId,
+      mergedId: bsuidConvId,
+      actorUserId: userId,
+      identity: { buyerJid: '15551234567@s.whatsapp.net' },
+    });
+    const all = await db.select().from(leads);
+    const open = all.filter((l) => !l.mergedIntoLeadId);
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({
+      id: phoneLead.id,
+      buyerJid: '15551234567@s.whatsapp.net',
+      buyerBsuid: 'US.13491208655302741918',
+      preferences: { beds: 3 },
+    });
+    // The other number still leads here.
+    expect(all.find((l) => l.id === other!.id)).toMatchObject({
+      buyerJid: '15557654321@s.whatsapp.net',
+      mergedIntoLeadId: phoneLead.id,
+    });
+  });
+
+  it('leaves the leads of two agents apart', async () => {
+    const [mate] = await db
+      .insert(users)
+      .values({ email: `${rnd()}@test.local` })
+      .returning();
+    const [org] = await db
+      .insert(organizations)
+      .values({ name: 'Two agents', slug: `two-${rnd()}`, ownerUserId: userId })
+      .returning();
+    const orgId = org!.id;
+    await db.insert(orgMembers).values([
+      { orgId, userId, role: 'manager', status: 'active' },
+      { orgId, userId: mate!.id, role: 'agent', status: 'active' },
+    ]);
+    try {
+      await db.delete(leads);
+      await db.update(conversations).set({ orgId });
+      const [mates] = await db
+        .insert(leads)
+        .values({ userId: mate!.id, orgId, buyerJid: '15551234567@s.whatsapp.net' })
+        .returning();
+      const [own] = await db
+        .insert(leads)
+        .values({
+          userId,
+          orgId,
+          buyerJid: 'US.13491208655302741918@bsuid.kapso',
+          conversationId: bsuidConvId,
+        })
+        .returning();
+      const result = await mergeConversations({
+        survivorId: phoneConvId,
+        mergedId: bsuidConvId,
+        actorUserId: userId,
+        identity: { buyerJid: '15551234567@s.whatsapp.net' },
+      });
+      expect(result.status).toBe('merged');
+      const all = await db.select().from(leads);
+      expect(all.every((l) => l.mergedIntoLeadId === null)).toBe(true);
+      expect(all.find((l) => l.id === mates!.id)?.conversationId).toBeNull();
+      expect(all.find((l) => l.id === own!.id)?.conversationId).toBe(phoneConvId);
+    } finally {
+      await db.delete(leads);
+      await db.delete(messages);
+      await db.delete(conversations);
+      await db.delete(orgMembers);
+      await db.delete(organizations);
+    }
+  });
+
+  it('leaves a lead with another number on that number', async () => {
+    const rows = await db.select().from(leads);
+    const phoneLead = rows.find((l) => l.buyerJid.endsWith('@s.whatsapp.net'))!;
+    const [other] = await db
+      .insert(leads)
+      .values({ userId, buyerJid: '15557654321@s.whatsapp.net' })
+      .returning();
+    await mergeLeads({
+      survivorId: other!.id,
+      mergedId: phoneLead.id,
+      actorUserId: userId,
+    });
+    await mergeConversations({
+      survivorId: phoneConvId,
+      mergedId: bsuidConvId,
+      actorUserId: userId,
+      identity: { buyerJid: '15551234567@s.whatsapp.net' },
+    });
+    const all = await db.select().from(leads);
+    const open = all.filter((l) => !l.mergedIntoLeadId);
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({
+      id: other!.id,
+      buyerJid: '15557654321@s.whatsapp.net',
+    });
+    expect(all.find((l) => l.id === phoneLead.id)?.buyerJid).toBe(
+      '15551234567@s.whatsapp.net',
+    );
   });
 
   it('no-ops when survivor and merged are the same id', async () => {

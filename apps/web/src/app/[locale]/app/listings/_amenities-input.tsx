@@ -2,16 +2,16 @@
 
 import { useCallback, useState } from 'react';
 import { X } from '@phosphor-icons/react';
+import {
+  AMENITY_KEYS,
+  amenityKey,
+  type AmenityKey,
+} from '@reeltor/i18n/amenities';
 import { APP_INPUT } from '@/components/app-chrome';
-
-const PRESET_AMENITIES = [
-  'pool', 'gym', 'balcony', 'elevator', 'laundry', 'security',
-  'storage', 'rooftop', 'garden', 'ac', 'heating', 'furnished',
-] as const;
 
 interface AmenitiesInputProps {
   initial?: string[];
-  presetLabels: Record<(typeof PRESET_AMENITIES)[number], string>;
+  presetLabels: Record<AmenityKey, string>;
   addCustomLabel: string;
 }
 
@@ -25,22 +25,27 @@ export function AmenitiesInput({
   );
   const [customInput, setCustomInput] = useState('');
 
-  const toggle = useCallback((amenity: string) => {
+  const toggle = useCallback((amenity: AmenityKey) => {
     setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(amenity)) next.delete(amenity);
-      else next.add(amenity);
-      return next;
+      const others = [...prev].filter((a) => amenityKey(a) !== amenity);
+      return new Set(others.length < prev.size ? others : [...prev, amenity]);
     });
   }, []);
 
+  // The agent's own word ("Alberca") lights up the button and stays stored.
+  const has = useCallback(
+    (key: AmenityKey) => [...selected].some((a) => amenityKey(a) === key),
+    [selected],
+  );
+
+  const typed = customInput.trim().toLowerCase();
+  const known = amenityKey(typed);
+  const isNew = typed !== '' && !selected.has(typed) && !(known && has(known));
+
   const addCustom = useCallback(() => {
-    const trimmed = customInput.trim().toLowerCase();
-    if (trimmed && !selected.has(trimmed)) {
-      setSelected((prev) => new Set(prev).add(trimmed));
-      setCustomInput('');
-    }
-  }, [customInput, selected]);
+    if (isNew) setSelected((prev) => new Set(prev).add(typed));
+    setCustomInput('');
+  }, [isNew, typed]);
 
   const removeCustom = useCallback((amenity: string) => {
     setSelected((prev) => {
@@ -51,23 +56,27 @@ export function AmenitiesInput({
   }, []);
 
   const allAmenities = Array.from(selected);
-  const customAmenities = allAmenities.filter(
-    (a) => !(PRESET_AMENITIES as readonly string[]).includes(a),
-  );
+  const customAmenities = allAmenities.filter((a) => !amenityKey(a));
 
   return (
     <div>
-      <input type="hidden" name="amenities" value={JSON.stringify(allAmenities)} />
+      {/* A word typed and left in the box counts. It gets no chip on blur: that
+          would move Save away from under the pointer and lose the click. */}
+      <input
+        type="hidden"
+        name="amenities"
+        value={JSON.stringify(isNew ? [...allAmenities, typed] : allAmenities)}
+      />
 
       <div className="flex flex-wrap gap-2">
-        {PRESET_AMENITIES.map((amenity) => (
+        {AMENITY_KEYS.map((amenity) => (
           <button
             key={amenity}
             type="button"
-            aria-pressed={selected.has(amenity)}
+            aria-pressed={has(amenity)}
             onClick={() => toggle(amenity)}
             className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40 ${
-              selected.has(amenity)
+              has(amenity)
                 ? 'border-sand-300/60 bg-sand-200/10 text-sand-200'
                 : 'border-white/[0.08] bg-surface-elevated text-neutral-400 hover:border-white/[0.16] hover:text-neutral-200'
             }`}

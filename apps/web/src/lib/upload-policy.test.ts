@@ -6,6 +6,7 @@ import {
   evaluatePhotoAttachment,
   extensionOfKey,
   isAllowedPhotoContentType,
+  photoFileContentType,
   mimeMatchesExtension,
   photoAttachErrorBody,
 } from './upload-policy';
@@ -173,5 +174,18 @@ describe('evaluatePhotoAttachment', () => {
         gotBytes: 11,
       }),
     ).toEqual({ error: 'file_too_large', maxBytes: 10, gotBytes: 11 });
+  });
+});
+
+describe('photoFileContentType', () => {
+  it('accepts supported photos, including files the system left untyped', () => {
+    expect(photoFileContentType({ name: 'a.png', type: 'image/png' })).toBe('image/png');
+    expect(photoFileContentType({ name: 'a.JPG', type: '' })).toBe('image/jpeg');
+  });
+
+  it('rejects HEIC whether or not the system reports its type', () => {
+    expect(photoFileContentType({ name: 'IMG_1.HEIC', type: 'image/heic' })).toBeNull();
+    expect(photoFileContentType({ name: 'IMG_1.heif', type: 'image/heif' })).toBeNull();
+    expect(photoFileContentType({ name: 'IMG_1.HEIC', type: '' })).toBeNull();
   });
 });

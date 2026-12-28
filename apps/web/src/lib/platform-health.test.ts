@@ -11,7 +11,7 @@ describe('summarizePlatformHealth', () => {
       waRunnerHeartbeatAt: new Date(NOW - 10_000).toISOString(),
       backup: { at: new Date(NOW - 3_600_000).toISOString(), offsite: true },
       queues: { 'process-video': { oldestWaitingAgeMs: 1000, lastActivityAt: new Date(NOW).toISOString() } },
-      releaseSha: 'abc1234',
+      release: 'abc1234',
     });
     expect(s.overall).toBe('ok');
     expect(s.rows.every((r) => r.state === 'ok')).toBe(true);
@@ -24,7 +24,7 @@ describe('summarizePlatformHealth', () => {
       waRunnerHeartbeatAt: new Date(NOW - 10_000).toISOString(),
       backup: { at: new Date(NOW - 3_600_000).toISOString(), offsite: true },
       queues: {},
-      releaseSha: 'abc1234',
+      release: 'abc1234',
     });
     expect(s.overall).toBe('down');
     expect(s.rows.find((r) => r.key === 'worker')?.state).toBe('down');
@@ -37,7 +37,7 @@ describe('summarizePlatformHealth', () => {
       waRunnerHeartbeatAt: null,
       backup: { at: new Date(NOW - 3_600_000).toISOString(), offsite: true },
       queues: {},
-      releaseSha: 'abc1234',
+      release: 'abc1234',
     };
     expect(summarizePlatformHealth({ ...input, messagingEnabled: false }).overall).toBe('ok');
     expect(summarizePlatformHealth({ ...input, messagingEnabled: true }).overall).toBe('down');
@@ -50,7 +50,7 @@ describe('summarizePlatformHealth', () => {
       waRunnerHeartbeatAt: new Date(NOW - 10_000).toISOString(),
       backup: { at: new Date(NOW - 3_600_000).toISOString(), offsite: false },
       queues: {},
-      releaseSha: 'abc1234',
+      release: 'abc1234',
     });
     expect(s.rows.find((r) => r.key === 'backup')?.state).toBe('warn');
     expect(s.overall).toBe('warn');
@@ -63,7 +63,7 @@ describe('summarizePlatformHealth', () => {
       waRunnerHeartbeatAt: new Date(NOW - 10_000).toISOString(),
       backup: { at: new Date(NOW - 3_600_000).toISOString(), offsite: true, redisIncluded: false },
       queues: {},
-      releaseSha: 'abc1234',
+      release: 'abc1234',
     });
     const backupRow = s.rows.find((r) => r.key === 'backup');
     expect(backupRow?.state).toBe('warn');
@@ -78,7 +78,7 @@ describe('summarizePlatformHealth', () => {
       waRunnerHeartbeatAt: new Date(NOW - 10_000).toISOString(),
       backup: { at: new Date(NOW - 3_600_000).toISOString(), offsite: true, redisIncluded: true },
       queues: {},
-      releaseSha: 'abc1234',
+      release: 'abc1234',
     });
     const backupRow = s.rows.find((r) => r.key === 'backup');
     expect(backupRow?.state).toBe('ok');
@@ -92,7 +92,7 @@ describe('summarizePlatformHealth', () => {
       waRunnerHeartbeatAt: new Date(NOW - 10_000).toISOString(),
       backup: { at: new Date(NOW - 3_600_000).toISOString(), offsite: true },
       queues: {},
-      releaseSha: 'abc1234',
+      release: 'abc1234',
     });
     const backupRow = s.rows.find((r) => r.key === 'backup');
     expect(backupRow?.state).toBe('ok');
@@ -115,7 +115,7 @@ describe('summarizePlatformHealth', () => {
         redisStatus: 'absent',
       },
       queues: {},
-      releaseSha: 'abc1234',
+      release: 'abc1234',
     });
     const backupRow = s.rows.find((r) => r.key === 'backup');
     expect(backupRow?.state).toBe('ok');
@@ -135,22 +135,59 @@ describe('summarizePlatformHealth', () => {
         redisStatus: 'archive-failed',
       },
       queues: {},
-      releaseSha: 'abc1234',
+      release: 'abc1234',
     });
     const backupRow = s.rows.find((r) => r.key === 'backup');
     expect(backupRow?.state).toBe('warn');
     expect(backupRow?.backupRedisIncluded).toBe(false);
   });
 
-  it('reports unknown release as a warning, never ok', () => {
+  it('does not degrade a default install that has no release label', () => {
     const s = summarizePlatformHealth({
       now: NOW,
       workerHeartbeatAt: new Date(NOW - 10_000).toISOString(),
       waRunnerHeartbeatAt: new Date(NOW - 10_000).toISOString(),
       backup: { at: new Date(NOW - 3_600_000).toISOString(), offsite: true },
       queues: {},
-      releaseSha: null,
+      release: null,
     });
-    expect(s.rows.find((r) => r.key === 'release')?.state).toBe('warn');
+    expect(s.rows.find((r) => r.key === 'release')).toMatchObject({
+      state: 'ok',
+      detail: 'not reported',
+    });
+    expect(s.overall).toBe('ok');
+  });
+
+  it('does not call an old one-off backup an outage when no daily backup runs', () => {
+    const s = summarizePlatformHealth({
+      now: NOW,
+      workerHeartbeatAt: new Date(NOW - 10_000).toISOString(),
+      waRunnerHeartbeatAt: new Date(NOW - 10_000).toISOString(),
+      backupScheduled: false,
+      backup: { at: new Date(NOW - 720 * 3_600_000).toISOString(), offsite: true },
+      queues: {},
+      release: '1.4.0',
+    });
+    expect(s.rows.find((r) => r.key === 'backup')).toMatchObject({
+      state: 'warn',
+      detail: expect.stringContaining('no daily backup'),
+    });
+  });
+
+  it('warns when no backup was ever reported and goes down when it is stale', () => {
+    const input = {
+      now: NOW,
+      workerHeartbeatAt: new Date(NOW - 10_000).toISOString(),
+      waRunnerHeartbeatAt: new Date(NOW - 10_000).toISOString(),
+      queues: {},
+      release: '1.4.0',
+    };
+    expect(summarizePlatformHealth({ ...input, backup: null }).overall).toBe('warn');
+    expect(
+      summarizePlatformHealth({
+        ...input,
+        backup: { at: new Date(NOW - 31 * 3_600_000).toISOString(), offsite: true },
+      }).overall,
+    ).toBe('down');
   });
 });

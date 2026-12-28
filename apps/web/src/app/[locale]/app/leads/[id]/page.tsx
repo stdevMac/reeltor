@@ -1,3 +1,7 @@
+import { budgetCurrencies, budgetFields, leadBudgetCurrency } from '@/lib/lead-budget';
+import { listingLabel } from '@/lib/listing-label';
+import { publicFacts } from '@/lib/public-facts';
+import { publicListingTitle } from '@reeltor/listings/public-title';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { isUuid } from '@/lib/uuid';
@@ -23,6 +27,7 @@ import {
 import { publicDownload } from '@reeltor/storage-notify/r2';
 import { ensureUserCached as ensureUser } from '@/lib/ensure-user';
 import { getLead, getLeadMessageCount } from '@/lib/leads';
+import { leadEventText } from '@/lib/lead-event-text';
 import { loadLeadTimeline } from '@/lib/lead-timeline';
 import { listTeammates } from '@/lib/team';
 import { getConversationWithMessages } from '@/lib/threads';
@@ -108,13 +113,10 @@ const TEMPERATURE_ICON = {
 
 export default async function LeadDetailPage({
   params,
-  searchParams,
 }: {
   params: Promise<{ locale: string; id: string }>;
-  searchParams?: Promise<{ error?: string }>;
 }) {
   const { locale, id } = await params;
-  const sp = searchParams ? await searchParams : {};
   setRequestLocale(locale);
   const [t, tCommon, tListings, tInbox, tShare, instance] = await Promise.all([
     getTranslations({ locale, namespace: 'leads' }),
@@ -158,6 +160,8 @@ export default async function LeadDetailPage({
           .select({
             id: listings.id,
             slug: listings.slug,
+            userId: listings.userId,
+            title: listings.title,
             addressPublicPart: listings.addressPublicPart,
             addressFull: listings.addressFull,
           })
@@ -171,7 +175,7 @@ export default async function LeadDetailPage({
   const [messageCount, profileRows] = await Promise.all([
     getLeadMessageCount(lead.conversationId ?? null),
     db
-      .select({ timezone: agentProfile.timezone })
+      .select({ timezone: agentProfile.timezone, market: agentProfile.market })
       .from(agentProfile)
       .where(eq(agentProfile.userId, user.id))
       .limit(1),
@@ -204,7 +208,7 @@ export default async function LeadDetailPage({
   const actorIds = [
     ...new Set(
       timeline
-        .map((e) => e.actorUserId)
+        .flatMap((e) => [e.actorUserId, (e.data as { toUserId?: string } | null)?.toUserId])
         .filter((id): id is string => Boolean(id)),
     ),
   ];
@@ -234,6 +238,23 @@ export default async function LeadDetailPage({
   const canEdit =
     lead.userId === user.id &&
     !(scope.kind === 'organization' && scope.role === 'viewer');
+  // A teammate's listing opens only for those who see the whole team.
+  const sourceListingHref =
+    sourceListingRow?.userId === user.id
+      ? `/${locale}/app/listings/${sourceListingRow.id}`
+      : sourceListingRow &&
+          scope.kind === 'organization' &&
+          (scope.role === 'manager' || scope.role === 'viewer')
+        ? `/${locale}/app/listings/company/${sourceListingRow.id}`
+        : null;
+  const sourceListingLabel = sourceListingRow && (
+    <>
+      <House size={12} weight="fill" aria-hidden="true" className="text-sand-200/80" />
+      <span>
+        {t('detail.sourceListing')} · {listingLabel(sourceListingRow) ?? sourceListingRow.slug}
+      </span>
+    </>
+  );
   const canClaim =
     canEdit &&
     lead.assignedAt != null &&
@@ -280,22 +301,11 @@ export default async function LeadDetailPage({
   }
 
   // Compose the preference rows. Keep the labels & formatting localized.
-  // Budget is currency-aware (FIX 3): when the buyer quoted a NATIVE budget
-  // (budgetCurrency set and not USD), edit + display the native fields;
-  // otherwise fall back to the USD fields. This mirrors the leads LIST page so
-  // a non-USD buyer no longer sees a blank/USD-mislabeled budget.
-  const nativeCcy =
-    prefs.budgetCurrency && prefs.budgetCurrency.toUpperCase() !== 'USD'
-      ? prefs.budgetCurrency.toUpperCase()
-      : null;
-  const useNativeBudget =
-    nativeCcy != null &&
-    (prefs.budgetNativeMin != null || prefs.budgetNativeMax != null);
-  const budgetCcy = useNativeBudget ? nativeCcy! : 'USD';
-  const budgetMinField = useNativeBudget ? 'budgetNativeMin' : 'budgetMinUsd';
-  const budgetMaxField = useNativeBudget ? 'budgetNativeMax' : 'budgetMaxUsd';
-  const budgetMinVal = useNativeBudget ? prefs.budgetNativeMin : prefs.budgetMinUsd;
-  const budgetMaxVal = useNativeBudget ? prefs.budgetNativeMax : prefs.budgetMaxUsd;
+  const budgetCcy = leadBudgetCurrency(prefs, profileRows[0]?.market);
+  const [budgetMinField, budgetMaxField] = budgetFields(budgetCcy);
+  const budgetMinVal = prefs[budgetMinField];
+  const budgetMaxVal = prefs[budgetMaxField];
+  const currencies = budgetCurrencies(profileRows[0]?.market, budgetCcy);
   // Native budgets are stored in whole units (not cents); formatMoney takes
   // cents, so × 100 to render. Currency is the buyer's quoted currency.
   const fmtMoney = (n?: number) =>
@@ -358,7 +368,7 @@ export default async function LeadDetailPage({
                 webContact: t('detail.webContact'),
               }}
             />
-            {lead.conversationId && (
+            {convDetail && lead.conversationId && (
               <Link
                 href={`/${locale}/app/inbox/${lead.conversationId}`}
                 className={`${APP_BTN_SECONDARY} min-h-9 border-sand-300/40 bg-sand-300/[0.08] px-3.5 py-1.5 text-xs text-sand-100 hover:bg-sand-300/[0.14]`}
@@ -369,17 +379,17 @@ export default async function LeadDetailPage({
             )}
           </div>
         </div>
-        {sourceListingRow && (
-          <Link
-            href={`/${locale}/app/listings/${sourceListingRow.id}`}
-            className="mt-4 inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-surface-elevated px-3 text-xs font-medium text-neutral-300 transition-colors duration-150 ease-out hover:border-white/[0.16] hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
-          >
-            <House size={12} weight="fill" aria-hidden="true" className="text-sand-200/80" />
-            <span>
-              {t('detail.sourceListing')} · {sourceListingRow.addressPublicPart ?? sourceListingRow.addressFull ?? sourceListingRow.slug}
-            </span>
-          </Link>
-        )}
+        {sourceListingRow &&
+          (sourceListingHref ? (
+            <Link
+              href={sourceListingHref}
+              className="mt-4 inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-surface-elevated px-3 text-xs font-medium text-neutral-300 transition-colors duration-150 ease-out hover:border-white/[0.16] hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/40"
+            >
+              {sourceListingLabel}
+            </Link>
+          ) : (
+            <p className="mt-4 inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-surface-elevated px-3 text-xs font-medium text-neutral-300">{sourceListingLabel}</p>
+          ))}
         {canEdit && (
 <StageChanger
           current={(lead.stage as LeadStage) ?? 'new'}
@@ -414,15 +424,6 @@ export default async function LeadDetailPage({
               {t('detail.claimLead')}
             </button>
           </form>
-        )}
-        {sp.error === 'assign_collision' && (
-          <p
-            role="alert"
-            className="mt-3 text-sm text-rose-300"
-            data-testid="assign-collision"
-          >
-            {t('detail.assignSkipped')}
-          </p>
         )}
         {mergeCandidates.length > 0 && (
           <MergeDuplicates
@@ -503,6 +504,7 @@ export default async function LeadDetailPage({
               numberMin={0}
               numberMax={20}
               action={prefAction('baths')}
+              numberStep={0.5}
               labels={{
                 editAria: t('detail.editFieldAria', {
                   field: tListings('field.baths'),
@@ -514,11 +516,10 @@ export default async function LeadDetailPage({
             />
             <EditablePrefRow
               readOnly={!canEdit}
-              label={t('detail.budgetMin')}
+              label={`${t('detail.budgetMin')} (${budgetCcy})`}
               display={budgetMinVal != null ? fmtMoney(budgetMinVal) : ''}
               rawValue={budgetMinVal != null ? String(budgetMinVal) : ''}
-              kind="number"
-              numberMin={0}
+              kind="amount"
               placeholder={t('detail.budgetMinPlaceholder')}
               action={prefAction(budgetMinField)}
               labels={{
@@ -532,11 +533,10 @@ export default async function LeadDetailPage({
             />
             <EditablePrefRow
               readOnly={!canEdit}
-              label={t('detail.budgetMax')}
+              label={`${t('detail.budgetMax')} (${budgetCcy})`}
               display={budgetMaxVal != null ? fmtMoney(budgetMaxVal) : ''}
               rawValue={budgetMaxVal != null ? String(budgetMaxVal) : ''}
-              kind="number"
-              numberMin={0}
+              kind="amount"
               placeholder={t('detail.budgetMaxPlaceholder')}
               action={prefAction(budgetMaxField)}
               labels={{
@@ -548,6 +548,26 @@ export default async function LeadDetailPage({
                 saveError: t('detail.saveError'),
               }}
             />
+            {currencies.length > 1 && (
+              <EditablePrefRow
+                readOnly={!canEdit}
+                label={t('detail.budgetCurrency')}
+                display={budgetCcy}
+                rawValue={budgetCcy}
+                kind="select"
+                required
+                options={currencies.map((code) => ({ value: code, label: code }))}
+                action={prefAction('budgetCurrency')}
+                labels={{
+                  editAria: t('detail.editFieldAria', {
+                    field: t('detail.budgetCurrency'),
+                  }),
+                  saving: t('detail.saving'),
+                  saved: t('detail.saved'),
+                  saveError: t('detail.saveError'),
+                }}
+              />
+            )}
             <EditablePrefRow
               readOnly={!canEdit}
               label={t('detail.neighborhoods')}
@@ -654,9 +674,10 @@ export default async function LeadDetailPage({
                   locale={locale}
                   timeZone={timeZone}
                   buyerLabel={buyerLabel}
-                  agentLabel={tInbox('who.reeltorAi', { brand })}
+                  agentLabel={instance?.capabilities.ai ? tInbox('who.reeltorAi', { brand }) : brand}
                   youLabel={tInbox('who.you')}
                   voiceLabel={tInbox('media.voice')}
+                  waMessageId={m.waMessageId}
                   aiMeta={m.aiMeta}
                 />
               ))}
@@ -718,6 +739,9 @@ export default async function LeadDetailPage({
 
           <LeadTimeline
             events={timeline}
+            describe={(event) =>
+              leadEventText(event, t as Parameters<typeof leadEventText>[1], authorNames)
+            }
             authorNames={authorNames}
             action={canEdit ? addNote : undefined}
             locale={locale}
@@ -727,7 +751,7 @@ export default async function LeadDetailPage({
               placeholder: t('notePlaceholder'),
               submit: t('addNote'),
               empty: t('timelineEmpty'),
-              authorAi: t('authorAi', { brand }),
+              authorAi: instance?.capabilities.ai ? t('authorAi', { brand }) : brand,
               authorSystem: t('authorSystem', { brand }),
             }}
           />
@@ -760,12 +784,15 @@ export default async function LeadDetailPage({
         ) : (
           <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
             {matchesWithThumbs.map((m) => {
-              const address = m.addressPublicPart ?? m.addressFull ?? '';
+              const label = listingLabel(m) ?? m.slug;
               const publicUrl = m.videoSlug
                 ? `${env.APP_URL}/${locale}/v/${m.videoSlug}`
                 : null;
               const waText = publicUrl
-                ? buildWhatsAppShareText({ address, url: publicUrl })
+                ? buildWhatsAppShareText({
+                    address: publicListingTitle(publicFacts(m), locale),
+                    url: publicUrl,
+                  })
                 : '';
               return (
               <div
@@ -795,7 +822,7 @@ export default async function LeadDetailPage({
                   </div>
                   <div className="p-4">
                     <div className="line-clamp-1 font-display text-sm font-medium tracking-tight text-neutral-50 transition-colors duration-150 ease-out group-hover:text-sand-100">
-                      {address}
+                      {label}
                     </div>
                     <div className="mt-1 font-mono text-xs tabular-nums text-neutral-400">
                       {formatPrice(m.priceCents, m.currency, locale)}

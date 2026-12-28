@@ -9,7 +9,10 @@
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
     "./usage-counters": "./src/usage-counters.ts",
-    "./org-name": "./src/org-name.ts"
+    "./org-name": "./src/org-name.ts",
+    "./message-kind": "./src/message-kind.ts",
+    "./budget-fields": "./src/budget-fields.ts",
+    "./whatsapp-pairing": "./src/whatsapp-pairing.ts"
   },
   "scripts": {
     "db:push": "drizzle-kit push",

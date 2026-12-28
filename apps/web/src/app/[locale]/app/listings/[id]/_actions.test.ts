@@ -18,6 +18,12 @@ const UnauthenticatedError = vi.hoisted(
       }
     },
 );
+const publishListingMock = vi.hoisted(() => vi.fn());
+const refreshListingMatchesMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/listing-publish", () => ({ publishListing: publishListingMock }));
+vi.mock("@/lib/lead-match-refresh", () => ({
+  refreshListingMatches: refreshListingMatchesMock,
+}));
 vi.mock("@/lib/ensure-user", () => ({
   ensureUser: ensureUserMock,
   UnauthenticatedError,
@@ -343,7 +349,7 @@ describe("togglePublishAction — marketing redirect credit safety", () => {
     });
     updateMock.mockClear();
     selectCall = 0;
-    // listing → photo (DATA-04) → profile.slug → video slugs
+    // listing → profile.slug → video slugs
     selectResults = [
       [
         {
@@ -354,10 +360,17 @@ describe("togglePublishAction — marketing redirect credit safety", () => {
           slug: "l1",
         },
       ],
-      [{ id: "photo1" }],
       [{ slug: "agent-slug" }],
       [],
     ];
+    publishListingMock.mockReset().mockResolvedValue(true);
+  });
+
+  it("stays on the listing when it has no photo to publish", async () => {
+    publishListingMock.mockResolvedValue(false);
+    await togglePublishAction("es-AR", "l1");
+    expect(redirectMock).not.toHaveBeenCalled();
+    expect(refreshListingMatchesMock).not.toHaveBeenCalled();
   });
 
   it("redirects to a preselected Marketing page without autogen=1", async () => {

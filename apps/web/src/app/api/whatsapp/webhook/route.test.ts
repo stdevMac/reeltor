@@ -25,6 +25,11 @@ vi.mock('@/lib/wa-control', () => ({
   },
 }));
 
+const { recordWaDeliveryFailure } = vi.hoisted(() => ({
+  recordWaDeliveryFailure: vi.fn(async () => {}),
+}));
+vi.mock('@/lib/wa-delivery-failures', () => ({ recordWaDeliveryFailure }));
+
 const AGENT_USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 vi.mock('@reeltor/db', () => ({
@@ -130,6 +135,47 @@ describe('Meta Cloud, Evolution, and Telegram webhook routes', () => {
     expect(publishedInbounds).toEqual([
       { userId: AGENT_USER_ID, text: 'Quiero info del depto' },
     ]);
+  });
+
+  it('Meta POST records sends that could not be delivered', async () => {
+    const { POST } = await import('./route');
+    const body = JSON.stringify({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                metadata: { phone_number_id: 'pn_1' },
+                statuses: [
+                  { id: 'wamid.5', status: 'failed', errors: [{ code: 131047 }] },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const request = () =>
+      new Request('http://localhost/api/whatsapp/webhook', {
+        method: 'POST',
+        body,
+        headers: {
+          'X-Hub-Signature-256': `sha256=${createHmac('sha256', 'meta-secret-1').update(body).digest('hex')}`,
+        },
+      });
+    expect((await POST(request())).status).toBe(200);
+    expect(recordWaDeliveryFailure).toHaveBeenCalledWith({
+      phoneNumberId: 'pn_1',
+      providerMessageId: 'wamid.5',
+      code: 131047,
+    });
+    // A database hiccup must not make Meta resend the whole batch.
+    recordWaDeliveryFailure.mockRejectedValueOnce(new Error('db down'));
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await POST(request())).status).toBe(200);
+    errors.mockRestore();
   });
 
   it('Evolution POST forwards QR events to wa:events:<userId>', async () => {

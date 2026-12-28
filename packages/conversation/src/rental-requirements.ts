@@ -23,6 +23,8 @@ const GUARANTEE_LABELS: Record<string, string> = {
   caucao: 'caução',
   titulo_capitalizacao: 'título de capitalização',
   security_deposit: 'security deposit',
+  aval_bancario: 'aval bancario',
+  nomina: 'nómina (proof of salary)',
   guarantor: 'guarantor',
   post_dated_cheques: 'post-dated cheques',
   credit_check: 'credit check',

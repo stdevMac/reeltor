@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { agentProfile, db, users, whatsappSessions } from '@reeltor/db';
+import {
+  agentProfile,
+  db,
+  loadWhatsappPairing,
+  markWaConnected,
+  markWaDisconnected,
+  users,
+  whatsappSessions,
+} from '@reeltor/db';
 import { resolvePrimaryAgentUserId } from '@/lib/primary-agent';
 
 const currentUser = vi.hoisted(() => ({ id: '' }));
@@ -114,5 +122,30 @@ describe('shared channel ownership', () => {
     );
     expect(res.status).toBe(200);
     expect(publishedInbound).not.toHaveBeenCalled();
+  });
+
+  it('Evolution: Connect alone never makes a phone look linked', async () => {
+    const { POST } = await import('./route');
+    const connect = async () => {
+      const res = await POST(
+        new Request('http://localhost/api/whatsapp/connect', { method: 'POST', body: '{}' }),
+      );
+      expect(res.status).toBe(200);
+      return (await loadWhatsappPairing(currentUser.id)).usable;
+    };
+    const agent = await seedAgent(new Date());
+    currentUser.id = agent.id;
+    // They used a Meta number before.
+    await connect();
+    vi.stubEnv('WA_TRANSPORT', 'evolution');
+    vi.stubEnv('EVOLUTION_API_URL', 'http://evolution.test');
+    vi.stubEnv('EVOLUTION_API_KEY', 'k');
+    expect(await connect()).toBe(false);
+
+    await markWaConnected(agent.id, '5491122223333@s.whatsapp.net', 'evolution');
+    // Asking again does not unlink it, nor revive one that was logged out.
+    expect(await connect()).toBe(true);
+    await markWaDisconnected(agent.id, 'logged_out');
+    expect(await connect()).toBe(false);
   });
 });

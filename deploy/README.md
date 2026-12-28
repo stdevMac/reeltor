@@ -33,7 +33,7 @@ From a git checkout:
 ```
 
 `install.sh` generates strong secrets into `chmod 600 deploy/.env`, starts the
-stack, runs `0001_init.sql` via the one-shot `migrate` container, verifies
+stack, applies the SQL migrations via the one-shot `migrate` container, verifies
 `/api/health` and `/api/ready`, removes the generated `ADMIN_PASSWORD` from
 `.env` after first boot, and prints your one-time sign-in credentials.
 
@@ -63,16 +63,22 @@ Restore a backup set (verifies `SHA256SUMS`, restores to a temp DB, stages
 storage, and swaps atomically):
 
 ```bash
-docker compose stop web worker   # plus `evolution` with the whatsapp-qr profile
+docker compose stop web worker   # plus `evolution` (whatsapp-qr) and `minio`, if enabled
 docker compose --profile restore run --rm restore latest --yes
 docker compose up -d
 ```
 
 ## Upgrades
 
-Re-run `./install.sh --version X.Y.Z` (or `./install.sh --build` from a git
-checkout). When an existing Postgres volume is detected, `install.sh` takes a
-pre-upgrade backup before starting the new images and running migrations.
+Re-run `./install.sh --version X.Y.Z` (or `./deploy/install.sh --build` from a
+git checkout). When an existing Postgres volume is detected, `install.sh` takes
+a pre-upgrade backup before starting the new images and running migrations.
+
+Your `.env` is kept. Only the settings you pass as flags change (`--domain`,
+`--admin-email`, `--acme-email`, `--http-port`, `--https-port`, `--profile`), and
+the previous file is saved next to it as `.env.bak-<time>`, which holds the same
+secrets. `--force` also generates any core secret that is missing, except
+`POSTGRES_PASSWORD` when a database already exists: copy that one back yourself.
 
 ## Admin CLI
 

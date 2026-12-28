@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
   actorRecordPredicate,
@@ -9,7 +10,7 @@ import {
   users,
   videos,
   videoEvents,
-  whatsappSessions,
+  loadWhatsappPairing,
   lockWorkspaceTransition,
   resolveWorkspaceScope,
   workspaceOrgId,
@@ -24,6 +25,7 @@ import type {
   NewListing,
 } from '@reeltor/db';
 import { publicListingTitle } from './public-title';
+import { doorNumbersInTitle, namesStreet } from './address-in-title';
 import { nextDisambiguatedSlug, slugify } from './slugify';
 import {
   DEFAULT_FIELD_VISIBILITY,
@@ -45,7 +47,7 @@ export type ListingStatus =
   | 'held';
 
 export interface ListingDraft {
-  title: string; // used for slug + display label; not persisted directly
+  title: string | null; // the agent's name for it; also seeds the slug on create
   slug?: string;
   status?: ListingStatus;
   addressFull: string;
@@ -161,15 +163,121 @@ export function resolveAcceptsViewings(
   return workspaceDefault ?? true;
 }
 
+type NamedPlace = Pick<
+  ListingDraft,
+  | 'addressFull'
+  | 'addressPublicPart'
+  | 'neighborhood'
+  | 'propertyType'
+  | 'market'
+  | 'fieldVisibility'
+>;
+
+/** Whether `text` tells an address the agent keeps hidden. */
+function givesAwayAddress(text: string, place: NamedPlace): boolean {
+  if (isFieldPublic('addressFull', place.fieldVisibility)) return false;
+  const full = place.addressFull ?? '';
+  const publicPart = place.addressPublicPart ?? '';
+  // With the short address hidden too, the street alone is already too much.
+  if (!isFieldPublic('addressPublicPart', place.fieldVisibility)) {
+    return [full, publicPart].some((address) => namesStreet(text, address));
+  }
+  return (
+    (slugify(text) === slugify(full) && slugify(text) !== slugify(publicPart)) ||
+    doorNumbersInTitle(text, full).some(
+      (n) => !doorNumbersInTitle(text, publicPart).includes(n),
+    )
+  );
+}
+
+/** What the agent shows of the listing, as text for its web address. */
+function publicSlugLabel(place: NamedPlace): string {
+  const shown = (field: 'addressPublicPart' | 'neighborhood' | 'propertyType') =>
+    isFieldPublic(field, place.fieldVisibility) ? (place[field] ?? null) : null;
+  const locale = { AR: 'es', ES: 'es', MX: 'es', BR: 'pt' }[
+    place.market as string
+  ];
+  return publicListingTitle(
+    {
+      addressPublicPart: shown('addressPublicPart'),
+      neighborhood: shown('neighborhood'),
+      propertyType: shown('propertyType'),
+    },
+    locale,
+  );
+}
+
+/**
+ * Text the listing's web address is made from: the agent's title, unless it
+ * gives away an address the agent keeps hidden.
+ */
+function slugSource(draft: ListingDraft): string {
+  const title = draft.title ?? '';
+  return givesAwayAddress(title, draft) ? publicSlugLabel(draft) : title;
+}
+
+const baseSlugOf = (place: NamedPlace) =>
+  slugify(publicSlugLabel(place)) || 'listing';
+
+/** Whether a slug made before (or despite) the hiding tells the hidden address. */
+export function slugGivesAwayAddress(
+  slug: string,
+  listing: NamedPlace,
+): boolean {
+  const base = baseSlugOf(listing);
+  // A new one would read the same: the neighborhood may share the street's name.
+  const oldBase = slugify(withoutAccented(publicSlugLabel(listing)));
+  if (base.startsWith(slug) || oldBase.startsWith(slug)) return false;
+  if (slug.startsWith(`${base}-`) && /^\d{1,2}$/.test(slug.slice(base.length + 1)))
+    return false;
+  // "Paulista, 1.578" became "paulista-1-578".
+  const joined = slug.replace(/(?<!\d)(\d{1,3})-(?=\d{3}(?!\d))/g, '$1');
+  const spellings = [listing, spelled(listing, withoutAccented), spelled(listing, asSlugified)];
+  return [slug, joined].some((s) =>
+    spellings.some((place) => givesAwayAddress(s.replaceAll('-', ' '), place)),
+  );
+}
+
+// Slugs only hold a-z and 0-9. Video links used to lose accented letters
+// ("Córdoba" became "c-rdoba"), and slugify still loses those that are more than
+// a letter with an accent ("Łódź" becomes "odz").
+const withoutAccented = (text: string) => text.replace(/[^\x00-\x7F]+/g, ' ');
+const asSlugified = (text: string) =>
+  withoutAccented(text.normalize('NFKD').replace(/[\u0300-\u036f]/g, ''));
+const spelled = (place: NamedPlace, spell: (text: string) => string): NamedPlace => ({
+  ...place,
+  addressFull: spell(place.addressFull ?? ''),
+  addressPublicPart: spell(place.addressPublicPart ?? ''),
+});
+
+const VIDEO_SLUG_SUFFIX = /-[0-9a-f]{16}$/;
+
+/** Says nothing about the home: the agent may hide any of it later. */
+export function newVideoSlug(): string {
+  return `video-${randomBytes(8).toString('hex')}`;
+}
+
+const NEUTRAL_VIDEO_SLUG = /^video-[0-9a-f]{16}$/;
+
+/** The same for a video's slug, which ends in a random part. */
+export function videoSlugGivesAwayAddress(
+  slug: string,
+  listing: NamedPlace,
+): boolean {
+  if (NEUTRAL_VIDEO_SLUG.test(slug)) return false;
+  return slugGivesAwayAddress(slug.replace(VIDEO_SLUG_SUFFIX, ''), listing);
+}
+
 export async function createListing(
   userId: string,
   draft: ListingDraft,
 ): Promise<Listing> {
   // A title with no Latin letters or digits ("شقة في دبي") slugifies to nothing;
   // it is still a valid title, so fall back to a generic, disambiguated base.
+  const source = slugSource(draft);
   const baseSlug = draft.slug
     ? slugify(draft.slug)
-    : slugify(draft.title) || (/[\p{L}\p{N}]/u.test(draft.title) ? 'listing' : '');
+    : slugify(source) || (/[\p{L}\p{N}]/u.test(source) ? 'listing' : '');
   if (baseSlug.length === 0) {
     throw new Error('Could not derive a slug from the title');
   }
@@ -221,6 +329,7 @@ export async function createListing(
         const values: NewListing = {
           userId,
           orgId: workspaceOrgId(scope),
+          title: draft.title?.trim() || null,
           slug,
           publicSlug,
           // Default Active so inventory is immediately usable by the WhatsApp AI
@@ -300,6 +409,7 @@ export async function updateListing(
     updatedAt: new Date(),
   };
   if (patch.status !== undefined) updates.status = patch.status;
+  if (patch.title !== undefined) updates.title = patch.title?.trim() || null;
   if (patch.addressFull !== undefined) updates.addressFull = patch.addressFull;
   if (patch.addressPublicPart !== undefined)
     updates.addressPublicPart = patch.addressPublicPart;
@@ -352,6 +462,83 @@ export async function updateListing(
     }
     return row;
   });
+}
+
+/**
+ * Replaces every slug of the listing that tells the hidden address: the public
+ * one, the workspace one (public too, in `/u/<agent>/listings/` and the WhatsApp
+ * reference) and, while the address is hidden, all those of its videos that are
+ * not random. The old links stop working.
+ */
+export async function renewPublicSlug(
+  userId: string,
+  listingId: string,
+): Promise<{ before: Listing; after: Listing; videoSlugs: string[] }> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await db.transaction(async (tx) => {
+        await lockWorkspaceTransition(tx, userId);
+        const scope = await resolveWorkspaceScope(userId, tx);
+        if (scope.kind === 'organization' && scope.role === 'viewer') {
+          throw new WorkspaceMutationViewerError();
+        }
+        const owned = and(
+          eq(listings.id, listingId),
+          actorRecordPredicate(scope, listings),
+        );
+        const [before] = await tx.select().from(listings).where(owned).for('update');
+        if (!before) throw new Error('listing not found');
+        const base = baseSlugOf(before);
+        const publicRows = await tx
+          .select({ slug: listings.publicSlug })
+          .from(listings)
+          .where(sql`${listings.publicSlug} IS NOT NULL`);
+        const updates: Partial<NewListing> = { updatedAt: new Date() };
+        if (before.publicSlug && slugGivesAwayAddress(before.publicSlug, before)) {
+          updates.publicSlug =
+            attempt >= 3
+              ? `${base}-${Math.random().toString(36).slice(2, 8)}`
+              : nextDisambiguatedSlug(base, new Set(publicRows.map((r) => r.slug!)));
+        }
+        if (slugGivesAwayAddress(before.slug, before)) {
+          const workspaceRows = await tx
+            .select({ slug: listings.slug })
+            .from(listings)
+            .where(
+              before.orgId === null
+                ? and(eq(listings.userId, before.userId), sql`${listings.orgId} IS NULL`)
+                : eq(listings.orgId, before.orgId),
+            );
+          updates.slug = nextDisambiguatedSlug(
+            base,
+            new Set(workspaceRows.map((r) => r.slug)),
+          );
+        }
+        const [after] = await tx
+          .update(listings)
+          .set(updates)
+          .where(owned)
+          .returning();
+        if (!after) throw new Error('listing not found');
+        const videoRows = await tx
+          .select({ id: videos.id, slug: videos.publicSlug })
+          .from(videos)
+          .where(eq(videos.listingId, listingId));
+        const hidden = !isFieldPublic('addressFull', before.fieldVisibility);
+        const videoSlugs = videoRows.flatMap((v) => v.slug ?? []);
+        for (const video of videoRows) {
+          // Any slug made from an address goes, not only those we can recognise.
+          if (!hidden || !video.slug || NEUTRAL_VIDEO_SLUG.test(video.slug)) continue;
+          const slug = newVideoSlug();
+          await tx.update(videos).set({ publicSlug: slug }).where(eq(videos.id, video.id));
+          videoSlugs.push(slug);
+        }
+        return { before, after, videoSlugs };
+      });
+    } catch (err) {
+      if (attempt >= 3 || !isPublicSlugUniqueViolation(err)) throw err;
+    }
+  }
 }
 
 export async function setFieldVisibility(
@@ -534,22 +721,39 @@ export async function getListingPhotoSummaries(
   return summaries;
 }
 
+/**
+ * What to call a listing in anything the buyer reads about their viewing. The
+ * address goes out only once the visit is confirmed; before that, and after a
+ * cancellation, the buyer gets what the public page shows. Null when that is
+ * nothing: callers have their own "the property" wording.
+ */
+export function viewingLabelForBuyer(
+  listing: Listing,
+  confirmed: boolean,
+  locale?: string | null,
+): string | null {
+  const address = listing.addressPublicPart?.trim();
+  if (confirmed && address) return address;
+  const shown = projectPublic(listing);
+  return shown.addressPublicPart?.trim() || shown.neighborhood
+    ? publicListingTitle(shown, locale)
+    : null;
+}
+
 // Exported so the parallel public-video API route
 // (apps/web/.../api/public/videos/[slug]) can apply the IDENTICAL per-field
 // visibility projection to beds/baths/m2 instead of reading them from the
 // frozen listingMeta JSON (M1 twin-surface leak).
 export function projectPublic(listing: Listing): PublicListing {
   const fv = listing.fieldVisibility;
-  // The map pin is an exact location. Only publish it when the agent is
-  // already revealing location publicly through at least one address field;
-  // a listing locked down to no public location info must not leak a precise
-  // pin. addressPublicPart + neighborhood default to public, so typical
-  // listings still show the map — only fully location-private ones suppress
-  // it. (addressFull itself defaults private.)
+  // The map pin is an exact location, so it follows the address: an agent who
+  // hides the address, or fills in none for the public, must not have the
+  // building given away by the map. addressPublicPart defaults to public, so a
+  // listing that has one still shows it. (addressFull itself defaults private.)
   const showPin =
     isFieldPublic('addressFull', fv) ||
-    isFieldPublic('addressPublicPart', fv) ||
-    isFieldPublic('neighborhood', fv);
+    (isFieldPublic('addressPublicPart', fv) &&
+      Boolean(listing.addressPublicPart?.trim()));
   const projected: PublicListing = {
     id: listing.id,
     slug: listing.slug,
@@ -596,8 +800,7 @@ export function projectPublic(listing: Listing): PublicListing {
           break;
         case 'priceCents':
           projected.priceCents = listing.priceCents;
-          break;
-        case 'currency':
+          // A price without its currency reads as the wrong amount.
           projected.currency = listing.currency;
           break;
         case 'beds':
@@ -786,11 +989,9 @@ export async function getListingByPublicSlug(
     .select({
       listing: listings,
       agent: agentProfile,
-      waSession: whatsappSessions,
     })
     .from(listings)
     .innerJoin(agentProfile, eq(agentProfile.userId, listings.userId))
-    .leftJoin(whatsappSessions, eq(whatsappSessions.userId, listings.userId))
     .where(
       and(
         eq(listings.publicSlug, publicSlug),
@@ -811,7 +1012,7 @@ export async function getListingByPublicSlug(
     agentPalette: row.agent.palette,
     // The AI's paired WhatsApp number (null when the agent hasn't connected),
     // so the public CTA routes buyers to the AI, not the personal line.
-    agentWhatsappE164: workJidToE164(row.waSession?.workJid),
+    agentWhatsappE164: (await loadWhatsappPairing(row.listing.userId)).publicE164,
     agentLicenseNumber: row.agent.licenseNumber,
     agentAreasServed: row.agent.areasServed,
     agentInstagram: row.agent.instagramHandle,
@@ -968,6 +1169,7 @@ export interface PublicVideoBySlug {
 // HTTP API twice. The API route is kept for client components / external embeds.
 export async function getPublicVideoBySlug(
   slug: string,
+  locale?: string,
 ): Promise<PublicVideoBySlug | null> {
   const [video] = await db
     .select()
@@ -986,10 +1188,7 @@ export async function getPublicVideoBySlug(
     .from(agentProfile)
     .where(eq(agentProfile.userId, video.userId));
 
-  const [waRow] = await db
-    .select({ workJid: whatsappSessions.workJid })
-    .from(whatsappSessions)
-    .where(eq(whatsappSessions.userId, video.userId));
+  const { publicE164 } = await loadWhatsappPairing(video.userId);
 
   // Fetch the FULL listing row so the same field-visibility projection that
   // guards /p (projectPublic) also guards /v — older code selected a fixed set
@@ -1012,13 +1211,6 @@ export async function getPublicVideoBySlug(
   // fields (beds/baths/m2/price/currency/...) are nulled exactly as on /p.
   // Market is a rendering hint and always projects.
   const projected = listingRow ? projectPublic(listingRow) : null;
-  // M1: the legacy free-form listingMeta.price string is a SECOND price surface
-  // not covered by projectPublic; clear it on the same visibility as priceCents
-  // so a "price on request" listing doesn't re-leak its frozen price snapshot.
-  const priceIsPublic = listingRow
-    ? isFieldPublic('priceCents', listingRow.fieldVisibility)
-    : false;
-
   const [countRow] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(videoEvents)
@@ -1056,14 +1248,10 @@ export async function getPublicVideoBySlug(
       // and OG card (the same twin-surface leak M1 closes for beds/baths/sqm).
       // A fully-private title falls back to the generic localized label.
       address: projected
-        ? publicListingTitle({
-            addressPublicPart: projected.addressPublicPart,
-            neighborhood: projected.neighborhood,
-            propertyType: projected.propertyType,
-            slug: projected.slug,
-          })
+        ? publicListingTitle(projected, locale)
         : '',
-      price: priceIsPublic ? (meta?.price ?? '') : '',
+      // The price saved with the video may be gone from the listing by now.
+      price: '',
       // Visibility-gated: source from the projection (null when the agent
       // marked the field private) — NOT from the frozen listingMeta snapshot.
       beds: projected?.beds ?? null,
@@ -1086,7 +1274,7 @@ export async function getPublicVideoBySlug(
     agent: {
       displayName: profile?.displayName ?? owner?.brandName ?? '',
       brandName: owner?.brandName ?? null,
-      phone: workJidToE164(waRow?.workJid),
+      phone: publicE164,
       palette: profile?.palette ?? null,
       agentSlug: profile?.slug ?? null,
     },

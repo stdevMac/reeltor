@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { X } from '@phosphor-icons/react';
 import { APP_EYEBROW } from '@/components/app-chrome';
+import { PHOTO_ACCEPT, photoFileContentType } from '@/lib/upload-policy';
 
 const MAX_FILE_MB = 20;
 const MAX_FILES = 20;
@@ -19,6 +20,7 @@ interface PhotoUploadLabels {
   uploading: string;
   remove: string;
   tooLarge: string;
+  unsupportedType: string;
   tooMany: string;
   uploadFailed: string;
 }
@@ -50,11 +52,18 @@ export function PhotoUpload({ labels, onBusyChange }: PhotoUploadProps) {
         return;
       }
       const batch = files.slice(0, remaining);
+      if (files.length > remaining) setError(labels.tooMany);
       setUploading((n) => n + batch.length);
 
       for (const file of batch) {
         if (file.size > MAX_FILE_MB * 1024 * 1024) {
           setError(labels.tooLarge);
+          setUploading((n) => n - 1);
+          continue;
+        }
+        const contentType = photoFileContentType(file);
+        if (!contentType) {
+          setError(labels.unsupportedType);
           setUploading((n) => n - 1);
           continue;
         }
@@ -64,7 +73,7 @@ export function PhotoUpload({ labels, onBusyChange }: PhotoUploadProps) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               filename: file.name,
-              contentType: file.type || 'image/jpeg',
+              contentType,
               sizeBytes: file.size,
             }),
           });
@@ -80,7 +89,7 @@ export function PhotoUpload({ labels, onBusyChange }: PhotoUploadProps) {
           const put = await fetch(url, {
             method: 'PUT',
             body: file,
-            headers: { 'Content-Type': file.type || 'image/jpeg' },
+            headers: { 'Content-Type': contentType },
           });
           if (!put.ok) throw new Error('r2_put_failed');
 
@@ -96,16 +105,20 @@ export function PhotoUpload({ labels, onBusyChange }: PhotoUploadProps) {
         }
       }
     },
-    [photos.length, labels.tooLarge, labels.tooMany, labels.uploadFailed],
+    [
+      photos.length,
+      labels.tooLarge,
+      labels.tooMany,
+      labels.unsupportedType,
+      labels.uploadFailed,
+    ],
   );
 
   const handleDrop = useCallback(
     (e: React.DragEvent) => {
       e.preventDefault();
       setIsDragOver(false);
-      const files = Array.from(e.dataTransfer.files).filter((f) =>
-        f.type.startsWith('image/'),
-      );
+      const files = Array.from(e.dataTransfer.files);
       if (files.length > 0) void upload(files);
     },
     [upload],
@@ -159,7 +172,7 @@ export function PhotoUpload({ labels, onBusyChange }: PhotoUploadProps) {
         <input
           ref={inputRef}
           type="file"
-          accept="image/*"
+          accept={PHOTO_ACCEPT}
           multiple
           aria-label={labels.dropHint}
           onChange={handleChange}

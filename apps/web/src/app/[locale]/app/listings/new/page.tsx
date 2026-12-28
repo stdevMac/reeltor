@@ -16,9 +16,11 @@ import { ImportFromFlyer } from './_import-flyer';
 import { ImportFromText } from './_import-text';
 import { ImportMethodTabs } from './_import-tabs';
 import { ImportPhotos } from './_import-photos';
+import { ImportPhotosWait } from '../_import-photos-wait';
 import { ImportStatus } from './_import-status';
-import { parseStringArray } from '@/lib/parse-string-array';
 import { getAgentProfileByUserId, MARKET_CODES } from '@reeltor/listings';
+import { feeLabels } from '@/lib/fee-labels';
+import { saveErrors } from '../_save-errors';
 import type { MarketCode } from '@reeltor/listings';
 import { importPayloadToFormSeed } from './_import-seed';
 import {
@@ -39,128 +41,12 @@ export async function generateMetadata({
   return { title: t('newAction') };
 }
 
-// Build a partial Listing-shaped object from the validation-retry search
-// params so the form can use its existing `initial?.xxx ?? ''` defaultValue
-// path without growing a separate retry-only branch. We only set the few
-// fields the form reads; the rest are filled with shape-conforming defaults.
-//
-// Note: the form's "title" input reads `initial?.addressPublicPart` (a
-// quirk of how the create form derives the slug from the address). To
-// preserve the typed title on retry we fall sp.title into
-// addressPublicPart when the user hasn't separately filled the public
-// address. Both fields end up with the same prefilled value — a minor
-// regression vs. typing two different values then retrying — and that's
-// an acceptable trade for not having to retype 8 fields.
-// Rebuild the fee seed from the bounced fee_<key>_amount / fee_<key>_currency
-// params. Cadence isn't round-tripped — the form derives it from the market
-// profile, so a placeholder is fine here.
-function feesFromSearchParams(
-  sp: Record<string, string>,
-): Array<{ key: string; amountCents: number; currency: string; cadence: 'monthly' | 'annual' }> {
-  const out: Array<{ key: string; amountCents: number; currency: string; cadence: 'monthly' | 'annual' }> = [];
-  for (const [k, v] of Object.entries(sp)) {
-    const m = /^fee_(.+)_amount$/.exec(k);
-    if (!m) continue;
-    const n = Number(v);
-    if (!Number.isFinite(n) || n <= 0) continue;
-    out.push({
-      key: m[1],
-      amountCents: Math.round(n * 100),
-      currency: sp[`fee_${m[1]}_currency`] || 'USD',
-      cadence: 'monthly',
-    });
-  }
-  return out;
-}
-
-function retryListingFromSearchParams(sp: Record<string, string>): Listing {
-  const numOrNull = (v: string | undefined): number | null => {
-    if (!v) return null;
-    const n = Number(v);
-    return Number.isFinite(n) ? Math.round(n) : null;
-  };
-  const floatOrNull = (v: string | undefined): number | null => {
-    if (!v) return null;
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
-  };
-  return {
-    id: '',
-    userId: '',
-    orgId: null,
-    slug: '',
-    status:
-      (sp.status as Listing['status']) ?? ('active' as Listing['status']),
-    addressFull: sp.addressFull ?? '',
-    addressPublicPart: sp.addressPublicPart || sp.title || null,
-    // The bounce carries the form's whole-unit `price`; older links may still
-    // carry `priceCents`. Restore whichever is present so the field isn't
-    // wiped on a validation retry.
-    priceCents:
-      sp.price !== undefined && sp.price !== ''
-        ? (() => {
-            const n = Number(sp.price);
-            return Number.isFinite(n) ? Math.round(n * 100) : null;
-          })()
-        : numOrNull(sp.priceCents),
-    currency: sp.currency || 'USD',
-    beds: numOrNull(sp.beds),
-    baths: numOrNull(sp.baths),
-    m2: numOrNull(sp.m2),
-    m2Covered: numOrNull(sp.m2Covered ?? undefined),
-    market: (sp.market as Listing['market']) || null,
-    fees: feesFromSearchParams(sp),
-    operationType: (sp.operationType as Listing['operationType']) ?? null,
-    propertyType: (sp.propertyType as Listing['propertyType']) ?? null,
-    neighborhood: sp.neighborhood || null,
-    parkingSpots: numOrNull(sp.parkingSpots ?? undefined),
-    floor: sp.floor || null,
-    age: sp.age || null,
-    orientation: sp.orientation || null,
-    disposition: sp.disposition || null,
-    publicSlug: null,
-    isPublished: false,
-    publishedAt: null,
-    amenities: parseStringArray(sp.amenities),
-    descriptionLong: sp.descriptionLong || null,
-    notes: sp.notes || null,
-    fieldVisibility: {},
-    // Track 06 added a NOT NULL is_sample column to listings; this
-    // retry-stub is for the user-driven "create real listing" form,
-    // never a sample.
-    isSample: false,
-    isDemo: false,
-    acceptsViewings: false,
-    rentalRequirements: null,
-    ownerReportEnabled: false,
-    lat: floatOrNull(sp.lat ?? undefined),
-    lng: floatOrNull(sp.lng ?? undefined),
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  };
-}
-
 export default async function NewListingPage({
   params,
   searchParams,
 }: {
   params: Promise<{ locale: string }>;
   searchParams: Promise<{
-    error?: string;
-    errorField?: string;
-    title?: string;
-    addressFull?: string;
-    addressPublicPart?: string;
-    price?: string;
-    priceCents?: string;
-    currency?: string;
-    beds?: string;
-    baths?: string;
-    m2?: string;
-    descriptionLong?: string;
-    notes?: string;
-    status?: string;
-    amenities?: string;
     importId?: string;
     importError?: string;
     tab?: string;
@@ -176,29 +62,6 @@ export default async function NewListingPage({
   // tPhotos uses the top-level 'listings' namespace — next-intl doesn't
   // resolve deeply nested dot-separated namespaces reliably.
   const action = createListingAction.bind(null, locale, sp.importId ?? null);
-
-  // Map known server-action error codes to localized strings; fall back to a
-  // generic message for anything unexpected so the raw code is never rendered.
-  const KNOWN_ERROR_CODES = ['invalid_input', 'create_failed', 'listing_limit_exceeded', 'viewer_read_only'] as const;
-  type KnownErrorCode = (typeof KNOWN_ERROR_CODES)[number];
-  function isKnownCode(code: string): code is KnownErrorCode {
-    return (KNOWN_ERROR_CODES as readonly string[]).includes(code);
-  }
-  function errorMessage(code: string): string {
-    const key = isKnownCode(code)
-      ? (`error.${code}` as `error.${KnownErrorCode}`)
-      : 'error.generic';
-    return tListingsNew(key);
-  }
-
-  // Did any retry-relevant search param come back? If so we render the
-  // form with the user's prior input + the server-side error.
-  const hasRetryData = Boolean(
-    sp.title || sp.addressFull || sp.price || sp.priceCents || sp.beds || sp.baths,
-  );
-  const initial = hasRetryData
-    ? retryListingFromSearchParams(sp as Record<string, string>)
-    : null;
 
   // Fetch workspace market default for the form selector
   let workspaceMarket: MarketCode | null = null;
@@ -219,6 +82,7 @@ export default async function NewListingPage({
   let importStatus: 'succeeded' | 'failed' | 'pending' | null = null;
   let importPhotoStatus: string | null = null;
   let importFailureCode: string | null = null;
+  let importedText = false;
   let importedNoPhotos = false;
   let importedFromImage = false;
   // The workspace already holds its plan's full active inventory, so the import
@@ -239,28 +103,27 @@ export default async function NewListingPage({
           photoStatus?: string;
           photos?: unknown[];
           failureCode?: string;
+          source?: string;
         } | null;
         importFailureCode = payload?.failureCode ?? null;
         importPhotoStatus = payload?.photoStatus ?? null;
         // A URL scrape can "succeed" with zero extracted photos (anti-bot pages,
-        // markup changes). Exclude text-paste imports (sourceKind === 'text'),
+        // markup changes). Exclude text-paste imports,
         // because pasted text naturally carries 0 photos.
         importedNoPhotos =
           row.status === 'succeeded' &&
-          row.sourceKind !== 'text' &&
+          payload?.source !== 'paste_text' &&
           (payload?.photos?.length ?? 0) === 0;
+        importedText = payload?.source === 'paste_text';
         importedFromImage = row.sourceKind === 'image';
         if (row.status === 'succeeded') {
           const used = await countActiveListings(user.id);
           atListingCap = !listingCapDecision(used, 'active').allowed;
-          // A bounced submit carries the agent's own edits: those win over the
-          // original import.
-          if (!hasRetryData) {
-            defaultValues = importPayloadToFormSeed(row.payload, {
-              atListingCap,
-              workspaceMarket,
-            });
-          }
+          defaultValues = importPayloadToFormSeed(row.payload, {
+            atListingCap,
+            workspaceMarket,
+            locale,
+          });
         }
       }
     } catch {
@@ -270,11 +133,8 @@ export default async function NewListingPage({
     }
   }
 
-  // The manual form is auto-expanded when:
-  //   1. An import succeeded and pre-filled defaultValues (so the user can review)
-  //   2. A validation error bounced back (so the user sees their bad input)
-  //   3. Retry data was passed back from a failed server action
-  const formOpen = Boolean(defaultValues) || Boolean(sp.error) || hasRetryData;
+  // Opened once an import has filled it, for the agent to review.
+  const formOpen = Boolean(defaultValues);
 
   const importReasonLabels: Record<string, string> & { unknown: string } = {
     blocked_by_portal: tListings('import.error.reason.blocked_by_portal'),
@@ -292,6 +152,8 @@ export default async function NewListingPage({
       addressFull: tListings('field.addressFull'),
       addressPublicPart: tListings('field.addressPublicPart'),
       priceCents: tListings('field.priceCents'),
+      monthlyRent: tListings('field.monthlyRent'),
+      monthlyRentHint: tListings('field.monthlyRentHint'),
       currency: tListings('field.currency'),
       market: tListings('field.market'),
       beds: tListings('field.beds'),
@@ -309,14 +171,8 @@ export default async function NewListingPage({
       descriptionLong: tListings('field.descriptionLong'),
       notes: tListings('field.notes'),
     },
-    fees: {
-      expensas: tListings('fees.expensas'),
-      condominio: tListings('fees.condominio'),
-      iptu: tListings('fees.iptu'),
-      service_charge: tListings('fees.service_charge'),
-      hoa: tListings('fees.hoa'),
-      property_tax: tListings('fees.property_tax'),
-    },
+    fees: feeLabels(tListings),
+    errors: saveErrors(tListingsNew),
     perMonth: tListings('perMonth'),
     perYear: tListings('perYear'),
     // L2: build the dict over ALL markets so the form never falls back to a
@@ -396,6 +252,9 @@ export default async function NewListingPage({
       security: tListings('amenity.security'),
       storage: tListings('amenity.storage'),
       rooftop: tListings('amenity.rooftop'),
+      terrace: tListings('amenity.terrace'),
+      patio: tListings('amenity.patio'),
+      bbq: tListings('amenity.bbq'),
       garden: tListings('amenity.garden'),
       ac: tListings('amenity.ac'),
       heating: tListings('amenity.heating'),
@@ -407,17 +266,20 @@ export default async function NewListingPage({
       uploading: tListings('photoUpload.uploading'),
       remove: tListings('photoUpload.remove'),
       tooLarge: tListings('photoUpload.tooLarge'),
+      unsupportedType: tListings('photoUpload.unsupportedType'),
       tooMany: tListings('photoUpload.tooMany'),
       uploadFailed: tListings('photoUpload.uploadFailed'),
     },
     save: tCommon('save'),
     createAndPublish: tListings('createAndPublish'),
+    importingPhotos: tListings('import.photos.wait'),
     saveAsDraft: tListings('saveAsDraft'),
     saving: tCommon('saving'),
     cancel: tCommon('cancel'),
   };
 
   return (
+    <ImportPhotosWait>
     <section>
       <Link
         href={`/${locale}/app/listings`}
@@ -432,11 +294,6 @@ export default async function NewListingPage({
       <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-neutral-400">
         {tListings('visibilityHint')}
       </p>
-      {sp.error && (
-        <div role="alert" className="mt-6 rounded-lg border surface-error px-4 py-3 text-sm">
-          {errorMessage(sp.error)}
-        </div>
-      )}
 
       {/* ── Primary card: URL / Paste Text / Flyer import tabs ── */}
       <div className="mt-8">
@@ -445,6 +302,8 @@ export default async function NewListingPage({
           urlPanel={
             <div className="space-y-3">
               <ImportFromUrlField
+                // A finished import starts the field over, with its reason if it failed.
+                key={`${sp.importId}-${importStatus}`}
                 locale={locale}
                 initialError={
                   importStatus === 'failed'
@@ -532,7 +391,7 @@ export default async function NewListingPage({
           {tListings('import.flyer.reviewNotice')}
         </div>
       )}
-      {sp.importId && importStatus === 'succeeded' && !importedNoPhotos && (
+      {sp.importId && importStatus === 'succeeded' && !importedNoPhotos && !importedText && (
         <div className="mt-4 space-y-2">
           <ImportPhotos
             importId={sp.importId}
@@ -619,7 +478,6 @@ export default async function NewListingPage({
             key={importStatus === 'succeeded' ? `import-${sp.importId}` : 'manual'}
             action={action}
             mode="create"
-            initial={initial}
             defaultValues={defaultValues}
             cancelHref={`/${locale}/app/listings`}
             labels={listingFormLabels}
@@ -629,5 +487,6 @@ export default async function NewListingPage({
         </div>
       </details>
     </section>
+    </ImportPhotosWait>
   );
 }

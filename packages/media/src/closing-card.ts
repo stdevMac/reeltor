@@ -40,7 +40,7 @@ export async function renderClosingCardPng(
 
   let avatarPng: Buffer | undefined;
   if (card.avatarPng) {
-    try { avatarPng = await sharp(card.avatarPng).png().toBuffer(); }
+    try { avatarPng = await sharp(card.avatarPng).rotate().png().toBuffer(); }
     catch { avatarPng = undefined; }
   }
 

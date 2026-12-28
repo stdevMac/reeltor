@@ -31,6 +31,7 @@ describe('UserActions', () => {
         userId="user-1"
         email="agent@example.com"
         locale="en"
+        ownedTeam={null}
       />,
     );
 

@@ -9,6 +9,8 @@ import type { RedisPublisher } from './notify-events';
 export interface AgentMessage {
   userId: string;
   text: string;
+  /** The buyer thread the message is about, so it can be quoted to answer. */
+  conversationId?: string;
 }
 
 /** Per-user channel the worker/web publish agent self-sends on. */
@@ -44,7 +46,8 @@ export async function publishAgentMessage(
   redis: RedisPublisher,
   userId: string,
   text: string,
+  conversationId?: string,
 ): Promise<number> {
-  const msg: AgentMessage = { userId, text };
+  const msg: AgentMessage = { userId, text, conversationId };
   return redis.publish(agentMessageChannel(userId), JSON.stringify(msg));
 }

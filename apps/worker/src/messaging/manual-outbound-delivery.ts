@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { db, messages, type Tx } from '@reeltor/db';
-import { DeliveryUnknownError, OutsideWindowError } from '@reeltor/messaging';
+import { DeliveryUnknownError, sendFailureCode } from '@reeltor/messaging';
 import type { OutboundTextReceipt } from './transport/index';
 import { isOutsideWindowError } from './outside-window';
 import type { WaServiceScope } from './subscription-gate';
@@ -328,24 +328,14 @@ function lateOutcomeSettlement(
 }
 
 export function manualFailureCode(error: unknown): string {
-  if (error instanceof OutsideWindowError || isOutsideWindowError(error)) {
-    return 'outside_window';
-  }
-  const status =
-    error && typeof error === 'object'
-      ? ((error as { httpStatus?: unknown; status?: unknown }).httpStatus ??
-        (error as { status?: unknown }).status)
-      : null;
-  if (typeof status === 'number' && status >= 400 && status < 500) {
-    return 'provider_rejected';
-  }
+  if (isOutsideWindowError(error)) return 'outside_window';
   if (
     error instanceof Error &&
     (error.name === 'ZodError' || /validation failed/i.test(error.message))
   ) {
     return 'validation_failed';
   }
-  return 'send_failed';
+  return sendFailureCode(error);
 }
 
 function settlementHandoff(

@@ -1049,6 +1049,30 @@ describe('ListingChat', () => {
       }
     });
 
+    it('makes links clickable in replies and live messages, not in what the visitor typed', async () => {
+      vi.stubGlobal('EventSource', LiveEventSource);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({ reply: 'Cancel here: https://a.test/en/vi/reply' }),
+        }),
+      );
+      renderChat();
+      fireEvent.click(screen.getByText('Ask about this property'));
+      await ask('https://a.test/typed');
+      await waitFor(() => expect(screen.getByRole('link', { name: 'https://a.test/en/vi/reply' })).toBeTruthy());
+      act(() => {
+        const es = LiveEventSource.last;
+        es.push({ id: 'n', direction: 'out', source: 'web_chat', bodyText: 'See https://a.test/en/vi/notice.' });
+        es.push({ id: 'm', direction: 'out', source: 'manual_agent', bodyText: 'Look: https://a.test/agent' });
+      });
+      expect(screen.getByRole('link', { name: 'https://a.test/en/vi/notice' })).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'https://a.test/agent' })).toBeTruthy();
+      expect(screen.queryByRole('link', { name: 'https://a.test/typed' })).toBeNull();
+    });
+
     it('keeps an agent message that arrives while a failing turn is in flight', async () => {
       vi.stubGlobal('EventSource', LiveEventSource);
       let fail!: (e: Error) => void;

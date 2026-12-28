@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { ViewingCard } from './ViewingCard';
 
@@ -12,6 +13,7 @@ const messages = {
     approve: 'Approve',
     decline: 'Decline',
     error: 'Could not update. Please try again.',
+    errorPassed: 'The time has passed.',
     cancel: 'Cancel viewing',
     cancelConfirm: 'Cancel this viewing? The buyer is told right away.',
     status: {
@@ -37,7 +39,7 @@ describe('ViewingCard', () => {
   it('shows Approve/Decline for a pending viewing', () => {
     render(
       <NextIntlClientProvider locale="en" messages={messages}>
-        <ViewingCard viewing={{ id: 'v1', status: 'pending', startAt: '2026-06-08T17:00:00Z', buyerName: 'Ana' }} timezone="UTC" />
+        <ViewingCard viewing={{ id: 'v1', status: 'pending', startAt: '2026-06-08T17:00:00Z', buyerName: 'Ana' }} timezone="UTC" nowIso={new Date().toISOString()} />
       </NextIntlClientProvider>,
     );
     expect(screen.getByText(/Approve/)).toBeDefined();
@@ -50,7 +52,7 @@ describe('ViewingCard', () => {
     try {
       render(
         <NextIntlClientProvider locale="en" messages={messages}>
-          <ViewingCard viewing={{ id: 'v1', status: 'pending', startAt: '2026-06-08T17:00:00Z', buyerName: 'Ana' }} timezone="UTC" />
+          <ViewingCard viewing={{ id: 'v1', status: 'pending', startAt: '2026-06-08T17:00:00Z', buyerName: 'Ana' }} timezone="UTC" nowIso={new Date().toISOString()} />
         </NextIntlClientProvider>,
       );
       fireEvent.click(screen.getByText('Approve'));
@@ -60,6 +62,39 @@ describe('ViewingCard', () => {
       // Buttons re-enabled — not stuck in the busy/disabled state forever.
       expect((screen.getByText('Approve') as HTMLButtonElement).disabled).toBe(false);
       expect((screen.getByText('Decline') as HTMLButtonElement).disabled).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('offers Cancel only before the visit', () => {
+    const card = (startAt: string) =>
+      render(
+        <NextIntlClientProvider locale="en" messages={messages}>
+          <ViewingCard viewing={{ id: 'v1', status: 'confirmed', startAt, buyerName: 'Ana' }} timezone="UTC" nowIso={new Date().toISOString()} />
+        </NextIntlClientProvider>,
+      );
+    card('2099-06-08T17:00:00Z');
+    expect(screen.queryByText('Cancel viewing')).not.toBeNull();
+    cleanup();
+    card('2020-06-08T17:00:00Z');
+    expect(screen.queryByText('Cancel viewing')).toBeNull();
+    expect(screen.queryByText('They came')).not.toBeNull();
+  });
+
+  it('explains why a past visit cannot be approved', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ ok: false, error: 'viewing_passed' }, { status: 409 })),
+    );
+    try {
+      render(
+        <NextIntlClientProvider locale="en" messages={messages}>
+          <ViewingCard viewing={{ id: 'v1', status: 'pending', startAt: '2026-06-08T17:00:00Z', buyerName: 'Ana' }} timezone="UTC" nowIso={new Date().toISOString()} />
+        </NextIntlClientProvider>,
+      );
+      fireEvent.click(screen.getByText('Approve'));
+      expect((await screen.findByRole('alert')).textContent).toBe('The time has passed.');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -76,8 +111,9 @@ describe('ViewingCard', () => {
       render(
         <NextIntlClientProvider locale="en" messages={messages}>
           <ViewingCard
-            viewing={{ id: 'v9', status: 'confirmed', startAt: '2026-06-08T17:00:00Z', buyerName: 'Ana' }}
+            viewing={{ id: 'v9', status: 'confirmed', startAt: '2099-06-08T17:00:00Z', buyerName: 'Ana' }}
             timezone="UTC"
+            nowIso={new Date().toISOString()}
           />
         </NextIntlClientProvider>,
       );
@@ -102,8 +138,9 @@ describe('ViewingCard', () => {
       render(
         <NextIntlClientProvider locale="en" messages={messages}>
           <ViewingCard
-            viewing={{ id: 'v9', status: 'confirmed', startAt: '2026-06-08T17:00:00Z', buyerName: 'Ana' }}
+            viewing={{ id: 'v9', status: 'confirmed', startAt: '2099-06-08T17:00:00Z', buyerName: 'Ana' }}
             timezone="UTC"
+            nowIso={new Date().toISOString()}
           />
         </NextIntlClientProvider>,
       );
@@ -121,6 +158,7 @@ describe('ViewingCard', () => {
         <ViewingCard
           viewing={{ id: 'v9', status: 'cancelled', startAt: '2026-06-08T17:00:00Z', buyerName: 'Ana' }}
           timezone="UTC"
+            nowIso={new Date().toISOString()}
         />
       </NextIntlClientProvider>,
     );
@@ -130,12 +168,42 @@ describe('ViewingCard', () => {
   it('adopts a status that changed on the server while the card was open', () => {
     const card = (status: string) => (
       <NextIntlClientProvider locale="en" messages={messages}>
-        <ViewingCard viewing={{ id: 'v1', status, startAt: '2099-06-08T17:00:00Z', buyerName: 'Ana' }} timezone="UTC" />
+        <ViewingCard viewing={{ id: 'v1', status, startAt: '2099-06-08T17:00:00Z', buyerName: 'Ana' }} timezone="UTC" nowIso={new Date().toISOString()} />
       </NextIntlClientProvider>
     );
     const { rerender } = render(card('pending'));
     rerender(card('cancelled'));
     expect(screen.queryByText('Approve')).toBeNull();
     expect(screen.getByText('Cancelled')).toBeDefined();
+  });
+
+  it("lets a manager read a teammate's viewing but not act on it", () => {
+    for (const status of ['pending', 'confirmed']) {
+      render(
+        <NextIntlClientProvider locale="en" messages={messages}>
+          <ViewingCard
+            viewing={{ id: 'v1', status, startAt: '2026-06-08T17:00:00Z', buyerName: 'Ana' }}
+            timezone="UTC"
+            nowIso={new Date().toISOString()}
+            readOnly
+          />
+        </NextIntlClientProvider>,
+      );
+      expect(screen.queryAllByRole('button')).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it('renders the server clock first, so HTML and hydration agree', () => {
+    const html = renderToString(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <ViewingCard
+          viewing={{ id: 'v1', status: 'confirmed', startAt: '2099-06-08T17:00:00Z', buyerName: 'Ana' }}
+          timezone="UTC"
+          nowIso="2026-06-08T16:59:59Z"
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(html).not.toContain('Did it happen?');
   });
 });

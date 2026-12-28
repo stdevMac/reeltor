@@ -145,6 +145,16 @@ export interface WaOutboundPayload {
   };
 }
 
+/**
+ * The agent gave a thread back to the AI from the inbox. Shares the
+ * `wa-outbound` topic; v1.4 workers reject the unknown kind and send nothing.
+ */
+export interface ThreadResumePayload {
+  userId: string;
+  orgId: string | null;
+  command: { kind: 'resume'; buyerJid: string; conversationId: string };
+}
+
 export interface AssistantSupportEmailPayload {
   escalationId: string;
   userId: string;
@@ -341,6 +351,27 @@ export function parseWaOutboundPayload(
   };
 }
 
+export function parseThreadResumePayload(
+  payload: unknown,
+): ThreadResumePayload | null {
+  if (!isRecord(payload) || !isRecord(payload.command)) return null;
+  const { kind, buyerJid, conversationId } = payload.command;
+  if (
+    !nonEmptyString(payload.userId) ||
+    !(payload.orgId === null || nonEmptyString(payload.orgId)) ||
+    kind !== 'resume' ||
+    !nonEmptyString(buyerJid) ||
+    !nonEmptyString(conversationId)
+  ) {
+    return null;
+  }
+  return {
+    userId: payload.userId,
+    orgId: payload.orgId,
+    command: { kind, buyerJid, conversationId },
+  };
+}
+
 export function parseProcessVideoPayload(
   payload: unknown,
 ): { videoId: string; attemptToken: string } | null {
@@ -427,7 +458,7 @@ function payloadForTopic(topic: OutboxTopic, payload: unknown): unknown | null {
     case 'expand-import-batch':
       return parseExpandImportBatchPayload(payload);
     case 'wa-outbound':
-      return parseWaOutboundPayload(payload);
+      return parseThreadResumePayload(payload) ?? parseWaOutboundPayload(payload);
     case 'assistant-support-email':
       return parseAssistantSupportEmailPayload(payload);
     case 'viewing-notification':
@@ -669,6 +700,10 @@ export function createBullMqPublishers(args: {
     jobId: string,
   ) => Promise<void>;
   publishWaOutbound: (data: WaOutboundPayload, jobId: string) => Promise<void>;
+  publishThreadResume: (
+    data: ThreadResumePayload,
+    jobId: string,
+  ) => Promise<void>;
   sendAssistantSupportEmail: (
     data: AssistantSupportEmailPayload,
     idempotencyKey: string,
@@ -728,6 +763,8 @@ export function createBullMqPublishers(args: {
       await args.addClassifyPhoto(data, r.dedupeKey);
     },
     'wa-outbound': async (r) => {
+      const resume = parseThreadResumePayload(r.payload);
+      if (resume) return args.publishThreadResume(resume, r.dedupeKey);
       const data = parseWaOutboundPayload(r.payload);
       if (!data) throw new Error('malformed wa-outbound payload');
       await args.publishWaOutbound(data, r.dedupeKey);

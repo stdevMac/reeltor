@@ -1,3 +1,4 @@
+import { amenityKey, amenityToTranslate } from './amenities';
 import enMessages from './messages/en.json' with { type: 'json' };
 import esARMessages from './messages/es-AR.json' with { type: 'json' };
 import ptBRMessages from './messages/pt-BR.json' with { type: 'json' };
@@ -28,6 +29,29 @@ export function isLocale(value: unknown): value is Locale {
 
 export function getMessages(locale: Locale): Messages {
   return catalogs[locale];
+}
+
+/**
+ * Amenities for a reader of `locale` ("es", "es-AR"). The agent's own words stay
+ * when they are in that language: a Mexican "Alberca" is no "Pileta".
+ */
+export function amenityLabels(
+  values: readonly string[] | null | undefined,
+  locale: string,
+): string[] {
+  const language = locale.startsWith('es') ? 'es' : locale.startsWith('pt') ? 'pt' : 'en';
+  const labels: Record<string, string> = getMessages(
+    language === 'es' ? 'es-AR' : language === 'pt' ? 'pt-BR' : 'en',
+  ).listings.amenity;
+  const byAmenity = new Map<string, string>();
+  for (const value of values ?? []) {
+    const word = value.trim();
+    const amenity = amenityKey(word) ?? word;
+    if (!word || byAmenity.has(amenity)) continue;
+    const key = amenityToTranslate(word, language);
+    byAmenity.set(amenity, key ? labels[key]! : word);
+  }
+  return [...byAmenity.values()];
 }
 
 export function pickLocale(acceptLanguage: string | null | undefined): Locale {

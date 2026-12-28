@@ -13,6 +13,7 @@ import {
   WorkspaceMutationInProgressError,
   WorkspaceMutationLeaseLostError,
   WorkspaceMutationViewerError,
+  loadWhatsappPairing,
 } from '@reeltor/db';
 import { withAuth } from '@/lib/api';
 import { assertNotViewer, ViewerReadOnlyError } from '@/lib/org-context';
@@ -107,6 +108,7 @@ export const POST = withAuth(async (
       addressPublicPart: listings.addressPublicPart,
       neighborhood: listings.neighborhood,
       propertyType: listings.propertyType,
+      operationType: listings.operationType,
       slug: listings.slug,
       priceCents: listings.priceCents,
       currency: listings.currency,
@@ -133,7 +135,9 @@ export const POST = withAuth(async (
       touchedUpR2Key: listingPhotos.touchedUpR2Key,
     })
     .from(listingPhotos)
-    .where(eq(listingPhotos.listingId, listingId))
+    .where(
+      and(eq(listingPhotos.listingId, listingId), eq(listingPhotos.isPublic, true)),
+    )
     .orderBy(asc(listingPhotos.orderIndex));
 
   if (photos.length === 0) {
@@ -141,13 +145,12 @@ export const POST = withAuth(async (
   }
 
   // The same facts the real render gets.
-  const meta = listingVideoMeta(listing);
+  const meta = listingVideoMeta(listing, lang);
 
   // Load agent profile
   const [profile] = await db
     .select({
       displayName: agentProfile.displayName,
-      personalWhatsappE164: agentProfile.personalWhatsappE164,
       palette: agentProfile.palette,
       closingCardTemplate: agentProfile.closingCardTemplate,
     })
@@ -165,7 +168,8 @@ export const POST = withAuth(async (
   const card: AgentCard = {
     displayName: profile?.displayName ?? user.email?.split('@')[0] ?? 'Agent',
     email: user.email ?? '',
-    phone: profile?.personalWhatsappE164 ?? undefined,
+    // The number buyers write to; the personal one is private.
+    phone: (await loadWhatsappPairing(user.id)).publicE164 ?? undefined,
     brandName,
     primaryColor: (profile?.palette as any)?.primary ?? undefined,
   };
@@ -212,7 +216,6 @@ export const POST = withAuth(async (
       : DEFAULT_CLOSING_TEMPLATE,
     voiceoverScript,
     thumbnails: photoUrls.filter(Boolean),
-    profileComplete: !!(profile?.displayName && profile?.personalWhatsappE164),
   });
   } finally {
     if (!finalized) {

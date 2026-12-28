@@ -18,6 +18,7 @@ const CONV_LABELS = {
   waBuyer: 'WhatsApp buyer',
   awaiting: 'Awaiting you',
   aiHandling: 'AI handling',
+  idle: 'No reply pending',
 };
 
 describe('RecentConversations empty state', () => {
@@ -69,6 +70,8 @@ describe('RecentConversations empty state', () => {
             lastMessagePreview: 'Hola',
             lastMessageAt: new Date(),
             awaitingReply: false,
+            automatic: true,
+            isDemo: false,
           },
         ]}
         whatsappPaired={false}

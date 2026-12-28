@@ -8,15 +8,21 @@ const { cancelMock, insertOutboxMock, selectMock } = vi.hoisted(() => ({
 vi.mock('@reeltor/scheduling', () => ({
   cancelViewingByBuyerToken: (...a: unknown[]) => cancelMock(...a),
 }));
-function stubTx() {
-  const limit = vi.fn().mockResolvedValue([]);
-  const where = vi.fn().mockReturnValue({ limit });
-  const from = vi.fn().mockReturnValue({ where, limit });
-  return { select: () => ({ from }) };
-}
 
 vi.mock('@reeltor/db', async () => {
   const actual = await vi.importActual<any>('@reeltor/db');
+  const stubTx = () => ({
+    select: () => ({
+      from: (table: unknown) => ({
+        where: () => ({
+          limit: async () =>
+            table === actual.users
+              ? [{ locale: 'es-AR', email: 'agent@test.local' }]
+              : [],
+        }),
+      }),
+    }),
+  });
   return {
     ...actual,
     db: {
@@ -59,6 +65,7 @@ describe('POST /api/public/viewings/[token]', () => {
           conversationId: null,
           buyerJid: '54911@s.whatsapp.net',
           startAt: new Date('2026-08-20T15:00:00Z'),
+          endAt: new Date('2026-08-20T15:30:00Z'),
         },
         {},
       );
@@ -72,6 +79,25 @@ describe('POST /api/public/viewings/[token]', () => {
         topic: 'calendar-event-sync',
         dedupeKey: 'calendar-event-sync_v1_cancelled',
         payload: { viewingId: 'v1' },
+      }),
+    );
+    // Without WhatsApp this email is the agent's only warning.
+    expect(insertOutboxMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        topic: 'viewing-notification',
+        payload: expect.objectContaining({
+          email: expect.objectContaining({
+            to: 'agent@test.local',
+            agentLocale: 'es-AR',
+            buyerName: 'Un comprador',
+            calendar: expect.objectContaining({ method: 'CANCEL' }),
+          }),
+          emailDelivery: {
+            state: 'pending',
+            idempotencyKey: 'viewing-cancel-ics_v1',
+          },
+        }),
       }),
     );
   });

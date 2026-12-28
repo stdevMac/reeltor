@@ -11,7 +11,7 @@ vi.mock('next/link', () => ({
   ),
 }));
 vi.mock('@/components/public/public-footer', () => ({
-  PublicFooter: () => null,
+  PublicFooter: ({ disclosure }: { disclosure?: string }) => disclosure ?? null,
   publicFooterLegal: () => undefined,
 }));
 
@@ -179,5 +179,21 @@ describe('AgentProfileView upgrades', () => {
     const tg = screen.getByTestId('storefront-telegram-cta');
     expect(tg.getAttribute('href')).toBe('https://t.me/JaneBot');
     expect(screen.queryByTestId('browse-properties-cta')).toBeNull();
+  });
+
+  it('speaks of an AI assistant only when there is one', () => {
+    const view = (aiConfigured: boolean) => (
+      <AgentProfileView
+        data={makeProfileData() as never}
+        locale="en"
+        slug="jane-doe"
+        t={tBag}
+        aiConfigured={aiConfigured}
+      />
+    );
+    const { container, rerender } = render(view(false));
+    expect(container.textContent).not.toContain('disclosure');
+    rerender(view(true));
+    expect(container.textContent).toContain('disclosure');
   });
 });

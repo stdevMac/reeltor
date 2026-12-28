@@ -105,7 +105,11 @@ describe('/p/[slug]/book', () => {
 });
 
 describe('/vi/[token]', () => {
-  async function manage(over: Partial<typeof listings.$inferInsert>, startAt: Date) {
+  async function manage(
+    over: Partial<typeof listings.$inferInsert>,
+    startAt: Date,
+    status: 'pending' | 'confirmed' = 'confirmed',
+  ) {
     const { userId, listing } = await seed(over);
     await db.insert(viewings).values({
       userId,
@@ -113,7 +117,7 @@ describe('/vi/[token]', () => {
       buyerJid: '5491155555555@s.whatsapp.net',
       startAt,
       endAt: new Date(startAt.getTime() + 30 * 60_000),
-      status: 'confirmed',
+      status,
       source: 'public_page',
       buyerToken: TOKEN,
     });
@@ -130,6 +134,18 @@ describe('/vi/[token]', () => {
     expect((await manage({ status: 'sold' }, soon)).rescheduleHref).toBeNull();
     await clear();
     expect((await manage({ acceptsViewings: false }, soon)).rescheduleHref).toBeNull();
+  });
+
+  it('shows a hidden address only once the visit is confirmed', async () => {
+    const hidden = {
+      fieldVisibility: { addressPublicPart: 'private' as const },
+    };
+    const pending = await manage(hidden, soon, 'pending');
+    expect(JSON.stringify(pending)).not.toContain('Hidden Street');
+    expect(pending.listingLabel).toBe('Hidden Barrio');
+    await clear();
+    const confirmed = await manage(hidden, soon);
+    expect(confirmed.listingLabel).toBe('Hidden Street');
   });
 
   it('names the time zone and marks a started viewing as past', async () => {

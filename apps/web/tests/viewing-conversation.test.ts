@@ -3,11 +3,11 @@
  * unique org-wide. ON CONFLICT + re-select yields one assigned thread without
  * treating another Team member's row as mutation authority.
  */
+import { ensureWebChatConversation, promoteWebChatConversation } from '@reeltor/listings';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import {
-  AssignedRecordCollisionError,
   conversations,
   createOrganization,
   db,
@@ -230,7 +230,7 @@ describe('findOrCreateConversation', () => {
     });
   });
 
-  it('rejects a Team buyer identity assigned to another member', async () => {
+  it('keeps a Team buyer in the thread of the member who holds them', async () => {
     const ownerId = await seedUser();
     const memberId = await seedUser();
     const { org } = await createOrganization({
@@ -253,21 +253,24 @@ describe('findOrCreateConversation', () => {
       })
       .returning();
     if (!listing) throw new Error('listing seed failed');
-    await db.insert(conversations).values({
-      userId: ownerId,
-      orgId: org.id,
-      buyerJid: '5491100000033@s.whatsapp.net',
-      mode: 'auto',
-    });
+    const [held] = await db
+      .insert(conversations)
+      .values({
+        userId: ownerId,
+        orgId: org.id,
+        buyerJid: '5491100000033@s.whatsapp.net',
+        mode: 'auto',
+      })
+      .returning();
 
-    await expect(
-      findOrCreateConversation({
+    expect(
+      await findOrCreateConversation({
         userId: memberId,
         listingId: listing.id,
         buyerE164: '+5491100000033',
         buyerName: 'Buyer',
       }),
-    ).rejects.toBeInstanceOf(AssignedRecordCollisionError);
+    ).toMatchObject({ conversationId: held!.id, userId: ownerId });
   });
 
   it('upgrades a BSUID-keyed conversation linked from a phone lead', async () => {
@@ -309,26 +312,93 @@ describe('findOrCreateConversation', () => {
     expect(row?.buyerJid).toBe('5491100000066@s.whatsapp.net');
   });
 
-  it('keeps a live web chat reachable when its buyer books by phone', async () => {
+  it('uses the thread of the lead a merged phone now belongs to', async () => {
     const userId = await seedUser();
-    const [webConv] = await db
+    const [bsuidConv] = await db
       .insert(conversations)
       .values({
         userId,
-        buyerJid: 'web:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
-        channel: 'web',
-        pendingContact: false,
+        buyerJid: 'US.merged-bsuid@bsuid.kapso',
+        buyerBsuid: 'US.merged-bsuid',
         mode: 'auto',
       })
       .returning();
-    if (!webConv) throw new Error('web conv seed failed');
+    const [survivor] = await db
+      .insert(leads)
+      .values({
+        userId,
+        conversationId: bsuidConv!.id,
+        buyerJid: 'US.merged-bsuid@bsuid.kapso',
+        buyerBsuid: 'US.merged-bsuid',
+      })
+      .returning();
     await db.insert(leads).values({
       userId,
+      buyerJid: '5491100000088@s.whatsapp.net',
+      mergedIntoLeadId: survivor!.id,
+      mergedAt: new Date(),
+    });
+
+    const result = await findOrCreateConversation({
+      userId,
+      listingId: null,
+      buyerE164: '+5491100000088',
+      buyerName: 'Merged Buyer',
+    });
+    expect(result.conversationId).toBe(bsuidConv!.id);
+  });
+
+  it('keeps two numbers of one merged buyer on their own threads', async () => {
+    const userId = await seedUser();
+    const [otherConv] = await db
+      .insert(conversations)
+      .values({
+        userId,
+        buyerJid: '5491100000091@s.whatsapp.net',
+        buyerBsuid: 'US.other-number',
+        mode: 'auto',
+      })
+      .returning();
+    const [survivor] = await db
+      .insert(leads)
+      .values({
+        userId,
+        conversationId: otherConv!.id,
+        buyerJid: '5491100000091@s.whatsapp.net',
+        buyerBsuid: 'US.other-number',
+      })
+      .returning();
+    await db.insert(leads).values({
+      userId,
+      buyerJid: '5491100000092@s.whatsapp.net',
+      mergedIntoLeadId: survivor!.id,
+      mergedAt: new Date(),
+    });
+
+    const result = await findOrCreateConversation({
+      userId,
+      listingId: null,
+      buyerE164: '+5491100000092',
+      buyerName: 'Merged Buyer',
+    });
+    expect(result.conversationId).not.toBe(otherConv!.id);
+  });
+
+  it('never joins a web chat because it holds the same phone', async () => {
+    const userId = await seedUser();
+    const [listing] = await db
+      .insert(listings)
+      .values({ userId, slug: 'web-chat', status: 'active', addressFull: '1 Main St' })
+      .returning();
+    const webConv = await ensureWebChatConversation({
+      agentUserId: userId,
+      listingId: listing!.id,
+      sessionId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+    });
+    await promoteWebChatConversation({
       conversationId: webConv.id,
-      buyerJid: '5491100000077@s.whatsapp.net',
-      preferences: { source: 'web_chat', phone: '+5491100000077' },
-      state: 'soft',
-      lastUpdatedAt: new Date(),
+      name: 'Web Buyer',
+      phoneE164: '+5491100000077',
     });
 
     const result = await findOrCreateConversation({
@@ -338,13 +408,15 @@ describe('findOrCreateConversation', () => {
       buyerName: 'Web Buyer',
     });
 
-    expect(result.conversationId).toBe(webConv.id);
+    // Anyone can type a stranger's number into a chat: joining it would show
+    // that visitor the booking.
+    expect(result.conversationId).not.toBe(webConv.id);
+    expect(result.buyerJid).toBe('5491100000077@s.whatsapp.net');
     const [row] = await db
       .select()
       .from(conversations)
       .where(eq(conversations.id, webConv.id));
-    expect(result.buyerJid).toBe('5491100000077@s.whatsapp.net');
-    expect(row?.buyerJid).toBe('web:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+    expect(row?.buyerJid).toBe('web:aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
     expect(row?.channel).toBe('web');
   });
 });

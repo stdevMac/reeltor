@@ -70,16 +70,25 @@ export function decryptSecret(envelopeJson: string, keyB64: string): string {
 }
 
 
-/** Try primary key, then optional previous key (WA_AUTH_ENCRYPTION_KEY_PREVIOUS). */
+/** Try the primary key, then the previous key or keys in order. */
 export function decryptSecretWithRotation(
   envelopeJson: string,
   primaryKeyB64: string,
-  previousKeyB64?: string | null,
+  previousKeyB64?: string | readonly string[] | null,
 ): string {
   try {
     return decryptSecret(envelopeJson, primaryKeyB64);
   } catch (primaryErr) {
-    if (!previousKeyB64) throw primaryErr;
-    return decryptSecret(envelopeJson, previousKeyB64);
+    const previousKeys =
+      typeof previousKeyB64 === 'string' ? [previousKeyB64] : (previousKeyB64 ?? []);
+    for (const key of previousKeys) {
+      if (!key) continue;
+      try {
+        return decryptSecret(envelopeJson, key);
+      } catch {
+        // Not this key; the error of the current key is the useful one.
+      }
+    }
+    throw primaryErr;
   }
 }

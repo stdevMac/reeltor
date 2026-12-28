@@ -55,6 +55,15 @@ describe('loadAgentReport', () => {
     await mkConv('whatsapp');
     // The public booking form keys its thread to a phone number.
     await mkConv('whatsapp', 'viewing_request');
+    // A duplicate the agent merged is not another lead.
+    const [kept] = await db.select().from(leads);
+    await db.insert(leads).values({
+      userId,
+      conversationId: waConv,
+      buyerJid: 'merged@s.whatsapp.net',
+      mergedIntoLeadId: kept!.id,
+      createdAt: T0,
+    });
 
     await db.insert(messages).values({ conversationId: waConv, direction: 'in', bodyText: 'hola', createdAt: T0 });
     await db.insert(messages).values({

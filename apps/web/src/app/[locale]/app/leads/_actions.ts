@@ -1,12 +1,16 @@
 'use server';
 
+import { parseAmount } from '@/lib/typed-amount';
+import { getAgentProfileByUserId } from '@reeltor/listings';
+import { budgetCurrencies, inCurrency, leadBudgetCurrency } from '@/lib/lead-budget';
 import { and, eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import {
   actorRecordPredicate,
-  aggregateRecordPredicate,
+  visibleLeadsPredicate,
   claimLead,
+  createNotification,
   db,
   LEAD_STAGES,
   leads,
@@ -75,6 +79,13 @@ export async function addLeadNoteAction(
   revalidatePath(`/${locale}/app/leads/${leadId}`);
 }
 
+/** Note that the agent set this field, or that they emptied it and the AI may fill it again. */
+function markedByAgent(prefs: LeadPreferences, field: string, set: boolean): LeadPreferences {
+  const { agentSetFields = [], ...rest } = prefs;
+  const fields = agentSetFields.filter((f) => f !== field).concat(set ? [field] : []);
+  return fields.length > 0 ? { ...rest, agentSetFields: fields } : rest;
+}
+
 /** Flip a lead between `soft` and `qualified`. */
 export async function updateLeadStateAction(
   locale: string,
@@ -88,10 +99,18 @@ export async function updateLeadStateAction(
   if (raw !== 'soft' && raw !== 'qualified') {
     throw new Error('invalid_state');
   }
+  const mine = and(eq(leads.id, leadId), actorRecordPredicate(scope, leads));
+  const [row] = await db.select({ preferences: leads.preferences }).from(leads).where(mine);
+  if (!row) throw new Error('lead_not_found');
   await db
     .update(leads)
-    .set({ state: raw, lastUpdatedAt: new Date() })
-    .where(and(eq(leads.id, leadId), actorRecordPredicate(scope, leads)));
+    .set({
+      state: raw,
+      // The AI would qualify it again from the same chat.
+      preferences: markedByAgent(row.preferences, 'state', raw === 'soft'),
+      lastUpdatedAt: new Date(),
+    })
+    .where(mine);
 
   revalidatePath(`/${locale}/app/leads`);
   revalidatePath(`/${locale}/app/leads/${leadId}`);
@@ -167,19 +186,34 @@ export async function updateLeadPreferencesAction(
     .where(and(eq(leads.id, leadId), actorRecordPredicate(scope, leads)));
   if (!row) throw new Error('lead_not_found');
 
-  const next: LeadPreferences = { ...row.preferences };
+  let next: LeadPreferences = { ...row.preferences };
 
   if (NUMERIC_PREF_FIELDS.has(field)) {
     if (raw.length === 0) {
       delete (next as Record<string, unknown>)[field];
     } else {
-      const num = Number(raw.replace(/[^\d.-]/g, ''));
+      const num = field.startsWith('budget')
+        ? parseAmount(raw)
+        : Number(raw.replace(/[^\d.-]/g, ''));
       const cap = NATIVE_BUDGET_FIELDS.has(field) ? 1_000_000_000_000 : 100_000_000;
       if (!Number.isFinite(num) || num < 0 || num > cap) {
         throw new Error('invalid_value');
       }
-      (next as Record<string, unknown>)[field] = Math.round(num);
+      (next as Record<string, unknown>)[field] =
+        // 2.5 baths is a normal answer in the US.
+        field === 'baths' ? Math.round(num * 2) / 2 : Math.round(num);
+      if (NATIVE_BUDGET_FIELDS.has(field)) {
+        next.budgetCurrency = leadBudgetCurrency(
+          row.preferences,
+          (await getAgentProfileByUserId(user.id))?.market,
+        );
+      }
     }
+  } else if (field === 'budgetCurrency') {
+    const market = (await getAgentProfileByUserId(user.id))?.market;
+    const current = leadBudgetCurrency(row.preferences, market);
+    if (!budgetCurrencies(market, current).includes(raw)) throw new Error('invalid_value');
+    next = inCurrency(next, current, raw);
   } else if (field === 'neighborhoods') {
     const parts = raw
       .split(',')
@@ -198,6 +232,18 @@ export async function updateLeadPreferencesAction(
     }
   } else {
     throw new Error('unsupported_field');
+  }
+
+  if (field.startsWith('budget')) {
+    const { budgetNativeMin: _min, budgetNativeMax: _max, ...inUsd } = next;
+    // The AI notes a dollar budget twice. The agent sees and edits only one.
+    if (leadBudgetCurrency(next, null) === 'USD') next = inUsd;
+    const amounts = [next.budgetMinUsd, next.budgetMaxUsd, next.budgetNativeMin, next.budgetNativeMax];
+    // Emptied: the buyer's next words may fill it again.
+    if (amounts.some((amount) => amount != null)) next.budgetSetByAgent = true;
+    else delete next.budgetSetByAgent;
+  } else {
+    next = markedByAgent(next, field, field in next);
   }
 
   const [updated] = await db
@@ -228,9 +274,8 @@ export async function deleteLeadAction(
 }
 
 /**
- * Hand a buyer to another active member. Delegates entirely to the (already
- * hardened) reassignLead: pair atomicity, collision handling, and membership
- * checks live there. This action only proves authority and localizes the
+ * Hand a buyer to another active member. Delegates entirely to reassignLead:
+ * pair atomicity and membership checks live there. This action only proves authority and localizes the
  * outcome. Personal workspaces have nobody to assign to.
  */
 export async function assignLeadAction(
@@ -247,19 +292,25 @@ export async function assignLeadAction(
   const toUserId = String(formData.get('toUserId') ?? '');
   if (!/^[0-9a-f-]{36}$/i.test(toUserId)) throw new Error('invalid_target');
 
-  const result = await reassignLead({ orgId: scope.orgId, leadId, toUserId });
+  await reassignLead({ orgId: scope.orgId, leadId, toUserId });
   await recordLeadEvent({
     leadId,
     kind: 'assignment',
     actorUserId: user.id,
     source: 'agent',
-    data: { toUserId, skipped: result.skippedLeads > 0 },
+    data: { toUserId },
   });
+  if (toUserId !== user.id) {
+    await createNotification({
+      userId: toUserId,
+      orgId: scope.orgId,
+      kind: 'lead_assigned',
+      data: { leadId },
+      dedupeKey: `lead_assigned:${leadId}:${new Date().toISOString()}`,
+    });
+  }
   revalidatePath(`/${locale}/app/leads`);
   revalidatePath(`/${locale}/app/leads/${leadId}`);
-  if (result.skippedLeads > 0) {
-    redirect(`/${locale}/app/leads/${leadId}?error=assign_collision`);
-  }
 }
 
 /**
@@ -296,7 +347,7 @@ export async function mergeLeadAction(
   // Managers see the org; agents/personal use their own rows.
   const visibility =
     scope.kind === 'organization' && scope.role === 'manager'
-      ? aggregateRecordPredicate(scope, leads)
+      ? await visibleLeadsPredicate(scope)
       : actorRecordPredicate(scope, leads);
 
   const [survivor] = await db

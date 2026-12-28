@@ -10,8 +10,26 @@ describe('detectVideoIntent', () => {
       'hay un recorrido?',
       'mandame la filmación',
       'me pasás un clip?',
+      'is there a virtual tour?',
+      '¿tienen recorrido virtual?',
     ]) {
       expect(detectVideoIntent(t)).toBe(true);
+    }
+  });
+  it('leaves a tour of the place to the visits', () => {
+    for (const t of [
+      'Can I schedule a tour for tomorrow?',
+      'do you have time for a tour on Friday?',
+      '¿se puede hacer un recorrido mañana?',
+      'quero agendar um tour',
+      'Can I have a tour?',
+      'When can I have a tour of the house?',
+      'Could we have a tour on Friday?',
+      'Do you have any tours this Saturday?',
+      '¿Tienen recorridos el sábado?',
+      'Vocês têm tour no sábado?',
+    ]) {
+      expect(detectVideoIntent(t), t).toBe(false);
     }
   });
   it('does NOT match ordinary text (no false positives)', () => {

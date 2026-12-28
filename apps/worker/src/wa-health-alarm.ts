@@ -23,9 +23,13 @@ import {
   agentProfile,
   db,
   users,
+  loadWhatsappPairings,
+  loadWhatsappServer,
   whatsappSessions,
+  liveAppUrl,
 } from '@reeltor/db';
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
+import { wroteInAppSql } from '@reeltor/db/message-kind';
 import { getMessages, isLocale, type Locale } from '@reeltor/i18n';
 import { appLink, sendComposedEmail } from '@reeltor/storage-notify/notify';
 import { opsAlert, opsAlertRecipients } from './ops-alert.js';
@@ -64,7 +68,7 @@ export function classifyWaHealth(row: WaHealthRow, now: Date): WaHealthState {
   if (row.lastDisconnectReason && INTENTIONAL_DISCONNECTS.has(row.lastDisconnectReason)) {
     return 'ignored';
   }
-  // The real pairing predicate (apps/web/.../_pairing.ts). A number that was
+  // The real pairing predicate (packages/db/src/whatsapp-pairing.ts). A number that was
   // never paired is an onboarding gap, not an outage.
   if (!row.workJid || !row.lastConnectedAt) return 'ignored';
   if (row.lastDisconnectReason) return 'disconnected';
@@ -171,15 +175,16 @@ export async function runWaHealthAlarm(
   return { alarmed, healthy, skipped };
 }
 
-async function listSessions(): Promise<WaHealthRow[]> {
+export async function listSessions(): Promise<WaHealthRow[]> {
   // Explicit table names: drizzle's ${col} expands to bare "user_id" and would
   // collide inside the subquery.
+  // By the number that got the message: a teammate may hold the thread.
   const inboundAt = sql<Date | null>`(
     SELECT max(m.created_at) FROM messages m
     JOIN conversations c ON c.id = m.conversation_id
-    WHERE c.user_id = whatsapp_sessions.user_id
+    WHERE COALESCE(m.ai_meta->>'receivedBy', c.user_id::text) = whatsapp_sessions.user_id::text
       AND c.channel = 'whatsapp'
-      AND m.direction = 'in'
+      AND ${wroteInAppSql('m')}
   )`;
   const rows = await db
     .select({
@@ -199,14 +204,26 @@ async function listSessions(): Promise<WaHealthRow[]> {
     .where(and(isNotNull(whatsappSessions.workJid), isNotNull(whatsappSessions.lastConnectedAt)))
     .limit(WA_ALARM_BATCH);
 
-  return rows.map((r) => ({
+  // Only what the pages show too: not a row of the transport used before, and
+  // nothing while WhatsApp is switched off.
+  const server = await loadWhatsappServer();
+  const pairings = await loadWhatsappPairings(
+    server.waTransport === 'disabled' ? [] : rows.map((r) => r.userId),
+    { server },
+  );
+  const current = rows.filter((r) => pairings.get(r.userId)?.session);
+
+  return current.map((r) => ({
     userId: r.userId,
     email: r.email,
     locale: r.locale ?? null,
     timezone: r.timezone ?? null,
     workJid: r.workJid,
     lastConnectedAt: r.lastConnectedAt,
-    lastDisconnectReason: r.lastDisconnectReason,
+    // A Meta number that works can still carry the reason of a failed start.
+    lastDisconnectReason: pairings.get(r.userId)!.usable
+      ? null
+      : r.lastDisconnectReason,
     lastInboundAt: r.lastInboundAt ? new Date(r.lastInboundAt) : null,
     hadInboundBefore: r.lastInboundAt != null,
   }));
@@ -257,6 +274,6 @@ export function makeDefaultWaHealthAlarmDeps(
         },
       );
     },
-    appUrl: process.env.APP_URL ?? 'http://localhost:3000',
+    appUrl: liveAppUrl(),
   };
 }

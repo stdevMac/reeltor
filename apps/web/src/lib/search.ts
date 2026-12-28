@@ -1,6 +1,9 @@
-import { and, eq, ilike, or, desc, sql } from 'drizzle-orm';
+import { listingLabel } from '@/lib/listing-label';
+import { containsFolded, foldSearchText } from '@/lib/search-fold';
+import { and, eq, or, desc, sql } from 'drizzle-orm';
 import {
   aggregateRecordPredicate,
+  visibleConversationsPredicate,
   db,
   listings,
   conversations,
@@ -11,6 +14,8 @@ export interface WorkspaceSearchHit {
   kind: 'listing' | 'conversation';
   id: string;
   label: string;
+  /** False for a teammate's listing, which only opens in the company view. */
+  own: boolean;
 }
 
 /**
@@ -31,17 +36,14 @@ export async function searchWorkspace(
   const q = rawQuery.trim();
   if (q.length < 2) return [];
   const scope = await resolveWorkspaceScope(userId);
-  // Escape the backslash FIRST (so it doesn't double-escape the % / _ we add
-  // next), then the LIKE wildcards, so a query literally containing % _ \ is
-  // matched as text rather than as a pattern.
-  const like = `%${q
-    .replace(/\\/g, '\\\\')
-    .replace(/[%_]/g, (m) => `\\${m}`)}%`;
+  const folded = foldSearchText(q);
 
   const [listingRows, convoRows] = await Promise.all([
     db
       .select({
         id: listings.id,
+        userId: listings.userId,
+        title: listings.title,
         addressFull: listings.addressFull,
         addressPublicPart: listings.addressPublicPart,
       })
@@ -51,8 +53,9 @@ export async function searchWorkspace(
           aggregateRecordPredicate(scope, listings),
           eq(listings.isSample, false),
           or(
-            ilike(listings.addressFull, like),
-            ilike(listings.addressPublicPart, like),
+            containsFolded(listings.title, folded),
+            containsFolded(listings.addressFull, folded),
+            containsFolded(listings.addressPublicPart, folded),
           ),
         ),
       )
@@ -72,10 +75,10 @@ export async function searchWorkspace(
       .leftJoin(listings, eq(listings.id, conversations.listingId))
       .where(
         and(
-          aggregateRecordPredicate(scope, conversations),
+          await visibleConversationsPredicate(scope),
           // buyerName can be null for web-form contacts before a name is
-          // captured; ilike(null) is null (excluded), which is fine.
-          ilike(conversations.buyerName, like),
+          // captured; a null match excludes the row, which is fine.
+          containsFolded(conversations.buyerName, folded),
           sql`(${listings.id} IS NULL OR ${listings.isSample} = false)`,
         ),
       )
@@ -88,7 +91,8 @@ export async function searchWorkspace(
     hits.push({
       kind: 'listing',
       id: r.id,
-      label: r.addressPublicPart ?? r.addressFull,
+      label: listingLabel(r) ?? '',
+      own: r.userId === userId,
     });
   }
   for (const r of convoRows) {
@@ -96,6 +100,7 @@ export async function searchWorkspace(
       kind: 'conversation',
       id: r.id,
       label: r.buyerName ?? '',
+      own: true,
     });
   }
   return hits;

@@ -158,6 +158,8 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-${ADMIN_EMAIL:-}}
+      # Tells the backup health check whether the daily backup is switched on.
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
       REGISTRATION_MODE: ${REGISTRATION_MODE:-invite}
       PRIMARY_AGENT: ${PRIMARY_AGENT:-}
       DEMO_AGENT_EMAIL: ${DEMO_AGENT_EMAIL:-demo@reeltor.local}
@@ -322,6 +324,8 @@ services:
       APP_URL: *app-url
       PUBLIC_URL: *app-url
       AUTH_URL: *app-url
+      # Where the whatsapp-qr sidecar delivers events, inside the Docker network.
+      WEB_INTERNAL_URL: http://web:3000
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-}
       APP_ENCRYPTION_KEY_PREVIOUS: ${APP_ENCRYPTION_KEY_PREVIOUS:-}
       SETTINGS_LOCK_ENV: ${SETTINGS_LOCK_ENV:-false}
@@ -357,6 +361,8 @@ services:
       SMTP_SECURE: ${SMTP_SECURE:-false}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-${ADMIN_EMAIL:-}}
+      # Tells the backup health check whether the daily backup is switched on.
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
 
       # --- Branding (emails, digests and buyer replies sent by the worker) ---
       PRODUCT_NAME: ${PRODUCT_NAME:-}
@@ -711,6 +717,7 @@ services:
       - ${BACKUP_DIR:-./backups}:/backups
       - storage_data:/data/storage:ro
       - minio_data:/data/minio:ro
+      - offsite_status:/offsite:ro
     networks:
       - internal
     depends_on:
@@ -744,7 +751,11 @@ services:
         : "$${RCLONE_REMOTE:?set RCLONE_REMOTE in .env, e.g. offsite:my-bucket/reeltor}"
         while true; do
           echo "backup-offsite: rclone $${RCLONE_MODE:-copy} /backups -> $${RCLONE_REMOTE}"
-          rclone "$${RCLONE_MODE:-copy}" /backups "$${RCLONE_REMOTE}" --links || echo "backup-offsite: upload failed, retrying next cycle" >&2
+          if rclone "$${RCLONE_MODE:-copy}" /backups "$${RCLONE_REMOTE}" --links; then
+            date -u +%s > /offsite/last-success || echo "backup-offsite: could not record the upload" >&2
+          else
+            echo "backup-offsite: upload failed, retrying next cycle" >&2
+          fi
           sleep "$${RCLONE_INTERVAL_SECONDS:-3600}"
         done
     environment:
@@ -754,6 +765,7 @@ services:
     volumes:
       - ${BACKUP_DIR:-./backups}:/backups:ro
       - ./rclone:/config/rclone:ro
+      - offsite_status:/offsite
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -765,7 +777,7 @@ services:
     logging: *default-logging
 
   # ── Optional Profile: restore (verified atomic Postgres + storage swap) ────
-  #   docker compose stop web worker
+  #   docker compose stop web worker   # plus minio and evolution, if enabled
   #   docker compose --profile restore run --rm restore latest --yes
   #   docker compose up -d
   restore:
@@ -820,3 +832,4 @@ volumes:
   caddy_config: {}
   minio_data: {}
   evolution_instances: {}
+  offsite_status: {}

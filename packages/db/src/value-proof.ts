@@ -30,7 +30,7 @@ export interface SpeedToLead {
 export interface HandledWithoutYou {
   /** Conversations that received at least one buyer message in the window. */
   enquiries: number;
-  /** Of those, the ones where the agent never had to type anything. */
+  /** Of those, the ones the assistant answered and nobody waits for the agent. */
   resolvedWithoutAgent: number;
   /** AI replies sent outside the agent's configured hours. */
   answeredOffHours: number;
@@ -86,17 +86,32 @@ export function durationUnit(seconds: number): { unit: DurationUnit; value: numb
   return { unit: 'hours', value: Math.round(seconds / 3600) };
 }
 
-import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { db } from './client';
+import {
+  aiReplySql,
+  messageDeliveredSql,
+  messageKindIn,
+  messageKindSql,
+  type MessageKind,
+} from './message-kind';
 import { conversations, messages, viewings } from './schema';
-import { aggregateRecordPredicate, resolveWorkspaceScope } from './workspace-scope';
+import { needsAgentSql } from './waits-for-agent';
+import { visibleConversationsPredicate } from './lead-visibility';
+import { resolveWorkspaceScope } from './workspace-scope';
+
+/** A request the agent declined or let expire, or one called off, is no booking. */
+export const BOOKED_VIEWING = ['confirmed', 'completed'] as const;
 
 /** Hard ceilings so a busy brokerage can never turn this into a slow query. */
 export const FIRST_RESPONSE_SAMPLE_LIMIT = 300;
 export const OFF_HOURS_SAMPLE_LIMIT = 2000;
 
-/** AI outbound marker — used in the outer join path (table-qualified by drizzle). */
-const AI_SOURCE_SQL = sql`COALESCE(${messages.aiMeta}->>'source', '') IN ('ai_assist', 'web_chat')`;
+/** What can count as the first response, and what shows the agent wrote first. */
+const FIRST_OUT = sql`${messageKindIn(
+  ['agent_inbox', 'agent_phone', 'first_touch', 'ai', 'holding'],
+  'm',
+)} AND ${messageDeliveredSql('m')}`;
 
 /**
  * First-response samples for the agent's most recent threads since `since`.
@@ -126,21 +141,21 @@ export async function loadFirstResponseSamples(
       firstOut: sql<Date | null>`(
         SELECT m.created_at FROM messages m
         WHERE m.conversation_id = conversations.id
-          AND m.direction = 'out'
+          AND ${FIRST_OUT}
         ORDER BY m.created_at ASC LIMIT 1
       )`,
-      firstOutIsAi: sql<boolean | null>`(
-        SELECT COALESCE(m.ai_meta->>'source', '') IN ('ai_assist', 'web_chat')
+      firstOutKind: sql<MessageKind | null>`(
+        SELECT ${messageKindSql('m')}
         FROM messages m
         WHERE m.conversation_id = conversations.id
-          AND m.direction = 'out'
+          AND ${FIRST_OUT}
         ORDER BY m.created_at ASC LIMIT 1
       )`,
     })
     .from(conversations)
     .where(
       and(
-        aggregateRecordPredicate(scope, conversations),
+        await visibleConversationsPredicate(scope),
         eq(conversations.isDemo, false),
         eq(conversations.pendingContact, false),
         gte(conversations.createdAt, opts.since),
@@ -153,8 +168,10 @@ export async function loadFirstResponseSamples(
   for (const r of rows) {
     if (!r.firstIn || !r.firstOut) continue;
     const seconds = (new Date(r.firstOut).getTime() - new Date(r.firstIn).getTime()) / 1000;
-    if (seconds <= 0) continue; // agent-initiated thread, not a response
-    samples.push({ seconds, by: r.firstOutIsAi ? 'ai' : 'human' });
+    // Agent-initiated, not a response.
+    if (seconds <= 0 || r.firstOutKind === 'first_touch') continue;
+    const byAi = r.firstOutKind === 'ai' || r.firstOutKind === 'holding';
+    samples.push({ seconds, by: byAi ? 'ai' : 'human' });
   }
   return samples;
 }
@@ -170,7 +187,7 @@ export async function loadHandledWithoutYou(
   },
 ): Promise<HandledWithoutYou> {
   const scope = await resolveWorkspaceScope(userId);
-  const scoped = aggregateRecordPredicate(scope, conversations);
+  const scoped = await visibleConversationsPredicate(scope);
   // ISO strings bind cleanly inside nested SQL; raw Date objects do not.
   const sinceIso = opts.since.toISOString();
   const untilIso = opts.until.toISOString();
@@ -180,11 +197,19 @@ export async function loadHandledWithoutYou(
       humanReplies: sql<number>`(
         SELECT COUNT(*)::int FROM messages m
         WHERE m.conversation_id = conversations.id
-          AND m.direction IN ('out', 'agent_reply_in')
-          AND NOT (COALESCE(m.ai_meta->>'source', '') IN ('ai_assist', 'web_chat'))
+          AND ${messageKindIn(['agent_inbox', 'agent_phone'], 'm')}
+          AND ${messageDeliveredSql('m')}
           AND m.created_at >= ${sinceIso}::timestamptz
           AND m.created_at < ${untilIso}::timestamptz
       )`,
+      answeredByAi: sql<boolean>`EXISTS (
+        SELECT 1 FROM messages m
+        WHERE m.conversation_id = conversations.id
+          AND ${aiReplySql('m')}
+          AND m.created_at >= ${sinceIso}::timestamptz
+          AND m.created_at < ${untilIso}::timestamptz
+      )`,
+      waiting: needsAgentSql(),
     })
     .from(conversations)
     .where(
@@ -210,8 +235,7 @@ export async function loadHandledWithoutYou(
       and(
         scoped,
         eq(conversations.isDemo, false),
-        eq(messages.direction, 'out'),
-        AI_SOURCE_SQL,
+        aiReplySql(),
         gte(messages.createdAt, opts.since),
         lt(messages.createdAt, opts.until),
       ),
@@ -223,7 +247,8 @@ export async function loadHandledWithoutYou(
     .from(viewings)
     .where(
       and(
-        aggregateRecordPredicate(scope, viewings),
+        await visibleConversationsPredicate(scope, viewings),
+        inArray(viewings.status, BOOKED_VIEWING),
         gte(viewings.createdAt, opts.since),
         lt(viewings.createdAt, opts.until),
       ),
@@ -231,7 +256,9 @@ export async function loadHandledWithoutYou(
 
   return {
     enquiries: threads.length,
-    resolvedWithoutAgent: threads.filter((t) => Number(t.humanReplies) === 0).length,
+    resolvedWithoutAgent: threads.filter(
+      (t) => Number(t.humanReplies) === 0 && t.answeredByAi && !t.waiting,
+    ).length,
     answeredOffHours: countOutsideBusinessHours(
       aiOutbounds.map((m) => new Date(m.createdAt)),
       opts.businessHours,

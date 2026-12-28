@@ -1,7 +1,9 @@
+import { leadBuyerName } from '@/lib/lead-buyer-name';
 import { NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import {
-  aggregateRecordPredicate,
+  agentProfile,
+  visibleLeadsPredicate,
   conversations,
   db,
   leads,
@@ -11,9 +13,9 @@ import {
 import { ensureUser } from '@/lib/ensure-user';
 import { handleApiError } from '@/lib/api';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { CSV_BOM, escapeCsv } from '@/lib/csv';
+import { CSV_BOM, csvDate, escapeCsv } from '@/lib/csv';
 import { leadBudgetCells } from '@/lib/leads-csv';
-import { asc } from 'drizzle-orm';
+import { formatBuyerPhone, formatPrefsPhone } from '@/lib/lead-temperature';
 import { getTranslations } from 'next-intl/server';
 import { defaultLocale } from '@reeltor/i18n';
 
@@ -38,20 +40,31 @@ export async function GET() {
     }
 
     const scope = await resolveWorkspaceScope(user.id);
+    const [profile] = await db
+      .select({ timezone: agentProfile.timezone })
+      .from(agentProfile)
+      .where(eq(agentProfile.userId, user.id));
     const rows = await db
       .select({
-        buyerName: conversations.buyerName,
+        buyerName: leadBuyerName,
         buyerJid: leads.buyerJid,
         state: leads.state,
         preferences: leads.preferences,
         lastMessageAt: leads.lastMessageAt,
         createdAt: leads.createdAt,
-        listingTitle: listings.addressPublicPart,
+        listingTitle: sql<string | null>`COALESCE(${listings.title}, ${listings.addressPublicPart}, ${listings.addressFull})`,
       })
       .from(leads)
       .leftJoin(conversations, eq(leads.conversationId, conversations.id))
       .leftJoin(listings, eq(conversations.listingId, listings.id))
-      .where(aggregateRecordPredicate(scope, leads))
+      .where(
+        and(
+          await visibleLeadsPredicate(scope),
+          isNull(leads.mergedIntoLeadId),
+          // Demo-listing threads are not real buyers; the leads page hides them too.
+          sql`${listings.isSample} IS NOT TRUE`,
+        ),
+      )
       .orderBy(asc(leads.lastMessageAt));
 
     // Localize the column headers to the agent's UI language — a Spanish /
@@ -59,6 +72,10 @@ export async function GET() {
     const tCsv = await getTranslations({
       locale: user.locale ?? defaultLocale,
       namespace: 'csv.leads',
+    });
+    const tState = await getTranslations({
+      locale: user.locale ?? defaultLocale,
+      namespace: 'leads.state',
     });
     const header = [
       tCsv('name'),
@@ -79,8 +96,8 @@ export async function GET() {
       const budget = leadBudgetCells(prefs);
       return [
         r.buyerName,
-        r.buyerJid,
-        r.state,
+        formatBuyerPhone(r.buyerJid) ?? formatPrefsPhone(prefs.phone),
+        tState(r.state),
         budget.native,
         budget.usd,
         prefs.beds,
@@ -90,8 +107,8 @@ export async function GET() {
         Array.isArray(prefs.languages)
           ? (prefs.languages as string[]).join('; ')
           : prefs.languages,
-        r.createdAt,
-        r.lastMessageAt,
+        csvDate(r.createdAt, profile?.timezone),
+        csvDate(r.lastMessageAt, profile?.timezone),
         r.listingTitle,
       ]
         .map(escapeCsv)

@@ -1,10 +1,10 @@
 import { sql, eq, desc, and } from 'drizzle-orm';
 import { db } from './client';
+import { loadWhatsappPairing } from './whatsapp-session-state';
 import {
   users,
   listings,
   videos,
-  whatsappSessions,
   conversations,
   leads,
   marketingPosts,
@@ -161,14 +161,7 @@ export async function queryUserDetail(userId: string): Promise<UserDetail | null
     .where(eq(adminAuditLog.targetId, userId))
     .orderBy(desc(adminAuditLog.createdAt))
     .limit(10);
-  const [wa] = await db
-    .select({
-      workJid: whatsappSessions.workJid,
-      lastConnectedAt: whatsappSessions.lastConnectedAt,
-      lastDisconnectReason: whatsappSessions.lastDisconnectReason,
-    })
-    .from(whatsappSessions)
-    .where(eq(whatsappSessions.userId, userId));
+  const wa = await loadWhatsappPairing(userId);
 
   const [organization, personalActivity] = await Promise.all([
     loadActiveOrganizationLens(userId, u.activeOrgId),
@@ -195,12 +188,13 @@ export async function queryUserDetail(userId: string): Promise<UserDetail | null
       viewings: viewingCounts?.n ?? 0,
       pendingViewings: viewingCounts?.pending ?? 0,
     },
-    whatsapp: wa
-      ? {
-          connected: Boolean(wa.workJid && wa.lastConnectedAt && !wa.lastDisconnectReason),
-          lastDisconnectReason: wa.lastDisconnectReason,
-        }
-      : null,
+    whatsapp:
+      wa.page === 'no_session'
+        ? null
+        : {
+            connected: wa.usable,
+            lastDisconnectReason: wa.session?.lastDisconnectReason ?? null,
+          },
   };
 }
 

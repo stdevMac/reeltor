@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockInsertOutbox, mockViewingRowLock } = vi.hoisted(() => ({
+const { mockInsertOutbox, mockViewingRowLock, listing } = vi.hoisted(() => ({
   mockInsertOutbox: vi.fn(),
   mockViewingRowLock: vi.fn(),
+  listing: { current: {} as Record<string, unknown> },
 }));
 
 vi.mock('@reeltor/db', async () => {
@@ -11,7 +12,7 @@ vi.mock('@reeltor/db', async () => {
     if (table === actual.users) return [{ locale: 'en' }];
     if (table === actual.conversations) return [{ buyerLocale: 'es-AR' }];
     if (table === actual.agentProfile) return [{ timezone: 'UTC', personalE164: '+5491122223333', displayName: 'Carla' }];
-    if (table === actual.listings) return [{ label: 'Palermo 1200' }];
+    if (table === actual.listings) return [listing.current];
     return [
       {
         id: 'v1',
@@ -61,6 +62,7 @@ describe('runViewingReminder', () => {
   beforeEach(() => {
     mockInsertOutbox.mockReset().mockResolvedValue(undefined);
     mockViewingRowLock.mockReset();
+    listing.current = { addressPublicPart: 'Palermo 1200' };
   });
 
   it('persists a buyer reminder intent instead of publishing Pub/Sub', async () => {
@@ -117,6 +119,21 @@ describe('runViewingReminder', () => {
         },
       }),
     );
+  });
+
+  it('names a property without a public address the way its page does', async () => {
+    listing.current = {
+      addressPublicPart: null,
+      addressFull: 'Honduras 4000',
+      neighborhood: 'Palermo',
+      propertyType: 'departamento',
+      fieldVisibility: {},
+    };
+    await runViewingReminder({ viewingId: 'v1', now: NOW });
+    const labels = mockInsertOutbox.mock.calls.map(([, row]) => row.payload.notification.listingLabel);
+    expect(labels[0]).toContain('Palermo');
+    expect(labels[0]).not.toContain('Honduras');
+    expect(labels[1]).toBe('Honduras 4000');
   });
 
   it('does not acknowledge the reminder when intent persistence fails', async () => {

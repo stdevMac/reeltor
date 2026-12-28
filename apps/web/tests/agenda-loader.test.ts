@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { inArray } from 'drizzle-orm';
-import { db, users, viewings, type WorkspaceScope } from '@reeltor/db';
+import { eq, inArray } from 'drizzle-orm';
+import {
+  createOrganization,
+  db,
+  organizations,
+  orgMembers,
+  users,
+  viewings,
+  type WorkspaceScope,
+} from '@reeltor/db';
 import { agendaWindow, groupByLocalDay, loadAgenda } from '@/lib/agenda';
 
 describe('agendaWindow', () => {
@@ -154,5 +162,39 @@ describe('loadAgenda status filtering (SQL-side, DB-backed)', () => {
     };
     const rows = await loadAgenda(scope, window);
     expect(rows.map((r) => r.status).sort()).toEqual([...statuses].sort());
+  });
+
+  it("hides a teammate's buyers when the team shows them to the assigned agent only", async () => {
+    const [managerId, agentId] = [await seedUser(), await seedUser()];
+    const { org } = await createOrganization({ ownerUserId: managerId, name: 'Agenda team' });
+    await db.insert(orgMembers).values({ orgId: org.id, userId: agentId, role: 'agent' });
+    const startAt = new Date(Date.now() + 3_600_000);
+    await db.insert(viewings).values({
+      userId: agentId,
+      orgId: org.id,
+      buyerName: 'Ana',
+      startAt,
+      endAt: new Date(startAt.getTime() + 1_800_000),
+      source: 'whatsapp_ai',
+      status: 'confirmed',
+    });
+    const scope: WorkspaceScope = {
+      kind: 'organization',
+      orgId: org.id,
+      actorUserId: managerId,
+      role: 'manager',
+    };
+    const window = { start: new Date(), end: new Date(Date.now() + 86_400_000), dayStartsIso: [] };
+    try {
+      expect(await loadAgenda(scope, window)).toHaveLength(1);
+      await db
+        .update(organizations)
+        .set({ clientVisibility: 'assigned' })
+        .where(eq(organizations.id, org.id));
+      expect(await loadAgenda(scope, window)).toEqual([]);
+    } finally {
+      await db.delete(viewings).where(eq(viewings.orgId, org.id));
+      await db.delete(organizations).where(eq(organizations.id, org.id));
+    }
   });
 });

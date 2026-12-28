@@ -38,7 +38,9 @@ describe('POST /api/listings/:id/flyer column select', () => {
     const columns = selectFrom('agentProfile');
     expect(columns).toContain('agentProfile.market');
     expect(columns).toContain('agentProfile.displayName');
-    expect(columns).toContain('agentProfile.personalWhatsappE164');
+    // Buyers see what this makes, and that number is private.
+    expect(columns).not.toContain('personalWhatsappE164');
+    expect(route).toContain('loadWhatsappPairing(user.id)).publicE164');
     expect(columns).toContain('agentProfile.palette');
     expect(columns).not.toContain('calendarFeedToken');
     expect(columns).not.toContain('voiceSampleR2Key');

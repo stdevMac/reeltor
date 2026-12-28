@@ -123,6 +123,7 @@ vi.mock('@/lib/threads', () => ({
     all: 1,
     needs_agent: 0,
     auto: 1,
+    auto_answered: 1,
     taken_over: 0,
     paused: 0,
     opted_out: 0,
@@ -152,6 +153,7 @@ vi.mock('@/lib/threads', () => ({
         lastMessageAiMeta: null,
         aiCreditCount: 0,
         unread: false,
+        shownMode: 'auto',
       },
     ],
     hasMore: false,
@@ -184,6 +186,13 @@ vi.mock('@/lib/threads', () => ({
     },
   ]),
   maybeSeedDemoThreadFailureSoft: vi.fn(async () => undefined),
+}));
+
+vi.mock('@/lib/instance-config', () => ({
+  getInstanceConfig: vi.fn(async () => ({
+    productName: 'Realtor',
+    capabilities: { ai: true, messaging: { whatsapp: 'evolution' } },
+  })),
 }));
 
 describe('Inbox mobile row layout', () => {

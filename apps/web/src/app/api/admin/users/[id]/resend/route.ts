@@ -1,3 +1,4 @@
+import { isUuid } from '@/lib/uuid';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
@@ -26,6 +27,9 @@ export async function POST(
   const g = await adminGuard();
   if ('response' in g) return g.response;
   const { id } = await ctx.params;
+  if (!isUuid(id)) {
+    return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  }
 
   let body: z.infer<typeof Body>;
   try {

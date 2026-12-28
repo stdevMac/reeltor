@@ -61,6 +61,10 @@ vi.mock('@/lib/ensure-user', () => ({
 import { firstTouchAction } from '../src/app/[locale]/app/listings/[id]/_actions';
 import { __setBeforeFirstTouchIntentForTests } from '../src/app/[locale]/app/listings/[id]/_action-test-hooks';
 
+vi.stubEnv('WA_TRANSPORT', 'evolution');
+vi.stubEnv('EVOLUTION_API_URL', 'http://evolution.test');
+vi.stubEnv('EVOLUTION_API_KEY', 'k');
+
 function rnd(): string {
   return Math.random().toString(36).slice(2);
 }
@@ -198,6 +202,23 @@ describe('firstTouchAction (Track 5)', () => {
     expect(rows).toHaveLength(0);
   });
 
+  it('names the thread as the agent imported the contact', async () => {
+    const a = await seedAgent();
+    const listing = await seedListing(a.user.id);
+    const lead = await seedLead(a.user.id);
+    await db
+      .update(leads)
+      .set({ preferences: { ...lead.preferences, name: 'María López' } })
+      .where(eq(leads.id, lead.id));
+    await markPaired(a.user.id);
+    setCurrentUser(a.user);
+    expect(
+      await firstTouchAction({ listingId: listing.id, leadId: lead.id, text: 'Hola' }),
+    ).toMatchObject({ ok: true });
+    const [thread] = await db.select().from(conversations);
+    expect(thread!.buyerName).toBe('María López');
+  });
+
   it('rejects with unauthorized_listing when the listing belongs to another agent', async () => {
     const a = await seedAgent();
     const b = await seedAgent();
@@ -280,7 +301,7 @@ describe('firstTouchAction (Track 5)', () => {
     const [intent] = await db
       .select()
       .from(jobOutbox)
-      .where(eq(jobOutbox.dedupeKey, `wa-first-touch_${result.conversationId}`));
+      .where(eq(jobOutbox.dedupeKey, `wa-first-touch_${result.conversationId}_${listingA.id}`));
     expect(intent?.payload).toMatchObject({
       userId: a.user.id,
       orgId: null,
@@ -295,6 +316,87 @@ describe('firstTouchAction (Track 5)', () => {
     const conv = await db.select().from(conversations);
     expect(conv).toHaveLength(1);
     expect(conv[0]?.listingId).toBe(listingA.id);
+  });
+
+  it('sends one first message per listing, and says so when it is repeated', async () => {
+    const a = await seedAgent();
+    const listingA = await seedListing(a.user.id);
+    const listingB = await seedListing(a.user.id);
+    const leadA = await seedLead(a.user.id);
+    await markPaired(a.user.id);
+    setCurrentUser(a.user);
+    const send = (listingId: string) =>
+      firstTouchAction({ listingId, leadId: leadA.id, text: 'Hola' });
+    expect((await send(listingA.id)).ok).toBe(true);
+    expect((await send(listingB.id)).ok).toBe(true);
+    expect(await send(listingA.id)).toEqual({ ok: false, error: 'already_contacted' });
+    const queued = await db.select().from(jobOutbox);
+    expect(queued.map((row) => row.dedupeKey).filter((key) => key.includes('first-touch'))).toHaveLength(2);
+  });
+
+  it('allows another try once the first message is known to have failed', async () => {
+    const a = await seedAgent();
+    const listing = await seedListing(a.user.id);
+    const lead = await seedLead(a.user.id);
+    await markPaired(a.user.id);
+    setCurrentUser(a.user);
+    const send = () => firstTouchAction({ listingId: listing.id, leadId: lead.id, text: 'Hola' });
+    const first = await send();
+    if (!first.ok) throw new Error('first send refused');
+    await db.insert(messages).values({
+      conversationId: first.conversationId,
+      direction: 'out',
+      bodyText: 'Hola',
+      waMessageId: `wa-first-touch:${first.conversationId}:${listing.id}`,
+      aiMeta: { source: 'ai_assist', deliveryState: 'failed' },
+    });
+    const results = await Promise.all([send(), send()]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(await send()).toEqual({ ok: false, error: 'already_contacted' });
+    expect(await db.select().from(jobOutbox)).toHaveLength(2);
+  });
+
+  it('knows which listing a message queued by v1.4 was about', async () => {
+    const a = await seedAgent();
+    const [listing, other] = [await seedListing(a.user.id), await seedListing(a.user.id)];
+    const lead = await seedLead(a.user.id);
+    await markPaired(a.user.id);
+    setCurrentUser(a.user);
+    const send = (listingId: string) =>
+      firstTouchAction({ listingId, leadId: lead.id, text: 'Hola' });
+    const first = await send(listing.id);
+    if (!first.ok) throw new Error('first send refused');
+    await db.update(jobOutbox).set({ dedupeKey: `wa-first-touch_${first.conversationId}` });
+    expect(await send(listing.id)).toEqual({ ok: false, error: 'already_contacted' });
+    expect((await send(other.id)).ok).toBe(true);
+  });
+
+  it('refuses a buyer who opted out on a number merged into this lead', async () => {
+    const { user } = await seedAgent();
+    setCurrentUser(user);
+    await markPaired(user.id);
+    const listing = await seedListing(user.id);
+    const lead = await seedLead(user.id);
+    const merged = await seedLead(user.id);
+    await db.update(leads).set({ mergedIntoLeadId: lead.id }).where(eq(leads.id, merged.id));
+    await db
+      .insert(conversations)
+      .values({ userId: user.id, buyerJid: merged.buyerJid, mode: 'opted_out' });
+    expect(
+      await firstTouchAction({ listingId: listing.id, leadId: lead.id, text: 'Hola' }),
+    ).toEqual({ ok: false, error: 'opted_out' });
+  });
+
+  it('refuses a buyer who only wrote through web chat', async () => {
+    const a = await seedAgent();
+    const listingA = await seedListing(a.user.id);
+    const leadA = await seedLead(a.user.id);
+    await db.update(leads).set({ buyerJid: 'web:0001' }).where(eq(leads.id, leadA.id));
+    await markPaired(a.user.id);
+    setCurrentUser(a.user);
+    expect(
+      await firstTouchAction({ listingId: listingA.id, leadId: leadA.id, text: 'Hola' }),
+    ).toEqual({ ok: false, error: 'unsupported_peer' });
   });
 
   it('happy path (existing conversation): reuses the row and bumps lastMessageAt', async () => {

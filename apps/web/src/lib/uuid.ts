@@ -8,3 +8,13 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export function isUuid(value: string): boolean {
   return UUID_RE.test(value);
 }
+
+/** True for the error Postgres raises when non-UUID text reaches a uuid column. */
+export function isInvalidUuidError(err: unknown): boolean {
+  for (let e = err; e instanceof Error; e = e.cause) {
+    if ((e as { code?: unknown }).code === '22P02' && /type uuid/.test(e.message)) {
+      return true;
+    }
+  }
+  return false;
+}

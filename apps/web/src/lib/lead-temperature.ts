@@ -70,7 +70,7 @@ export function formatPrefsPhone(phone: unknown): string | null {
 
 export function formatBuyerPhone(buyerJid: string): string | null {
   if (buyerJid.startsWith('web:')) return null;
-  if (buyerJid.endsWith('@bsuid.kapso')) return null;
+  if (/@bsuid\.(kapso|meta)$/.test(buyerJid)) return null;
   const local = buyerJid.split('@')[0] ?? '';
   const withoutDevice = local.split(':')[0] ?? '';
   const digits = withoutDevice.replace(/\D/g, '');
@@ -107,7 +107,7 @@ export function formatBuyerLabel({
   if (trimmed) return trimmed;
   const phone = formatBuyerPhone(buyerJid);
   if (phone) return phone;
-  if (buyerJid.endsWith('@bsuid.kapso')) {
+  if (/@bsuid\.(kapso|meta)$/.test(buyerJid)) {
     return waFallback?.trim() || webFallback;
   }
   return webFallback;

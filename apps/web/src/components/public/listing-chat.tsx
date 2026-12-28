@@ -17,6 +17,7 @@ import { ChatCircle, X } from '@phosphor-icons/react';
 import { TurnstileField } from '@/components/turnstile-widget';
 import { AltchaField } from '@/components/altcha-widget';
 import { useInstanceConfig } from '@/components/instance-provider';
+import { LinkedText } from '@/components/public/linked-text';
 import { LISTING_MEDIA_BADGE } from '@/components/public/listing-chrome';
 import { allowsOptionalTracking } from '@/lib/consent';
 
@@ -941,7 +942,7 @@ export function ListingChat({
                             : 'rounded-2xl rounded-bl-sm border border-white/[0.08] bg-surface-elevated whitespace-pre-line break-words px-3.5 py-2 text-sm leading-snug text-neutral-200'
                       }
                     >
-                      {m.text}
+                      {m.who === 'buyer' ? m.text : <LinkedText text={m.text} />}
                     </div>
                   )}
                   {m.audioUrl && (
@@ -1252,10 +1253,12 @@ export function ListingChat({
         onClick={handleOpen}
         aria-expanded={open}
         aria-haspopup="dialog"
-        className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/[0.12] bg-surface-elevated/95 px-4 py-2.5 text-sm font-medium text-neutral-100 shadow-xl backdrop-blur-xl transition-colors duration-150 ease-out hover:border-sand-300/40 hover:bg-surface-hover hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/60"
+        aria-label={labels.bubble}
+        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-white/[0.12] bg-surface-elevated/95 px-4 py-2.5 text-sm font-medium text-neutral-100 shadow-xl backdrop-blur-xl transition-colors duration-150 ease-out hover:border-sand-300/40 hover:bg-surface-hover hover:text-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/60"
       >
         <ChatCircle size={18} aria-hidden="true" />
-        {labels.bubble}
+        {/* The bar right below it says the same in words. */}
+        <span className={avoidMobileBottomBar ? 'hidden md:inline' : undefined}>{labels.bubble}</span>
       </button>
     </div>
   );

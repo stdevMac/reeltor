@@ -86,6 +86,7 @@ vi.mock('@reeltor/db', () => {
     resolveBrandName: mockResolveBrandName,
     resolveBrandLogoKey: mockResolveBrandLogoKey,
     recordMediaAiDisclosure: vi.fn().mockResolvedValue(undefined),
+    loadWhatsappPairing: vi.fn().mockResolvedValue({ publicE164: '+5491100000001' }),
   };
 });
 
@@ -206,6 +207,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 import { processVideo } from '../src/process-video';
 import { ingestFromUpload as ingest } from '../src/ingest/from-upload';
 import { generateClip } from '../src/veo';
+import { renderClosingCardPng } from '../src/closing-card';
 import { evaluateClip, evaluateMaster } from '../src/quality-gate';
 import { assemble } from '../src/assemble';
 import { notifyVideoReady, notifyVideoFailed } from '@reeltor/storage-notify/notify';
@@ -315,6 +317,8 @@ describe('processVideo — attempt state fence', () => {
     });
     await processVideo('vid-1');
     expect(vi.mocked(generateClip)).toHaveBeenCalledTimes(3);
+    // The number buyers write to: the personal one is private.
+    expect(vi.mocked(renderClosingCardPng).mock.calls[0]![0].phone).toBe('+5491100000001');
   });
 });
 

@@ -56,6 +56,23 @@ export function extensionOfKey(key: string): string {
 }
 
 /**
+ * Content type to upload a picked photo as, or null when we cannot use it. HEIC
+ * is out: the image library we ship cannot decode it. Some systems report no
+ * type at all, so fall back to the file name.
+ */
+export function photoFileContentType(file: {
+  name: string;
+  type: string;
+}): AllowedPhotoContentType | null {
+  const ct = normalizeContentType(file.type);
+  if (!ct) return MIME_BY_EXT[extensionOfKey(file.name)] ?? null;
+  return isAllowedPhotoContentType(ct) ? ct : null;
+}
+
+/** Safari hands over a JPEG copy of a HEIC photo when `accept` lists no HEIC. */
+export const PHOTO_ACCEPT = ALLOWED_PHOTO_CONTENT_TYPES.join(',');
+
+/**
  * True when the declared/observed MIME is compatible with the key's extension.
  * Keys without a recognized photo extension fail closed for photo attach.
  */

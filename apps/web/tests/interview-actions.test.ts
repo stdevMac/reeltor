@@ -208,6 +208,8 @@ describe('runInterview (Task 6)', () => {
     expect(first.ok).toBe(true);
     await db.insert(whatsappSessions).values({
       userId: u.id,
+      connectionType: 'meta-cloud',
+      phoneNumberId: `pn-${u.id}`,
       displayPhoneNumber: '+5491133334444',
       workJid: '5491133334444@s.whatsapp.net',
     });

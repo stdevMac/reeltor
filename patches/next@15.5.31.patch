@@ -1,8 +1,37 @@
 diff --git a/dist/compiled/react-dom/cjs/react-dom-client.development.js b/dist/compiled/react-dom/cjs/react-dom-client.development.js
-index 4376913076151ad78dcc4059ad4152fad25478da..4995c843e0dcb901efc61832ddb0e8728bd08885 100644
+index 4376913076151ad78dcc4059ad4152fad25478da..56f466769cfa2dbd6d371340abd233337e6597d1 100644
 --- a/dist/compiled/react-dom/cjs/react-dom-client.development.js
 +++ b/dist/compiled/react-dom/cjs/react-dom-client.development.js
-@@ -16469,8 +16469,9 @@
+@@ -4675,6 +4675,17 @@
+               : null);
+       return !0;
+     }
++    function popHydrationStateOnInterruptedWork(fiber) {
++      if (fiber === hydrationParentFiber)
++        if (isHydrating) {
++          popToNextHostParent(fiber);
++          if (5 === fiber.tag && null != fiber.stateNode)
++            nextHydratableInstance = fiber.stateNode;
++          else if (27 === fiber.tag && isSingletonScope(fiber.type))
++            (nextHydratableInstance = previousHydratableOnEnteringScopedSingleton),
++              (previousHydratableOnEnteringScopedSingleton = null);
++        } else popToNextHostParent(fiber), (isHydrating = !0);
++    }
+     function resetHydrationState() {
+       nextHydratableInstance = hydrationParentFiber = null;
+       didSuspendOrErrorDEV = isHydrating = !1;
+@@ -15774,8 +15785,10 @@
+             workInProgressRootRenderLanes
+           );
+           break;
++        case 27:
+         case 5:
+           resetHooksOnUnwind(unitOfWork);
++          popHydrationStateOnInterruptedWork(unitOfWork);
+         default:
+           unwindInterruptedWork(current, unitOfWork),
+             (unitOfWork = workInProgress =
+@@ -16469,8 +16482,9 @@
            (workInProgressRootRenderLanes & 62914560) ===
              workInProgressRootRenderLanes &&
            now$1() - globalMostRecentFallbackTime < FALLBACK_THROTTLE_MS)
@@ -15,10 +44,39 @@ index 4376913076151ad78dcc4059ad4152fad25478da..4995c843e0dcb901efc61832ddb0e872
          workInProgressSuspendedRetryLanes === workInProgressRootRenderLanes &&
            (workInProgressSuspendedRetryLanes = 0));
 diff --git a/dist/compiled/react-dom/cjs/react-dom-client.production.js b/dist/compiled/react-dom/cjs/react-dom-client.production.js
-index 755076a5cf15273f024c18fdc6a8805f1e36860b..8ba86221b864cfa4b416dec9af6023219835eab9 100644
+index 755076a5cf15273f024c18fdc6a8805f1e36860b..6e4a4d9ee9e647700d0ec0621831bbdee29f8e0a 100644
 --- a/dist/compiled/react-dom/cjs/react-dom-client.production.js
 +++ b/dist/compiled/react-dom/cjs/react-dom-client.production.js
-@@ -11733,7 +11733,9 @@ function pingSuspendedRoot(root, wakeable, pingedLanes) {
+@@ -2876,6 +2876,17 @@ function popHydrationState(fiber) {
+           : null);
+   return !0;
+ }
++function popHydrationStateOnInterruptedWork(fiber) {
++  if (fiber === hydrationParentFiber)
++    if (isHydrating) {
++      popToNextHostParent(fiber);
++      if (5 === fiber.tag && null != fiber.stateNode)
++        nextHydratableInstance = fiber.stateNode;
++      else if (27 === fiber.tag && isSingletonScope(fiber.type))
++        (nextHydratableInstance = previousHydratableOnEnteringScopedSingleton),
++          (previousHydratableOnEnteringScopedSingleton = null);
++    } else popToNextHostParent(fiber), (isHydrating = !0);
++}
+ function resetHydrationState() {
+   nextHydratableInstance = hydrationParentFiber = null;
+   isHydrating = !1;
+@@ -11208,8 +11219,10 @@ function replaySuspendedUnitOfWork(unitOfWork) {
+         workInProgressRootRenderLanes
+       );
+       break;
++    case 27:
+     case 5:
+       resetHooksOnUnwind(next);
++      popHydrationStateOnInterruptedWork(next);
+     default:
+       unwindInterruptedWork(current, next),
+         (next = workInProgress =
+@@ -11733,7 +11746,9 @@ function pingSuspendedRoot(root, wakeable, pingedLanes) {
        (workInProgressRootRenderLanes & 62914560) ===
          workInProgressRootRenderLanes &&
        300 > now() - globalMostRecentFallbackTime)

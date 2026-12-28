@@ -14,15 +14,24 @@ export interface QualityResult {
 
 const TARGET_DURATION = env.VEO_DURATION_SECONDS;
 const DURATION_TOLERANCE = 0.3;
+const MIN_CLIP_DURATION = 1;
 const MIN_WIDTH = 1280;
 const MIN_HEIGHT = 720;
 const MAX_BLACK_PERCENT = 20;
 
 export function evaluateClip(
   probe: ProbeResult,
-  targetDurationSeconds: number = TARGET_DURATION,
+  /** null when the engine picks its own length: only reject an empty clip. */
+  targetDurationSeconds: number | null = TARGET_DURATION,
 ): QualityResult {
-  if (Math.abs(probe.durationSeconds - targetDurationSeconds) > DURATION_TOLERANCE) {
+  if (targetDurationSeconds === null) {
+    if (probe.durationSeconds < MIN_CLIP_DURATION) {
+      return {
+        ok: false,
+        reason: `duration ${probe.durationSeconds}s below minimum ${MIN_CLIP_DURATION}s`,
+      };
+    }
+  } else if (Math.abs(probe.durationSeconds - targetDurationSeconds) > DURATION_TOLERANCE) {
     return {
       ok: false,
       reason: `duration ${probe.durationSeconds}s outside ±${DURATION_TOLERANCE}s of ${targetDurationSeconds}s`,

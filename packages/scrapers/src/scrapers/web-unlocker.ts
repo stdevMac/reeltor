@@ -481,11 +481,28 @@ export async function readScrapeBodyBoundedBytes(
   return Buffer.concat(chunks, total);
 }
 
+/** Older broker sites still serve ISO-8859-1; read as UTF-8, their accents are lost. */
+function decodePage(bytes: Buffer, contentType: string): string {
+  const head = bytes.subarray(0, 2048).toString('latin1');
+  const charset =
+    contentType.match(/charset\s*=\s*["']?([\w-]+)/i)?.[1] ??
+    (head.trimStart().startsWith('<')
+      ? head.match(/<meta[^>]{0,200}?charset\s*=\s*["']?([\w-]+)/i)?.[1]
+      : undefined) ??
+    'utf-8';
+  try {
+    return new TextDecoder(charset).decode(bytes);
+  } catch {
+    return bytes.toString('utf8');
+  }
+}
+
 export async function readScrapeBodyBounded(
   res: Response,
   maxBytes: number = SCRAPE_MAX_BYTES,
 ): Promise<string> {
-  return (await readScrapeBodyBoundedBytes(res, maxBytes)).toString('utf8');
+  const bytes = await readScrapeBodyBoundedBytes(res, maxBytes);
+  return decodePage(bytes, res.headers?.get?.('content-type') ?? '');
 }
 
 export type BrowserRouteHopResult =
@@ -704,7 +721,7 @@ async function fetchViaStealthPlaywright(url: string, opts: UnlockOpts): Promise
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     if (
-      /executable.*(?:doesn't|does not)\s+exist|executable.*not found|browser.*not found|download new browsers|playwright install|ENOENT/i.test(
+      /executable.{0,500}(?:doesn't|does not)\s+exist|executable.{0,500}not found|browser.{0,500}not found|download new browsers|playwright install|ENOENT/i.test(
         detail,
       )
     ) {

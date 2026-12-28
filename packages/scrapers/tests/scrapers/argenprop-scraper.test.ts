@@ -70,12 +70,12 @@ describe('ArgenpropScraper expensas currency (E3)', () => {
 });
 
 describe('ArgenpropScraper decimal area (E3)', () => {
-  it('parses a fractional m² value ("40,5 m²" → 41)', () => {
+  it('parses a fractional m² value ("40,5 m²" → 40.5)', () => {
     const html = `
       <h3>Sup. total: <strong>40,5 m²</strong></h3>
     `;
     const l = ArgenpropScraper.parseHtml(html);
-    expect(l.m2).toBe(41);
+    expect(l.m2).toBe(40.5);
   });
 
   it('still parses an integer m² value', () => {

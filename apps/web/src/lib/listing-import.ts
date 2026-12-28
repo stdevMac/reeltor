@@ -17,7 +17,9 @@
 import { and, desc, eq, gte, isNull } from 'drizzle-orm';
 import {
   actorRecordPredicate,
+  assertImportSlot,
   db,
+  importCapWorkspaceFromScope,
   insertOutbox,
   listingImports,
   orgMembers,
@@ -215,6 +217,8 @@ export async function createImportWithScrapeOutbox(input: {
   now?: Date;
   /** Scope already selected and authorized by the web entry point. */
   scope?: WorkspaceScope;
+  /** Workspace import cap, enforced in the creating transaction. */
+  maxImports?: number | null;
   /** Test barrier after scope capture and before transactional revalidation. */
   beforeAuthorizationRecheck?: () => Promise<void>;
 }): Promise<CreateImportWithScrapeOutboxResult> {
@@ -284,6 +288,12 @@ export async function createImportWithScrapeOutbox(input: {
       };
     }
 
+    await assertImportSlot(
+      tx,
+      importCapWorkspaceFromScope(expectedScope),
+      input.maxImports ?? null,
+      now,
+    );
     const imp = await createPendingImport({
       tx,
       userId: input.userId,
@@ -457,39 +467,74 @@ export async function loadImportForCurrentWorkspace(
 }
 
 /**
- * Persist a vision-extracted listing as a SUCCEEDED import with zero photos.
+ * Persist an already-parsed listing as a SUCCEEDED import with zero photos.
  *
  * Deliberately not a listing: the agent lands on /app/listings/new?importId=…
- * and confirms every field. `sourceUrl` carries an opaque `flyer:<uuid>` so the
- * URL-dedupe path (which keys on sourceUrl) can never collide two flyers.
+ * and confirms every field. `sourceUrl` carries an opaque `<source>:<uuid>` so
+ * the URL-dedupe path (which keys on sourceUrl) can never collide two imports.
  *
- * `market` comes from the agent's own profile, never from the image. A flyer
- * behaves identically in every market.
+ * `market` comes from the agent's own profile, never from the parsed content.
  */
-export async function createImageImport(input: {
+async function createParsedImport(input: {
   userId: string;
   listing: ScrapedListing;
-  needsReview: string[];
+  source: 'flyer' | 'paste_text';
+  sourceKind: 'url' | 'image';
+  needsReview?: string[];
   scope?: WorkspaceScope;
+  maxImports?: number | null;
 }): Promise<{ id: string; orgId: string | null }> {
   const scope = input.scope ?? (await resolveWorkspaceScope(input.userId));
   const { listingMeta } = scrapedToImportMeta(input.listing);
   const profile = await getAgentProfileByUserId(input.userId);
   if (profile?.market) listingMeta.market = profile.market;
   else delete listingMeta.market;
-  listingMeta.needsReview = input.needsReview;
+  if (input.needsReview) listingMeta.needsReview = input.needsReview;
 
-  const [row] = await db
-    .insert(listingImports)
-    .values({
-      userId: input.userId,
-      orgId: workspaceOrgId(scope),
-      sourceUrl: `flyer:${crypto.randomUUID()}`,
-      sourceKind: 'image',
-      status: 'succeeded',
-      payload: { listingMeta, photos: [], source: 'flyer' },
-    })
-    .returning();
-  if (!row) throw new Error('failed to insert listing_imports row');
-  return { id: row.id, orgId: row.orgId };
+  return db.transaction(async (tx) => {
+    await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, input.userId))
+      .for('update');
+    await assertImportSlot(
+      tx,
+      importCapWorkspaceFromScope(scope),
+      input.maxImports ?? null,
+    );
+    const [row] = await tx
+      .insert(listingImports)
+      .values({
+        userId: input.userId,
+        orgId: workspaceOrgId(scope),
+        sourceUrl: `${input.source}:${crypto.randomUUID()}`,
+        sourceKind: input.sourceKind,
+        status: 'succeeded',
+        payload: { listingMeta, photos: [], source: input.source },
+      })
+      .returning();
+    if (!row) throw new Error('failed to insert listing_imports row');
+    return { id: row.id, orgId: row.orgId };
+  });
+}
+
+/** Vision-extracted flyer or screenshot. */
+export function createImageImport(input: {
+  userId: string;
+  listing: ScrapedListing;
+  needsReview: string[];
+  scope?: WorkspaceScope;
+  maxImports?: number | null;
+}): Promise<{ id: string; orgId: string | null }> {
+  return createParsedImport({ ...input, source: 'flyer', sourceKind: 'image' });
+}
+
+/** Pasted listing copy. Told apart by payload.source: it has no kind of its own. */
+export function createTextImport(input: {
+  userId: string;
+  listing: ScrapedListing;
+  scope?: WorkspaceScope;
+  maxImports?: number | null;
+}): Promise<{ id: string; orgId: string | null }> {
+  return createParsedImport({ ...input, source: 'paste_text', sourceKind: 'url' });
 }

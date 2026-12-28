@@ -93,7 +93,8 @@ export function listingChatNoSlotsEscalation(input: {
   agentDisplayName: string;
   agentLocale: 'en' | 'es-AR' | 'pt-BR';
   buyerName: string;
-  summaryText: string;
+  said: null;
+  note: string;
   inboxHref: string;
 } {
   const label = input.listingLabel?.trim() || fallbackListingLabel(input.agentLocale);
@@ -103,7 +104,8 @@ export function listingChatNoSlotsEscalation(input: {
     agentDisplayName: input.agentDisplayName,
     agentLocale: input.agentLocale,
     buyerName: buyer,
-    summaryText: noSlotsSummary(input.agentLocale, label),
+    said: null,
+    note: noSlotsSummary(input.agentLocale, label),
     inboxHref: input.inboxHref,
   };
 }

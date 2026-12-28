@@ -44,7 +44,7 @@ export default async function Image({
   const cover =
     (await loadStorageImageDataUri(firstKey)) ?? demoCatalogueCoverUrl(slug);
   const chips = [
-    formatPrice(seed.priceCents, seed.currency, locale),
+    formatPrice(seed.priceCents, seed.currency, locale, seed.operationType),
     tl('factBeds', { count: seed.beds }),
     tl('factBaths', { count: seed.baths }),
     `${seed.m2} m²`,

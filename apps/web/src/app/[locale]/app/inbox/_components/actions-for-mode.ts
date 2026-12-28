@@ -11,10 +11,14 @@ export type ModeAction = 'pause' | 'resume' | 'takeover' | 'handback';
 
 /** Actions to surface for a conversation, derived from its mode.
  *  opted_out and web_only return [] — no live AI loop to toggle. */
-export function actionsForMode(mode: ConversationMode): ModeAction[] {
+export function actionsForMode(
+  mode: ConversationMode,
+  /** The buyer waits for a person. */
+  waiting = false,
+): ModeAction[] {
   switch (mode) {
     case 'auto':
-      return ['pause'];
+      return waiting ? ['takeover', 'pause'] : ['pause'];
     case 'paused':
       return ['resume'];
     case 'taken_over':

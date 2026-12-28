@@ -97,6 +97,11 @@ export function waOutboundHandoffJobOptions(jobId: string): JobsOptions {
   return handoffJobOptions(jobId, WA_OUTBOUND_HANDOFF_ATTEMPTS);
 }
 
+/** Same budget, but a whole AI turn runs inside it: replies people wrote go first. */
+export function threadResumeJobOptions(jobId: string): JobsOptions {
+  return { ...waOutboundHandoffJobOptions(jobId), priority: 10 };
+}
+
 /**
  * The `viewing-reminder` queue carried a third copy of the uncapped curve
  * (20 attempts, builtin exponential from 5s), so its last wait landed about 30

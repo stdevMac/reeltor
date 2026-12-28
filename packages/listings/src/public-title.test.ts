@@ -33,15 +33,19 @@ describe('publicListingTitle', () => {
       } as never),
     ).toBe('Palermo'));
 
-  it('last resort prettifies the slug, not the raw slug', () =>
-    expect(
-      publicListingTitle({
-        addressPublicPart: null,
-        neighborhood: null,
-        propertyType: null,
-        slug: 'puerto-madero',
-      } as never),
-    ).toBe('Puerto Madero'));
+  it('never shows the slug, which can spell out the private address', () => {
+    const l = {
+      addressPublicPart: null,
+      neighborhood: null,
+      propertyType: 'apartment',
+      slug: 'av-santa-fe-1234-piso-5-b',
+    };
+    expect(publicListingTitle(l, 'es-AR')).toBe('Departamento');
+    const bare = { ...l, propertyType: null };
+    expect(publicListingTitle(bare)).toBe('Property');
+    expect(publicListingTitle(bare, 'es-AR')).toBe('Propiedad');
+    expect(publicListingTitle(bare, 'pt-BR')).toBe('Imóvel');
+  });
 
   it('trims whitespace from addressPublicPart', () =>
     expect(

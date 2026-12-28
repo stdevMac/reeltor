@@ -1,3 +1,4 @@
+import { resolvePostLanguage } from './language';
 import type { MarketingTemplate } from './model';
 import { formatPostPrice } from './price';
 
@@ -29,6 +30,9 @@ export interface MarketingOpportunityListing {
   priceCents: number | null;
   previousPriceCents: number | null;
   currency?: string | null;
+  operationType?: string | null;
+  /** The post speaks the language of this market, prices too. */
+  market?: string | null;
   updatedAt: Date | string | null;
   publishedAt: Date | string | null;
 }
@@ -48,7 +52,7 @@ export interface MarketingOpportunityEvent {
 
 export interface MarketingOpportunityInput {
   now: Date;
-  /** BCP-47 locale for price formatting on opportunity chips (defaults to en-US). */
+  /** Of the agent, for a listing without a market (defaults to en-US). */
   locale?: string;
   listings: MarketingOpportunityListing[];
   posts: MarketingOpportunityPost[];
@@ -156,7 +160,8 @@ function priceDropOpportunity(
         formatPostPrice(
           listing.previousPriceCents,
           listing.currency ?? 'USD',
-          input.locale,
+          resolvePostLanguage(listing.market, input.locale),
+          listing.operationType,
         ) ?? '',
     },
   });

@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DESCRIBABLE_MIME_TYPES,
   describeInboundMedia,
+  resolveVisionEndpoint,
 } from './describe-inbound-media';
 
 function okResponse(content: string) {
@@ -109,5 +110,22 @@ describe('describeInboundMedia', () => {
     const [calledUrl, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(calledUrl).toBe('http://ollama:11434/v1/chat/completions');
     expect((init.headers as Record<string, string>).authorization).toBeUndefined();
+  });
+});
+
+describe('resolveVisionEndpoint', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('treats blank variables from Docker Compose as unset', async () => {
+    for (const key of ['LLM_BASE_URL', 'LLM_API_KEY', 'LLM_VISION_MODEL', 'LLM_MODEL', 'OPENROUTER_VISION_MODEL']) {
+      vi.stubEnv(key, '');
+    }
+    vi.stubEnv('OPENROUTER_API_KEY', 'or-key');
+    await expect(resolveVisionEndpoint({})).resolves.toEqual({
+      baseUrl: 'https://openrouter.ai/api/v1',
+      apiKey: 'or-key',
+      model: 'google/gemini-2.5-flash',
+      visionModelSet: false,
+    });
   });
 });

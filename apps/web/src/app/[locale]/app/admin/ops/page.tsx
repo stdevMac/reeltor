@@ -2,13 +2,15 @@ import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import {
   getSettings,
+  isBackupScheduled,
   queryFailedVideos,
   queryStuckVideos,
   queryWhatsappHealth,
+  readBackupHeartbeat,
 } from '@reeltor/db';
 import { resolveMessagingConfig } from '@reeltor/messaging';
 import { requireAdmin } from '@/lib/admin';
-import { summarizePlatformHealth } from '@/lib/platform-health';
+import { summarizePlatformHealth, type PlatformHealthInput } from '@/lib/platform-health';
 import { RetryButton } from './_components/retry-button';
 import { APP_BADGE, APP_EYEBROW, APP_PANEL } from '@/components/app-chrome';
 
@@ -25,8 +27,33 @@ async function isMessagingEnabled(): Promise<boolean> {
   }
 }
 
+function summarizeBackup(raw: string | null): PlatformHealthInput['backup'] {
+  let backup;
+  try {
+    backup = raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+  if (typeof backup?.at !== 'string') return null;
+  return {
+    at: backup.at,
+    offsite: backup.offsite === true,
+    // Tri-state: null when the backup says nothing about Redis. Only an
+    // explicit false should ever read as "not included".
+    redisIncluded: typeof backup.redis_included === 'boolean' ? backup.redis_included : null,
+    // `false` alone is not enough: status="absent" means there was no Redis
+    // data to include, and summarize* keeps that row green.
+    redisStatus: typeof backup.redis_status === 'string' ? backup.redis_status : null,
+  };
+}
+
 async function loadPlatformHealth() {
-  const messagingEnabled = await isMessagingEnabled();
+  const [messagingEnabled, backupRaw] = await Promise.all([
+    isMessagingEnabled(),
+    readBackupHeartbeat().catch(() => null),
+  ]);
+  const release =
+    process.env.RELEASE_SHA?.trim() || process.env.SENTRY_RELEASE?.trim() || null;
   const IORedis = (await import('ioredis')).default;
   const url = process.env.REDIS_URL;
   if (!url) {
@@ -35,9 +62,10 @@ async function loadPlatformHealth() {
       messagingEnabled,
       workerHeartbeatAt: null,
       waRunnerHeartbeatAt: null,
-      backup: null,
+      backupScheduled: isBackupScheduled(),
+      backup: summarizeBackup(backupRaw),
       queues: {},
-      releaseSha: process.env.RELEASE_SHA ?? null,
+      release,
     });
   }
   const client = new IORedis(url, {
@@ -48,35 +76,20 @@ async function loadPlatformHealth() {
   });
   try {
     await client.connect();
-    const [w, wa, b] = await Promise.all([
+    const [w, wa] = await Promise.all([
       client.get('reeltor:worker:heartbeat'),
       client.get('reeltor:wa-runner:heartbeat'),
-      client.get('reeltor:backup:heartbeat'),
     ]);
     const worker = w?.trim().startsWith('{') ? JSON.parse(w) : { at: w ?? null, queues: {} };
-    const backup = b?.trim().startsWith('{') ? JSON.parse(b) : null;
     return summarizePlatformHealth({
       now: Date.now(),
       messagingEnabled,
       workerHeartbeatAt: worker?.at ?? null,
       waRunnerHeartbeatAt: wa?.trim().startsWith('{') ? JSON.parse(wa).at : (wa ?? null),
-      backup: backup?.at
-        ? {
-            at: backup.at,
-            offsite: backup.offsite === true,
-            // Tri-state: explicit true/false from a round-3+ heartbeat, null
-            // for an old-format heartbeat that predates the field. Only an
-            // explicit false should ever read as "not included".
-            redisIncluded: typeof backup.redis_included === 'boolean' ? backup.redis_included : null,
-            // ...and `false` alone is not enough: backup.sh reports
-            // included=false / status="absent" when no Redis dir is mounted,
-            // which is the by-design production steady state. summarize*
-            // collapses that back to null so the row stays green.
-            redisStatus: typeof backup.redis_status === 'string' ? backup.redis_status : null,
-          }
-        : null,
+      backupScheduled: isBackupScheduled(),
+      backup: summarizeBackup(backupRaw),
       queues: worker?.queues ?? {},
-      releaseSha: process.env.RELEASE_SHA ?? null,
+      release,
     });
   } catch {
     return summarizePlatformHealth({
@@ -84,9 +97,10 @@ async function loadPlatformHealth() {
       messagingEnabled,
       workerHeartbeatAt: null,
       waRunnerHeartbeatAt: null,
-      backup: null,
+      backupScheduled: isBackupScheduled(),
+      backup: summarizeBackup(backupRaw),
       queues: {},
-      releaseSha: process.env.RELEASE_SHA ?? null,
+      release,
     });
   } finally {
     try {

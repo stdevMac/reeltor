@@ -3,11 +3,13 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import {
   aggregateRecordPredicate,
   db,
+  listings,
   videos,
   jobSteps,
   videoEvents,
   resolveWorkspaceScope,
 } from '@reeltor/db';
+import { isPublicListingVisible } from '@reeltor/listings';
 import { withAuth } from '@/lib/api';
 import { publicDownload } from '@reeltor/storage-notify/r2';
 import { toPublicJobSteps, toPublicVideoPoll } from '@/lib/video-api-payload';
@@ -39,8 +41,15 @@ export const GET = withAuth(async (
       whatsappCutBytes: videos.whatsappCutBytes,
       publicSlug: videos.publicSlug,
       listingId: videos.listingId,
+      listing: {
+        isSample: listings.isSample,
+        isDemo: listings.isDemo,
+        status: listings.status,
+        isPublished: listings.isPublished,
+      },
     })
     .from(videos)
+    .leftJoin(listings, eq(listings.id, videos.listingId))
     .where(and(eq(videos.id, id), aggregateRecordPredicate(scope, videos)));
   if (!v) return NextResponse.json({ error: 'not found' }, { status: 404 });
   const steps = await db
@@ -133,7 +142,9 @@ export const GET = withAuth(async (
     requiresAcceptance,
     url16x9Unbranded,
     whatsappCutBytes: v.whatsappCutBytes,
-    publicSlug: v.publicSlug,
+    // The video page is only open while the listing is public.
+    publicSlug:
+      v.listing && isPublicListingVisible(v.listing) ? v.publicSlug : null,
     viewCount: countRow?.count ?? 0,
     listingId: v.listingId,
   });

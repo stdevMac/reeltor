@@ -11,6 +11,7 @@ import {
   assertPublicScrapeUrl,
   isPrivateScrapeHost,
   isPublicRequestHost,
+  readScrapeBodyBounded,
 } from '../../src/scrapers/web-unlocker';
 import { GenericJsonLdScraper } from '../../src/scrapers/generic-jsonld';
 import { parseListingTextRegex } from '../../src/scrapers/parse-listing-text';
@@ -243,11 +244,28 @@ describe('canonical 128-bit IPv6/IPv4 SSRF & parser hardening (Wave 6B)', () => 
       'Apartamento à venda em São Paulo, 3 quartos, 1,250.5 m², R$ 1.250.000',
     );
     expect(res1.neighborhood).toBe('São Paulo');
-    expect(res1.m2).toBe(1251);
+    expect(res1.m2).toBe(1250.5);
     expect(res1.priceCents).toBe(1_250_000 * 100);
 
     const res2 = parseListingTextRegex('Casa em Conceição. 2 quartos, 95 m².');
     expect(res2.neighborhood).toBe('Conceição');
     expect(res2.m2).toBe(95);
+  });
+});
+
+describe('page charset', () => {
+  const latin1 = (html: string, contentType: string) =>
+    new Response(Buffer.from(html, 'latin1'), { headers: { 'content-type': contentType } });
+
+  it('decodes ISO-8859-1 declared in the header or the page', async () => {
+    expect(await readScrapeBodyBounded(latin1('<p>Habitação', 'text/html; charset=iso-8859-1'))).toBe('<p>Habitação');
+    const page = '<html><meta charset="iso-8859-1"><p>Baños';
+    expect(await readScrapeBodyBounded(latin1(page, 'text/html'))).toBe(page);
+  });
+
+  it('reads UTF-8 by default and with an unknown charset', async () => {
+    expect(await readScrapeBodyBounded(new Response('<p>Baños'))).toBe('<p>Baños');
+    const odd = new Response('<p>Baños', { headers: { 'content-type': 'text/html; charset=nope' } });
+    expect(await readScrapeBodyBounded(odd)).toBe('<p>Baños');
   });
 });

@@ -1,5 +1,6 @@
 'use client';
 
+import { listingLabel } from '@/lib/listing-label';
 import Link from 'next/link';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { CircleNotch, ImageSquare } from '@phosphor-icons/react';
@@ -21,6 +22,7 @@ export type ListingStatus = 'draft' | 'active' | 'pending' | 'sold' | 'rented' |
 export interface ListingsListRow {
   id: string;
   slug: string;
+  title: string | null;
   status: ListingStatus;
   addressFull: string;
   addressPublicPart: string | null;
@@ -102,7 +104,7 @@ export function ListingsList({
     const q = deferredQuery.trim().toLowerCase();
     const matchesQuery = (r: ListingsListRow): boolean => {
       if (!q) return true;
-      const hay = [r.addressFull, r.addressPublicPart ?? '', r.slug]
+      const hay = [r.title ?? '', r.addressFull, r.addressPublicPart ?? '', r.slug]
         .join(' ')
         .toLowerCase();
       return hay.includes(q);
@@ -282,7 +284,7 @@ export function ListingsList({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 text-base text-neutral-100">
                       <span className="truncate">
-                        {listing.addressPublicPart ?? listing.addressFull}
+                        {listingLabel(listing)}
                       </span>
                       {listing.isSample && (
                         <span className={`${APP_BADGE} shrink-0 surface-info`}>
@@ -368,7 +370,7 @@ export function ListingsList({
                   copyLabel={labels.copyLink}
                   copiedLabel={labels.copied}
                   ariaLabel={`${labels.copyLink}: ${
-                    listing.addressPublicPart ?? listing.addressFull
+                    listingLabel(listing)
                   }`}
                 />
               )}

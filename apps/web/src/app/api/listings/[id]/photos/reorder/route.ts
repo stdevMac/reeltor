@@ -1,3 +1,4 @@
+import { isUuid } from '@/lib/uuid';
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -32,6 +33,9 @@ const PatchBody = z.object({
  */
 export async function PATCH(req: Request, ctx: RouteContext) {
   const { id: listingId } = await ctx.params;
+  if (!isUuid(listingId)) {
+    return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  }
   let user;
   try {
     user = await ensureUser();

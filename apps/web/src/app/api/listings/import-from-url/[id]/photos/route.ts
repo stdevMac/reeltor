@@ -1,3 +1,4 @@
+import { isUuid } from '@/lib/uuid';
 import { NextResponse } from 'next/server';
 import { ensureUser } from '@/lib/ensure-user';
 import { loadImportForCurrentWorkspace } from '@/lib/listing-import';
@@ -18,6 +19,9 @@ export async function GET(
   }
 
   const { id } = await params;
+  if (!isUuid(id)) {
+    return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  }
   const row = await loadImportForCurrentWorkspace(id, user.id);
 
   if (!row) {

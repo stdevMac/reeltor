@@ -1,17 +1,14 @@
-import { notifyImportFailed } from '@reeltor/storage-notify/notify';
 import { and, eq } from 'drizzle-orm';
 import {
   db,
   listingImports,
   organizations,
-  users,
   type ListingImportPayload,
 } from '@reeltor/db';
 import {
   ScraperRegistry,
   scrapedToImportMeta,
   resolveImportGeo,
-  classifyScrapeFailure,
   type ImportGeocodeFn,
   type ScrapedListing,
 } from '@reeltor/scrapers';
@@ -54,8 +51,8 @@ export interface ScrapeListingDeps {
  * Scrape a listing URL in the worker (which ships the Playwright/chromium
  * image — the web container has no browser, so running the scrape there always
  * crashed). Updates the pre-inserted listing_imports row to `succeeded` (with
- * the parsed payload) or `failed` (with the error), then enqueues photo
- * download. Remote photo bytes are pulled by `import-photos` via the bounded
+ * the parsed payload), then enqueues photo download. A failed attempt throws;
+ * the terminal handler records the failure once retries are exhausted. Remote photo bytes are pulled by `import-photos` via the bounded
  * streamer in `@reeltor/pipeline/download-image` (15s / 20 MiB / 3 redirects /
  * magic bytes) — this stage never buffers untrusted image bodies.
  * Idempotent-ish: re-running re-scrapes and overwrites the payload.
@@ -88,6 +85,10 @@ export async function processScrapeListing(
     console.warn(
       `[scrape-listing] immutable scope mismatch for ${importId}, skipping`,
     );
+    return;
+  }
+  if (row.status !== 'pending') {
+    console.log(`[scrape-listing] import ${importId} is ${row.status}, skipping`);
     return;
   }
   const currentUserId = row.userId;
@@ -175,39 +176,11 @@ export async function processScrapeListing(
       `[scrape-listing] ${importId} ok — ${photos.length} photos, source=${scraper.source}`,
     );
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : String(err ?? 'unknown_error');
-    const failureCode = classifyScrapeFailure(message);
-    const [failed] = await db
-      .update(listingImports)
-      .set({
-        status: 'failed',
-        error: message,
-        payload: { ...(row.payload ?? {}), failureCode },
-      })
-      .where(pendingImportFence)
-      .returning({ id: listingImports.id });
-    console.warn(`[scrape-listing] ${importId} failed — ${message}`);
-    if (!failed) throw err;
-    // PIPE-11: email the agent on terminal scrape failure (best-effort).
-    try {
-      const [owner] = await db
-        .select({ email: users.email, locale: users.locale })
-        .from(users)
-        .where(eq(users.id, currentUserId))
-        .limit(1);
-      if (owner?.email) {
-        await notifyImportFailed({
-          to: owner.email,
-          locale: owner.locale,
-          sourceUrl: url,
-          reason: message,
-        });
-      }
-    } catch (mailErr) {
-      console.error('[scrape-listing] notifyImportFailed failed', mailErr);
-    }
-    // Re-throw so BullMQ records the failure and retries per the job's policy.
+    console.warn(
+      `[scrape-listing] ${importId} attempt failed — ${err instanceof Error ? err.message : String(err)}`,
+    );
+    // The row stays pending so a retry can still settle it. Once BullMQ runs out
+    // of attempts, handleScrapeTerminalFailure marks it failed and emails once.
     throw err;
   }
 }

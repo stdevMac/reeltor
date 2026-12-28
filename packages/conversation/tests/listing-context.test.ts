@@ -62,43 +62,16 @@ describe('buildListingContext', () => {
     expect(ctx.publicSummary).toContain('beds: 3');
     expect(ctx.publicSummary).toContain('baths: 2');
     expect(ctx.publicSummary).toContain('m²: 78');
-    expect(ctx.publicSummary).toContain('amenities: gym, rooftop');
+    expect(ctx.publicSummary).toContain('amenities: Gimnasio, Rooftop');
     expect(ctx.publicSummary).toContain(
       'description: High-floor 3-bedroom apartment.',
     );
   });
 
-  it('passes notes through privateNotes on the trusted WhatsApp channel (default)', () => {
-    // The agent's own paired WhatsApp number is trusted grounding context — the
-    // confidential notes are fed to the AI so it can reason on them (never
-    // repeated to the buyer; the prompt + the runtime backstop enforce that).
-    const ctx = buildListingContext(makeListing());
-    expect(ctx.privateNotes).toBe('seller open to USD 270k cash');
-    expect(ctx.publicSummary).not.toContain('USD 270k cash');
-  });
-
-  // CV-c (M5/L30): the public on-listing web chat is an anonymous third-party
-  // LLM surface. Seller-confidential notes must NEVER be injected into the
-  // prompt there — a prompt-injection bypass would leak them to a buyer. Gate
-  // privateNotes by channel: suppressed on 'web', kept on the agent's WhatsApp.
-  it('NEVER injects privateNotes on the public web channel (CV-c/M5/L30)', () => {
-    const ctx = buildListingContext(makeListing(), 'es-AR', { channel: 'web' });
-    expect(ctx.privateNotes).toBeNull();
-    expect(ctx.publicSummary).not.toContain('USD 270k cash');
-  });
-
-  it('keeps privateNotes on an explicit whatsapp channel', () => {
-    const ctx = buildListingContext(makeListing(), 'es-AR', { channel: 'whatsapp' });
-    expect(ctx.privateNotes).toBe('seller open to USD 270k cash');
-  });
-
-  // The private notes are NEVER projected into publicSummary on any channel —
-  // publicSummary is the only thing the model is told it may repeat verbatim.
-  it('keeps notes out of publicSummary on every channel (CV-c/M5)', () => {
-    for (const channel of ['whatsapp', 'web', undefined] as const) {
-      const ctx = buildListingContext(makeListing(), 'es-AR', { channel });
-      expect(ctx.publicSummary).not.toContain('USD 270k cash');
-    }
+  it('leaves the internal notes out of the context', () => {
+    expect(JSON.stringify(buildListingContext(makeListing()))).not.toContain(
+      'USD 270k cash',
+    );
   });
 
   it('honors per-listing overrides — making addressFull public', () => {
@@ -147,13 +120,13 @@ describe('buildListingContext', () => {
           propertyType: 'apartment',
         }),
       ).title,
-    ).toBe('Apartment in Recoleta');
+    ).toBe('Departamento en Recoleta');
     // Even with only the private addressFull set, it must never leak it.
     const leaky = buildListingContext(
       makeListing({ addressPublicPart: null, neighborhood: null, propertyType: null }),
     ).title;
     expect(leaky).not.toContain('Av. Santa Fe 1234');
-    expect(leaky).toBe('Recoleta 3 Amb'); // prettified slug, last resort
+    expect(leaky).toBe('Propiedad');
   });
 
   it('includes operationType when public and non-null', () => {

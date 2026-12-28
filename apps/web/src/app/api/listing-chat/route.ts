@@ -2,25 +2,42 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { and, desc, eq, sql } from "drizzle-orm";
 import {
-  AssignedRecordCollisionError,
   agentProfile,
   conversations,
   db,
+  getSetting,
   insertOutbox,
   listings,
   leads,
   messages,
+  countMemberUsage,
+  notifyMemberCapReached,
+  returnMemberUsage,
+  touchLead,
   users,
+  type Conversation,
 } from "@reeltor/db";
+import {
+  aiReplySql,
+  messageDeliveredSql,
+  messageKindIn,
+  messageKindSql,
+  messageSpeakerSql,
+} from "@reeltor/db/message-kind";
 import * as Sentry from "@sentry/nextjs";
 import {
+  detectVisitChange,
+  isBareCancel,
+  pickedTimeIndex,
   detectLocale,
   detectOptOut,
   detectOptOutLocale,
   detectViewingIntent,
   extractContact,
+  fillNames,
   shouldDeferViewingShortCircuit,
   handleInbound,
+  introduceAi,
   isChatLocale,
   isLocalBaseUrl,
   isOpenRouterBaseUrl,
@@ -31,9 +48,12 @@ import {
   type HistoryEntry,
   type LlmClient,
 } from "@reeltor/conversation";
-import {
+import { upcomingVisit,
   computeOpenSlots,
+  closeChoice,
   decideViewingPolicy,
+  openViewingOffer,
+  type NumberedChoices,
   getOrCreateSchedulingSettings,
   requestViewing,
 } from "@reeltor/scheduling";
@@ -42,17 +62,20 @@ import {
   listPublicListingPhotosById,
   promoteWebChatConversation,
   isPubliclyServeable,
+  knownMarket,
   projectPublic,
   publicListingTitle,
+  viewingLabelForBuyer,
 } from "@reeltor/listings";
-import { publicDownload } from "@reeltor/storage-notify/r2";
 import { getMessages } from "@reeltor/i18n";
-import { appLink, notifyEscalation, notifyLeadArrived } from "@reeltor/storage-notify/notify";
+import { notifyLeadArrived, viewingLink } from "@reeltor/storage-notify/notify";
+import { loadThreadAgent } from "@/lib/thread-agent";
 import { e164ToJid } from "@/lib/viewing-conversation";
 import {
   listingChatHoldNotifyIntent,
   listingChatNoSlotsEscalation,
 } from "./viewing-notify";
+import { publicPhotoUrl } from "@/lib/public-cover";
 import { checkRateLimit, clientIpFromHeaders } from "@/lib/rate-limit";
 import { verifyCaptcha } from "@/lib/captcha";
 import {
@@ -63,8 +86,18 @@ import {
   verifyChatCredential,
 } from "@/lib/listing-chat-credential";
 import { maybeCelebrateFirstLead, pickLeadLocale } from "@/lib/first-lead";
-import { chatToCatalogLocale } from "@/lib/chat-locale";
-import { normalizePhoneE164 } from "@/lib/normalize-phone";
+import {
+  chatToCatalogLocale,
+  pageToChatLocale,
+  viewingPagePath,
+} from "@/lib/chat-locale";
+import {
+  capturedPhone,
+  maybeNotifyEscalation,
+} from "@/lib/listing-chat-agent-alert";
+import { promisesContact } from "@/lib/contact-promise";
+import { introducedName } from "@/lib/name-in-text";
+import { findPhonesInText, isOwnNewNumber, isSomeoneElsesNumber } from "@/lib/phone-in-text";
 import { env } from "@/env";
 
 // Matches the runtime convention of every other DB-using route in this app:
@@ -73,14 +106,6 @@ export const runtime = "nodejs";
 
 const MAX_AI_REPLIES_PER_SESSION = 8;
 const MAX_CHAT_PHOTOS = 6;
-
-// Minimum number of BILLED AI replies a session must have produced before an
-// escalate/error decision is allowed to surface the terminal "leave your
-// WhatsApp" capture card to an anonymous buyer. Below this floor an escalate
-// instead gets the friendly in-chat ack (the composer stays open) so a single
-// "hi" can never trip the capture form on turn 1 — don't ask for WhatsApp until
-// a real Q&A has happened.
-const CAPTURE_MIN_AI_REPLIES = 2;
 
 // Second rate-limit dimension, keyed on the BILLED AGENT (not the client IP).
 // This route is PUBLIC and every AI reply spends the listing owner's paid
@@ -96,20 +121,6 @@ const CAPTURE_MIN_AI_REPLIES = 2;
 // defense in depth. (B0/H1: was 120/hr → 2,880 paid turns/day.)
 const AGENT_AI_RL_LIMIT = 20;
 const AGENT_AI_RL_WINDOW_S = 3600;
-
-// Escalation-email ceilings (B0). sessionId is client-supplied, so the
-// per-session AI budget alone cannot bound notifyEscalation — an attacker
-// mints a fresh UUID each turn. Bound emails on two independent axes:
-//   1. per (agent, conversation) ≈ 1/hour — protects a single thread's inbox
-//   2. per agent ≈ 10/day — so sessionId rotation cannot multiply sends
-// Daily is kept BELOW AGENT_AI_RL_LIMIT so a rotation flood trips the email
-// gate before (or alongside) the paid-AI gate. Suppressed questions stay in
-// the conversation transcript; the next allowed email's summaryText is the
-// latest buyer message (digest via the inbox thread, not a second email).
-const AGENT_ESCALATION_EMAIL_DAILY = 10;
-const AGENT_ESCALATION_EMAIL_DAILY_WINDOW_S = 86400;
-const ESCALATION_EMAIL_PER_CONV = 1;
-const ESCALATION_EMAIL_PER_CONV_WINDOW_S = 3600;
 
 // Global daily ceiling on demo on-page-chat AI turns across ALL prospects — the
 // kill-switch that bounds demo COGS (the demo account has no credits to gate on,
@@ -166,53 +177,12 @@ const bodySchema = z.object({
   locale: z.string().max(10).optional(),
 });
 
-/**
- * Map the page's app locale to the short ChatLocale used for replies. This is
- * the buyer's READING language and the single most reliable prior we have for a
- * short/ambiguous turn: without it, a zero-scoring message (e.g. a plain "como
- * estas" — no accents, no signal words) falls through detectLocale to the 'en'
- * default even on a Spanish page. Returns undefined for an unknown/absent value
- * so detectLocale's own priors still apply.
- */
-export function pageToChatLocale(
-  locale: string | undefined,
-): ChatLocale | undefined {
-  if (!locale) return undefined;
-  if (locale.startsWith("pt")) return "pt";
-  if (locale.startsWith("en")) return "en";
-  if (locale.startsWith("es")) return "es";
-  return undefined;
-}
+/** What the thread is called until the buyer gives a name. */
+const FALLBACK_BUYER_NAME = "Buyer";
 
-// Cheap pre-filter for the contact extractor: an LLM extraction is only worth
-// running on a turn whose buyer message plausibly carries a contact detail.
-// extractContact requires the phone subscriber digits to appear in a
-// buyer-authored turn (anti-hallucination), so a turn with neither a phone-like
-// run of digits NOR an email pattern cannot yield a contact — skipping it avoids
-// a needless billed LLM call on every pendingContact turn on a growing
-// transcript. (A name-only "Soy Ana" turn legitimately yields no phone, so it
-// never promotes either way.)
-const EMAIL_RE = /[^\s@]+@[^\s@]+\.[^\s@]+/;
-// 6+ digits, allowing the spaces/dashes/parens/+ buyers type in a number.
-const PHONE_LIKE_RE = /(?:\+?\d[\s().-]*){6,}/;
-function mightContainContact(text: string): boolean {
-  return EMAIL_RE.test(text) || PHONE_LIKE_RE.test(text);
-}
-
-function extractPhoneCandidate(
-  text: string,
-  market?: string | null,
-): string | null {
-  const globalPhoneRe = new RegExp(PHONE_LIKE_RE.source, "g");
-  for (const match of text.matchAll(globalPhoneRe)) {
-    const candidate = match[0];
-    // Require 8+ digits so 6-digit prices (e.g. "250000") are not treated as
-    // phone numbers, while matching local 8-digit landlines and full mobiles.
-    if (candidate.replace(/\D/g, "").length < 8) continue;
-    const normalized = normalizePhoneE164(candidate, market);
-    if (normalized) return normalized;
-  }
-  return null;
+/** The live setting: this process does not keep PRODUCT_NAME current. */
+async function productName(): Promise<string | undefined> {
+  return getSetting("PRODUCT_NAME").catch(() => undefined);
 }
 
 interface ListingChatPhoto {
@@ -228,15 +198,6 @@ function photoFallbackText(locale: ChatLocale): string {
   return getMessages(chatToCatalogLocale(locale)).ai.webPhotoFallback;
 }
 
-function firstContactReply(
-  body: string,
-  agentName: string,
-  locale: ChatLocale,
-): string {
-  const ai = getMessages(chatToCatalogLocale(locale)).ai;
-  return `${ai.firstContact.identify.replace("{agent}", agentName)}\n\n${body}\n\n${ai.firstContact.optOutHint}`;
-}
-
 async function loadChatPhotos(input: {
   listingId: string;
   listingSlug: string;
@@ -250,29 +211,15 @@ async function loadChatPhotos(input: {
     return [];
   }
 
-  const resolved = await Promise.all(
-    rawPhotos.slice(0, MAX_CHAT_PHOTOS).map(async (p, index) => {
-      try {
-        return {
-          id: p.id,
-          url: await publicDownload(p.r2Key, 3600),
-          alt: p.caption ?? `${input.titleFallback} photo ${index + 1}`,
-          caption: p.caption,
-          roomTag: p.roomTag,
-          isAiEnhanced: p.isAiEnhanced,
-        } satisfies ListingChatPhoto;
-      } catch (err) {
-        console.warn("[listing-chat] failed to resolve listing photo URL", {
-          listingSlug: input.listingSlug,
-          photoId: p.id,
-          err,
-        });
-        return null;
-      }
-    }),
-  );
-
-  return resolved.filter((p): p is ListingChatPhoto => p !== null);
+  // Resized copies: originals may carry the GPS position of a hidden address.
+  return rawPhotos.slice(0, MAX_CHAT_PHOTOS).map((p, index) => ({
+    id: p.id,
+    url: publicPhotoUrl(input.listingId, p.id, p.r2Key, 1600),
+    alt: p.caption ?? `${input.titleFallback} photo ${index + 1}`,
+    caption: p.caption,
+    roomTag: p.roomTag,
+    isAiEnhanced: p.isAiEnhanced,
+  }));
 }
 
 /**
@@ -368,7 +315,7 @@ export function __setLlmFactoryForTests(f: () => ChatLlms | LlmClient | null) {
 async function loadHistory(conversationId: string): Promise<HistoryEntry[]> {
   const rows = await db
     .select({
-      direction: messages.direction,
+      who: messageSpeakerSql(),
       bodyText: messages.bodyText,
     })
     .from(messages)
@@ -378,11 +325,9 @@ async function loadHistory(conversationId: string): Promise<HistoryEntry[]> {
   return rows
     .slice()
     .reverse()
-    .filter((m) => m.bodyText)
-    .map((m) => ({
-      who: m.direction === "in" ? ("buyer" as const) : ("ai" as const),
-      text: m.bodyText!,
-    }));
+    .flatMap(({ who, bodyText }) =>
+      who && bodyText ? [{ who, text: bodyText }] : [],
+    );
 }
 
 // captureReason tells the widget whether the composer can come back:
@@ -395,65 +340,32 @@ const capture = (
 ) => NextResponse.json({ capture: true, captureReason: reason, ...extra });
 
 /**
- * B0: gate notifyEscalation behind per-conversation hourly + per-agent daily
- * ceilings. checkRateLimit increments on every call, so we check the tighter
- * per-conversation key FIRST — a suppressed re-escalate does not burn a daily
- * slot. Suppressed questions remain in the conversation transcript for the
- * agent to read when they open the (single) escalation email's inbox link.
- */
-async function maybeNotifyEscalation(args: {
-  agentUserId: string;
-  conversationId: string;
-  to: string;
-  agentDisplayName: string;
-  /** Catalog locale — same union notifyEscalation / LeadArrivedLocale accept. */
-  agentLocale: 'en' | 'es-AR' | 'pt-BR';
-  buyerName: string | null;
-  summaryText: string;
-  inboxHref: string;
-}): Promise<boolean> {
-  const perConv = await checkRateLimit(
-    `listing-chat-escalation:${args.agentUserId}:${args.conversationId}`,
-    ESCALATION_EMAIL_PER_CONV,
-    ESCALATION_EMAIL_PER_CONV_WINDOW_S,
-  );
-  if (!perConv.allowed) return false;
-
-  const daily = await checkRateLimit(
-    `listing-chat-escalation-daily:${args.agentUserId}`,
-    AGENT_ESCALATION_EMAIL_DAILY,
-    AGENT_ESCALATION_EMAIL_DAILY_WINDOW_S,
-  );
-  if (!daily.allowed) return false;
-
-  try {
-    await notifyEscalation({
-      to: args.to,
-      agentDisplayName: args.agentDisplayName,
-      agentLocale: args.agentLocale,
-      buyerName: args.buyerName,
-      summaryText: args.summaryText,
-      inboxHref: args.inboxHref,
-    });
-    return true;
-  } catch (err) {
-    console.warn("[listing-chat] notifyEscalation failed", err);
-    return false;
-  }
-}
-
-/**
  * Set by the handler when a Turnstile solve should mint a fresh session
  * credential; the POST wrapper below turns it into a Set-Cookie. Threading it
  * out-of-band keeps all ~15 response sites in the handler untouched.
  */
 interface PendingChatCookie {
   credential?: string;
+  /**
+   * Tells the agent about the lead this turn produced. Runs once the turn is
+   * over, whichever way it ended, so it can carry a name the model read later.
+   */
+  notifyLead?: () => Promise<void>;
+  /** Names the thread from the buyer's own words when no model has. */
+  nameBuyer?: () => Promise<void>;
 }
 
 export async function POST(req: NextRequest) {
   const pending: PendingChatCookie = {};
-  const res = await handleChatPost(req, pending);
+  let res: Awaited<ReturnType<typeof handleChatPost>>;
+  try {
+    res = await handleChatPost(req, pending);
+  } finally {
+    await pending.nameBuyer?.().catch((err) => {
+      console.warn("[listing-chat] naming the buyer failed", err);
+    });
+    await pending.notifyLead?.();
+  }
   if (pending.credential) {
     res.cookies.set(CHAT_CREDENTIAL_COOKIE, pending.credential, {
       httpOnly: true,
@@ -540,37 +452,56 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
     pending.credential = issueChatCredential(sessionId, row.listing.id);
   }
 
-  let conv;
-  try {
-    conv = await ensureWebChatConversation({
-      agentUserId: row.listing.userId,
-      listingId: row.listing.id,
-      sessionId,
-    });
-  } catch (err) {
-    if (err instanceof AssignedRecordCollisionError) {
-      return NextResponse.json(
-        { error: "contact_assigned_to_another_agent" },
-        { status: 409 },
-      );
-    }
-    throw err;
-  }
-
-  // Persist the inbound regardless of what happens next (lead trail). No
-  // RETURNING — the row id is never used downstream.
-  await db.insert(messages).values({
-    conversationId: conv.id,
-    direction: "in",
-    senderJid: conv.buyerJid,
-    bodyText: message,
-    aiMeta: { source: "web_chat" },
+  let conv: Conversation = await ensureWebChatConversation({
+    agentUserId: row.listing.userId,
+    listingId: row.listing.id,
+    sessionId,
   });
+  // Whoever answers this buyer now. The calendar and the facts stay row.agent's.
+  const threadAgent =
+    conv.userId === row.listing.userId
+      ? {
+          userId: row.listing.userId,
+          email: row.agentEmail,
+          locale: row.agentLocale,
+          displayName: row.agent.displayName,
+          bio: row.agent.bio,
+          webChatAiEnabled: row.agent.webChatAiEnabled,
+        }
+      : await loadThreadAgent(conv.userId);
+
+  // Persist the inbound regardless of what happens next (lead trail).
+  const [inbound] = await db
+    .insert(messages)
+    .values({
+      conversationId: conv.id,
+      direction: "in",
+      senderJid: conv.buyerJid,
+      bodyText: message,
+      aiMeta: { source: "web_chat" },
+    })
+    .returning({ id: messages.id });
 
   // Opt-out is terminal + durable: once this web session has opted out, never
   // run the AI or charge again. The inbound above is kept for the trail.
   if (conv.mode === "opted_out") {
     return NextResponse.json({ optedOut: true, captured: false, remaining: 0 });
+  }
+
+  // The language of the chat follows what the buyer writes, and the page while
+  // that says nothing. Kept on the thread: viewing notices are written in it.
+  const chatLocale = detectLocale(message, {
+    // A short first message ("visita?") must not beat the page the buyer reads.
+    conversationLocale: isChatLocale(conv.buyerLocale)
+      ? conv.buyerLocale
+      : pageLocale,
+  });
+  if (conv.buyerLocale !== chatLocale) {
+    await db
+      .update(conversations)
+      .set({ buyerLocale: chatLocale })
+      .where(eq(conversations.id, conv.id));
+    conv = { ...conv, buyerLocale: chatLocale };
   }
 
   // FRESH opt-out: honor a typed STOP/BAJA/"no me contactes" on THIS turn BEFORE
@@ -580,15 +511,10 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
   // hit the credit/cap short-circuit first and got the capture card — leaving
   // NO durable mode='opted_out' (a CAN-SPAM gap). The deterministic detector
   // runs with no LLM call and no spend; the inbound is already persisted above.
-  if (detectOptOut(message)) {
-    const optOutLocale: ChatLocale =
-      detectOptOutLocale(message) ??
-      detectLocale(message, {
-        conversationLocale: isChatLocale(conv.buyerLocale)
-          ? conv.buyerLocale
-          : undefined,
-        priorLocale: pageLocale,
-      });
+  const nextVisit = await upcomingVisit(conv.id);
+  const visitAhead = detectVisitChange(message) ? nextVisit : null;
+  if (detectOptOut(message) && !(visitAhead && isBareCancel(message))) {
+    const optOutLocale = detectOptOutLocale(message, chatLocale) ?? chatLocale;
     const ackText = getMessages(chatToCatalogLocale(optOutLocale)).ai.optOutAck;
     await db.insert(messages).values({
       conversationId: conv.id,
@@ -609,6 +535,141 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
     });
   }
 
+  // A number typed in any turn makes a lead, before the branches below that
+  // answer without the model (viewings, limits, AI off, agent handling).
+  let captured = false;
+  // The agent already gets an email about this turn, with this message in it.
+  let agentTold = false;
+  const market = knownMarket(row.listing.market, row.agent.market);
+  const phones = findPhonesInText(message, market);
+  const stampPhone = async (phoneE164: string) => {
+    if (!inbound) return;
+    await db
+      .update(messages)
+      .set({ aiMeta: { source: "web_chat", phoneE164 } })
+      .where(eq(messages.id, inbound.id));
+  };
+  const offered = phones.find((found) => !isSomeoneElsesNumber(found));
+  if (offered && conv.pendingContact) {
+    const phoneE164 = offered.phone;
+    // Phone is the identity signal: promote with it alone and fall back the
+    // name so a "WhatsApp me at +54…" lead is never lost.
+    const promotion = await promoteWebChatConversation({
+      conversationId: conv.id,
+      name: conv.buyerName?.trim() || FALLBACK_BUYER_NAME,
+      phoneE164,
+    });
+    captured = agentTold = promotion.promoted;
+    conv = promotion.conversation;
+    if (captured) {
+      await stampPhone(phoneE164);
+      // Nobody staffs the demo inbox.
+      if (!isDemo) {
+        pending.notifyLead = async () => {
+          const buyerName = conv.buyerName ?? FALLBACK_BUYER_NAME;
+          const threadLocale = pickLeadLocale(threadAgent.locale);
+          try {
+            await notifyLeadArrived({
+              to: threadAgent.email,
+              agentDisplayName: threadAgent.displayName,
+              agentLocale: threadLocale,
+              buyerName,
+              bodyPreview: message,
+              threadHref: `${env.APP_URL}/${threadLocale}/app/inbox/${conv.id}`,
+            });
+          } catch (err) {
+            console.warn("[listing-chat] notifyLeadArrived failed", err);
+          }
+          await maybeCelebrateFirstLead({
+            userId: conv.userId,
+            listingId: conv.listingId,
+            buyerName,
+            locale: threadLocale,
+          });
+        };
+      }
+    }
+  } else if (phones.length > 0 && !conv.pendingContact) {
+    const current = await capturedPhone(conv.id);
+    const corrected = phones
+      .filter((found) => found.phone !== current && isOwnNewNumber(found))
+      .at(-1)?.phone;
+    if (corrected) {
+      const promotion = await promoteWebChatConversation({
+        conversationId: conv.id,
+        name: conv.buyerName?.trim() || FALLBACK_BUYER_NAME,
+        phoneE164: corrected,
+        replacePhone: true,
+      });
+      conv = promotion.conversation;
+      await stampPhone(corrected);
+      if (!isDemo) {
+        agentTold = true;
+        pending.notifyLead = async () => {
+          const threadLocale = pickLeadLocale(threadAgent.locale);
+          await maybeNotifyEscalation({
+            agentUserId: threadAgent.userId,
+            conversationId: conv.id,
+            to: threadAgent.email,
+            agentDisplayName: threadAgent.displayName,
+            agentLocale: threadLocale,
+            buyerName: conv.buyerName,
+            said: message,
+            inboxHref: `${env.APP_URL}/${threadLocale}/app/inbox/${conv.id}`,
+            phoneChanged: true,
+          });
+        };
+      }
+    }
+  }
+
+  const needsName = () =>
+    !conv.pendingContact &&
+    (!conv.buyerName || conv.buyerName === FALLBACK_BUYER_NAME);
+  const nameBuyer = async (readName: () => Promise<string | null>) => {
+    if (!needsName()) return;
+    const phoneE164 = await capturedPhone(conv.id);
+    const name = phoneE164 && (await readName());
+    if (!name) return;
+    const named = await promoteWebChatConversation({
+      conversationId: conv.id,
+      name,
+      phoneE164,
+      replacePhone: true,
+    });
+    conv = named.conversation;
+  };
+  // Without a model, only an unmistakable "I'm Ana" counts.
+  const nameFromWords = () =>
+    nameBuyer(async () => {
+      for (const { who, text } of await loadHistory(conv.id)) {
+        const name = who === "buyer" ? introducedName(text) : null;
+        if (name) return name;
+      }
+      return null;
+    });
+  pending.nameBuyer = nameFromWords;
+
+  /** No contact yet. Nobody staffs the demo inbox, so its visitors keep asking. */
+  const needsCard = () => conv.pendingContact && !isDemo;
+  /** Whether this message answers one the agent wrote by hand. */
+  const agentWroteLast = async () => {
+    const [, previous] = await db
+      .select({ kind: messageKindSql() })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.conversationId, conv.id),
+          // Only what somebody said, not what was sent on its own.
+          messageKindIn(["buyer", "agent_inbox", "agent_phone", "ai", "holding"]),
+          messageDeliveredSql(),
+        ),
+      )
+      .orderBy(desc(messages.createdAt))
+      .limit(2);
+    return previous?.kind === "agent_inbox" || previous?.kind === "agent_phone";
+  };
+
   // The agent took this thread over (any manual inbox reply does) or paused the
   // AI: stay silent instead of talking over the human, like the worker engine
   // does. The agent's own reply reaches the widget over the live stream.
@@ -617,48 +678,122 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
       .update(conversations)
       .set({ lastMessageAt: new Date() })
       .where(eq(conversations.id, conv.id));
-    return NextResponse.json({ captured: false, agentHandling: true });
+    return NextResponse.json({
+      captured,
+      agentHandling: true,
+      // Whoever answers later needs a way to reach the buyer. While the agent
+      // is in the chat, the card would only get in the way.
+      ...(needsCard() && !(await agentWroteLast())
+        ? { capture: true, captureReason: "escalated" }
+        : {}),
+    });
   }
 
-  // The AI is out of the picture (switched off, or this session's budget is
-  // spent). An anonymous buyer gets the capture card; one who already left a
-  // contact never sees that card again, so tell them and alert the agent instead
-  // of leaving the message unanswered.
-  const handOffToAgent = async () => {
-    if (conv.pendingContact || isDemo) return capture();
-    const locale = isChatLocale(conv.buyerLocale)
-      ? conv.buyerLocale
-      : detectLocale(message, { priorLocale: pageLocale });
-    const ackText = getMessages(
-      chatToCatalogLocale(locale),
-    ).ai.webEscalatedAck.replace("{agent}", row.agent.displayName);
+  /**
+   * Every answer goes out through here. One that promises word from the agent,
+   * or needs the buyer's details to come true, brings the contact card with it
+   * until there is a contact.
+   */
+  const say = async (
+    reply: string,
+    {
+      aiMeta,
+      needsContact = false,
+      ...extra
+    }: {
+      aiMeta: Record<string, unknown>;
+      needsContact?: boolean;
+      remaining: number;
+      [field: string]: unknown;
+    },
+  ) => {
     await db.insert(messages).values({
       conversationId: conv.id,
       direction: "out",
       senderJid: null,
-      bodyText: ackText,
-      aiMeta: { source: "web_chat", escalated: true },
+      bodyText: reply,
+      aiMeta: { source: "web_chat", ...aiMeta },
     });
     await db
       .update(conversations)
       .set({ lastMessageAt: new Date() })
       .where(eq(conversations.id, conv.id));
-    const threadLocale = pickLeadLocale(row.agentLocale);
-    await maybeNotifyEscalation({
-      agentUserId: row.listing.userId,
-      conversationId: conv.id,
-      to: row.agentEmail,
-      agentDisplayName: row.agent.displayName,
-      agentLocale: threadLocale,
-      buyerName: conv.buyerName,
-      summaryText: message,
-      inboxHref: `${env.APP_URL}/${threadLocale}/app/inbox/${conv.id}`,
-    });
     return NextResponse.json({
-      reply: ackText,
+      reply,
+      ...extra,
+      ...(needsCard() &&
+      // They gave somebody else's number: ask for theirs.
+      (needsContact || phones.length > 0 || promisesContact(reply))
+        ? { capture: true, captureReason: "escalated" }
+        : {}),
+      captured,
+    });
+  };
+
+  /** Passes this message to the agent and tells the buyer so. */
+  const passToAgent = async (
+    reply: string,
+    opts: {
+      aiMeta: Record<string, unknown>;
+      remaining: number;
+      mail?: ReturnType<typeof listingChatNoSlotsEscalation>;
+    },
+  ) => {
+    const { mail, ...rest } = opts;
+    // Nobody staffs the demo inbox.
+    if (!isDemo && !agentTold && threadAgent.email) {
+      const agentLocale = pickLeadLocale(threadAgent.locale);
+      await maybeNotifyEscalation({
+        agentUserId: threadAgent.userId,
+        conversationId: conv.id,
+        ...(mail ?? {
+          to: threadAgent.email,
+          agentDisplayName: threadAgent.displayName,
+          agentLocale,
+          buyerName: conv.buyerName,
+          said: message,
+          inboxHref: `${env.APP_URL}/${agentLocale}/app/inbox/${conv.id}`,
+        }),
+      });
+    }
+    // For the reminder about a question left open.
+    await db
+      .update(conversations)
+      .set({ lastEscalatedAt: new Date(), escalationPingCount: 0, escalationLastPingAt: null })
+      .where(eq(conversations.id, conv.id));
+    return say(reply, {
+      ...rest,
+      aiMeta: { ...rest.aiMeta, passedOn: true },
+      needsContact: true,
       escalated: true,
-      captured: false,
-      remaining: 0,
+    });
+  };
+  const passedOnText = (locale: ChatLocale, aiOff = false) => {
+    const { ai } = getMessages(chatToCatalogLocale(locale));
+    return fillNames(aiOff ? ai.webEscalatedAckAiOff : ai.webEscalatedAck, {
+      agent: threadAgent.displayName,
+    });
+  };
+  /** The introduction owed on first contact when the model does not write it. */
+  const introduce = async (locale: ChatLocale, automatic: boolean) =>
+    introduceAi(chatToCatalogLocale(locale), {
+      agentName: threadAgent.displayName,
+      brand: await productName(),
+      automatic,
+    });
+
+  // The AI is out of the picture (switched off, over a limit, or failing). An
+  // anonymous buyer gets the capture card; one who already left a contact never
+  // sees that card again, so tell them and alert the agent instead of leaving
+  // the message unanswered.
+  const handOffToAgent = async (remaining = 0) => {
+    if (conv.pendingContact || isDemo) {
+      return capture(remaining > 0 ? "escalated" : "limit");
+    }
+    await nameFromWords();
+    return passToAgent(passedOnText(chatLocale, true), {
+      aiMeta: { escalated: true },
+      remaining,
     });
   };
 
@@ -667,7 +802,7 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
   // credit spent. The visitor leaves their number and the agent continues on
   // WhatsApp. The inbound message is already recorded above, so the question
   // still travels to the agent on capture.
-  if (!row.agent.webChatAiEnabled) {
+  if (!threadAgent.webChatAiEnabled) {
     return handOffToAgent();
   }
 
@@ -682,7 +817,7 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
     // circuit), NOT "rows that spent a credit." The escalate / photoSend /
     // photoCaptionNoMedia branches all run handleInbound first and used to
     // escape this recount via the old "not escalated / not photo" exclusions —
-    // pinning aiReplies at 0 so CAPTURE_MIN and the session cap never tripped.
+    // pinning aiReplies at 0 so the session cap never tripped.
     // Split the concepts: `llmCalled` answers "did this cost an LLM call?";
     // `escalated` still answers the ledger question (no credit spend). Legacy
     // rows lack `llmCalled` and simply do not count (fails open harmlessly on
@@ -720,8 +855,8 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
     // via IP/sessionId rotation; this bound is keyed on the billed agent so no
     // rotation strategy can push an agent past AGENT_AI_RL_LIMIT paid AI
     // turns/hour. The inbound message is already persisted for the lead trail; we
-    // just refuse to do any billable AI work for a throttled agent. Mirrors the
-    // per-IP 429 shape.
+    // just refuse to do any billable AI work for a throttled agent. The buyer
+    // still gets the contact card, or word that the agent was told.
     // With no model configured there is no paid work to bound, so neither ceiling
     // applies: on the $0 stack they would 429 every buyer of a busy agent.
     if (llm && isDemo) {
@@ -739,29 +874,48 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
       if (!killSwitch.allowed) return capture();
     } else if (llm) {
       const agentRl = await checkRateLimit(
-        `listing-chat-agent:${row.listing.userId}`,
+        `listing-chat-agent:${threadAgent.userId}`,
         AGENT_AI_RL_LIMIT,
         AGENT_AI_RL_WINDOW_S,
       );
       if (!agentRl.allowed) {
-        return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+        return handOffToAgent(MAX_AI_REPLIES_PER_SESSION - aiReplies);
       }
     }
+
+    // A thread with a number still needs a name. It is read on the turns that
+    // reach this point, until the buyer gives one.
+    let nameRead = false;
+    const readBuyerName = async () => {
+      if (nameRead || !needsName()) return;
+      nameRead = true;
+      if (llm) {
+        await nameBuyer(async () => {
+          const contact = await extractContact({
+            // This turn's message is already stored, so it is in the history.
+            history: await loadHistory(conv.id),
+            llm,
+            // Tiny JSON output; a small cap bounds spend on a long transcript.
+            maxTokens: 128,
+          });
+          return contact.name;
+        });
+      }
+      await nameFromWords();
+    };
 
     // Deterministic viewing turns run BEFORE the LLM, mirroring wa-runner: a
     // buyer asking to visit gets the agent's real open slots (the availability
     // configured in the app), and a numbered reply books a tentative hold. Kept
     // behind the credits/cap gate above so viewing replies are budgeted like AI
     // replies.
-    const chatLocale = isChatLocale(conv.buyerLocale)
-      ? conv.buyerLocale
-      : detectLocale(message, { priorLocale: pageLocale });
     let viewing: Awaited<ReturnType<typeof decideViewingPolicy>> = null;
+    let openOffer: Awaited<ReturnType<typeof openViewingOffer>> = null;
     const offeredSlotsRef: {
       current: Array<{ startAt: string; endAt: string }> | null;
     } = { current: null };
     try {
-      viewing = shouldDeferViewingShortCircuit(message)
+      viewing = !visitAhead && shouldDeferViewingShortCircuit(message)
         ? null
         : await decideViewingPolicy(
         {
@@ -775,6 +929,20 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
           locale: chatLocale,
           detectViewingIntent,
           detectOptOut,
+          detectVisitChange,
+          pickedTimeIndex,
+          bookedVisit: async (_conversationId, listingId) => {
+            const visit = visitAhead ?? (await upcomingVisit(conv.id, listingId));
+            return visit
+              ? {
+                  startAt: visit.startAt,
+                  status: visit.status,
+                  manageUrl: visit.buyerToken
+                    ? `${env.APP_URL}${viewingPagePath(visit.buyerToken, chatLocale)}`
+                    : null,
+                }
+              : null;
+          },
           acceptsViewings: async () =>
             isPubliclyServeable(row.listing) &&
             Boolean(row.listing.acceptsViewings),
@@ -784,68 +952,34 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
               workspaceOrgId: row.listing.orgId,
             }),
           settings: (userId) => getOrCreateSchedulingSettings(userId),
-          lastOfferedSlots: async (conversationId) => {
-            if (!conversationId) return null;
-            const [c] = await db
-              .select({ offer: conversations.pendingViewingOffer })
-              .from(conversations)
-              .where(eq(conversations.id, conversationId))
-              .limit(1);
-            const offer = c?.offer as
-              | {
-                  slots?: { startAt: string; endAt: string }[];
-                  offeredAt?: string;
-                }
-              | null
-              | undefined;
-            if (!offer?.slots?.length || !offer.offeredAt) return null;
-            // Expire stale offers (older than 60 min) so a much-later stray
-            // number can't book.
-            if (
-              Date.now() - new Date(offer.offeredAt).getTime() >
-              60 * 60 * 1000
-            )
-              return null;
-            return offer.slots;
+          openOffer: async (conversationId, listingId) => {
+            openOffer = await openViewingOffer(conversationId, listingId);
+            return openOffer;
           },
-          rememberOffer: async (conversationId, slots) => {
+          listingName: async () =>
+            viewingLabelForBuyer(
+              row.listing,
+              false,
+              chatToCatalogLocale(chatLocale),
+            ),
+          onOffer: (slots) => {
             offeredSlotsRef.current = slots;
-            if (!conversationId) return;
-            await db
-              .update(conversations)
-              .set({
-                pendingViewingOffer: {
-                  slots,
-                  offeredAt: new Date().toISOString(),
-                },
-              })
-              .where(eq(conversations.id, conversationId));
           },
           requestViewing: async (a) => {
+            // The booking, and the notice to the agent, carry it.
+            await readBuyerName();
             const [lead] = await db
-              .select({
-                buyerJid: leads.buyerJid,
-                preferences: leads.preferences,
-              })
+              .select()
               .from(leads)
               .where(eq(leads.conversationId, conv.id))
               .limit(1);
-            const leadPhone =
-              lead &&
-              typeof lead.preferences === "object" &&
-              lead.preferences &&
-              "phone" in lead.preferences &&
-              typeof (lead.preferences as { phone?: unknown }).phone ===
-                "string"
-                ? (lead.preferences as { phone: string }).phone
-                : null;
             const res = await requestViewing({
               userId: a.userId,
               listingId: a.listingId,
               conversationId: a.conversationId,
               buyerJid: a.buyerJid,
               buyerName: conv.buyerName,
-              buyerWhatsappE164: leadPhone,
+              buyerWhatsappE164: await capturedPhone(conv.id),
               startAt: a.startAt,
               endAt: a.endAt,
               // The chat lives on the public listing page; the source enum has
@@ -857,10 +991,18 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
               // already threads it; in-chat web bookings must too).
               bufferMin: a.bufferMin,
               onCreated: async (viewing, tx) => {
-                const inboxUrl = appLink(
+                if (lead) {
+                  await touchLead(tx, lead, {
+                    userId: conv.userId,
+                    conversationId: conv.id,
+                    replaceThread: false,
+                    now: new Date(),
+                  });
+                }
+                const inboxUrl = viewingLink(
                   env.APP_URL,
                   row.agentLocale,
-                  "/app/inbox",
+                  a.startAt,
                 );
                 const whenText = new Intl.DateTimeFormat(
                   row.agentLocale ?? undefined,
@@ -900,13 +1042,16 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
             });
             // Clear the pending offer after a successful book so a repeated
             // number can't double-book.
-            if (res.ok && a.conversationId) {
-              await db
-                .update(conversations)
-                .set({ pendingViewingOffer: null })
-                .where(eq(conversations.id, a.conversationId));
-            }
-            return { ok: res.ok };
+            if (res.ok && openOffer) await closeChoice(openOffer.messageId);
+            return {
+              ok: res.ok,
+              reason: res.ok ? undefined : res.reason,
+              // Without WhatsApp this page is how the buyer follows the request.
+              manageUrl:
+                res.ok && res.viewing.buyerToken
+                  ? `${env.APP_URL}${viewingPagePath(res.viewing.buyerToken, chatLocale)}`
+                  : null,
+            };
           },
         },
       );
@@ -927,52 +1072,19 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
           : chatLocale === "pt"
             ? "Não consegui reservar o horário agora. Tente de novo ou use o botão de visita na página."
             : "I couldn't book that slot just now. Please try again or use the viewing button on the page.";
-      // Persist a short out so the composer stays coherent; no credit spend
-      // (booking assist is free) and no LLM.
-      const [outFail] = await db
-        .insert(messages)
-        .values({
-          conversationId: conv.id,
-          direction: "out",
-          bodyText: bookingFailText,
-          aiMeta: { source: "viewing_policy_error" },
-        })
-        .returning();
-      return NextResponse.json({
-        ok: true,
-        reply: bookingFailText,
-        messageId: outFail?.id ?? null,
-        captured: false,
+      // No credit spend (booking assist is free) and no LLM.
+      return say(bookingFailText, {
+        aiMeta: { viewingError: true },
+        remaining: MAX_AI_REPLIES_PER_SESSION - aiReplies,
       });
     }
-    if (viewing?.kind === "escalate" && !isDemo && row.agentEmail) {
-      const mail = listingChatNoSlotsEscalation({
-        to: row.agentEmail,
-        agentDisplayName: row.agent.displayName,
-        agentLocale: pickLeadLocale(row.agentLocale),
-        buyerName: conv.buyerName,
-        inboxHref: `${env.APP_URL}/${pickLeadLocale(row.agentLocale)}/app/inbox/${conv.id}`,
-        listingLabel:
-          row.listing.neighborhood ??
-          row.listing.addressPublicPart ??
-          row.listing.slug,
-      });
-      try {
-        await maybeNotifyEscalation({
-          agentUserId: row.listing.userId,
-          conversationId: conv.id,
-          ...mail,
-        });
-      } catch (err) {
-        console.warn("[listing-chat] no-slots notifyEscalation failed", err);
-      }
-    }
+    if (viewing) await readBuyerName();
     if (viewing) {
       // First-contact disclosure: the deterministic viewing short-circuit bypasses
       // handleInbound, so on the FIRST AI outbound of the thread it must carry the
       // self-ID + opt-out hint itself — mirroring the WhatsApp engine and the
       // LLM-answer path. The inbound for this turn is already persisted as 'in', so
-      // "no prior 'out' message" means this is the first AI outbound. Inlined via
+      // "no AI reply yet" means this is the first one. Inlined via
       // the same i18n keys the answer path uses (no wa-runner import).
       const [{ count: priorOut }] = await db
         .select({ count: sql<number>`count(*)::int` })
@@ -980,41 +1092,37 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
         .where(
           and(
             eq(messages.conversationId, conv.id),
-            eq(messages.direction, "out"),
+            aiReplySql(),
           ),
         );
       let viewingReply = viewing.text;
       if (priorOut === 0) {
-        const ai = getMessages(chatToCatalogLocale(chatLocale)).ai;
-        const disclosure = `${ai.firstContact.identify.replace(
-          "{agent}",
-          row.agent.displayName,
-        )}\n${ai.firstContact.optOutHint}`;
-        viewingReply = `${disclosure}\n\n${viewing.text}`;
+        const { optOutHint } = getMessages(chatToCatalogLocale(chatLocale)).ai
+          .firstContact;
+        viewingReply = `${await introduce(chatLocale, llm === null)}\n${optOutHint}\n\n${viewing.text}`;
       }
-      await db
-        .insert(messages)
-        .values({
-          conversationId: conv.id,
-          direction: "out",
-          senderJid: null,
-          bodyText: viewingReply,
-          aiMeta: { source: "web_chat", viewing: true },
+      const viewingMeta = { viewing: true };
+      const remaining = Math.max(0, MAX_AI_REPLIES_PER_SESSION - aiReplies - 1);
+      if (viewing.kind === "escalate") {
+        return passToAgent(viewingReply, {
+          aiMeta: viewingMeta,
+          remaining,
+          // A visit they have already: their own words say what about it.
+          mail: viewing.reason === "visit_change" ? undefined : listingChatNoSlotsEscalation({
+            to: threadAgent.email,
+            agentDisplayName: threadAgent.displayName,
+            agentLocale: pickLeadLocale(threadAgent.locale),
+            buyerName: conv.buyerName,
+            inboxHref: `${env.APP_URL}/${pickLeadLocale(threadAgent.locale)}/app/inbox/${conv.id}`,
+            listingLabel:
+              row.listing.neighborhood ??
+              row.listing.addressPublicPart ??
+              row.listing.slug,
+          }),
         });
-      await db
-        .update(conversations)
-        .set({ lastMessageAt: new Date() })
-        .where(eq(conversations.id, conv.id));
-      // A hold booked by an anonymous buyer is unconfirmable — the agent has no
-      // way to reach them. Pair the booked reply with the capture card; the
-      // hold expires on its own if they never identify.
-      const needsContact =
-        viewing.kind === "answer" &&
-        viewing.booked === true &&
-        conv.pendingContact;
+      }
       const capturedOfferedSlots = offeredSlotsRef.current;
       const offeredSlots =
-        viewing.kind === "answer" &&
         viewing.booked !== true &&
         capturedOfferedSlots &&
         capturedOfferedSlots.length > 0
@@ -1032,13 +1140,31 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
               }).format(new Date(slot.startAt)),
             }))
           : undefined;
-      return NextResponse.json({
-        reply: viewingReply,
+      return say(viewingReply, {
+        aiMeta: offeredSlots
+          ? {
+              ...viewingMeta,
+              choices: {
+                of: "times",
+                listingId: row.listing.id,
+                slots: capturedOfferedSlots ?? [],
+              } satisfies NumberedChoices,
+            }
+          : { ...viewingMeta, ...(viewing.booked && { booked: true }) },
+        // The agent cannot confirm a visit to somebody they cannot reach. The
+        // hold expires on its own if the buyer never leaves a contact.
+        needsContact: viewing.booked === true,
+        remaining,
         ...(offeredSlots ? { offeredSlots } : {}),
-        ...(needsContact ? { capture: true, captureReason: "escalated" } : {}),
-        captured: false,
-        remaining: Math.max(0, MAX_AI_REPLIES_PER_SESSION - aiReplies - 1),
       });
+    }
+
+    // The monthly cap a manager can set for an agent.
+    const aiReply = { userId: conv.userId, orgId: conv.orgId, kind: "message" as const };
+    const counted = llm !== null && !isDemo;
+    if (counted && !(await countMemberUsage(aiReply)).allowed) {
+      await notifyMemberCapReached(conv.userId, "message");
+      return handOffToAgent();
     }
 
     const history = await loadHistory(conv.id);
@@ -1046,9 +1172,11 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
     let action;
     try {
       action = await handleInbound({
-        agentName: row.agent.displayName,
-        agentBio: row.agent.bio ?? null,
-        listing: row.listing,
+        agentName: threadAgent.displayName,
+        agentBio: threadAgent.bio ?? null,
+        brandName: await productName(),
+        // Sizes are given in the unit of the agent's market.
+        listing: { ...row.listing, market },
         history,
         buyerName: conv.buyerName,
         buyerMessage: message,
@@ -1058,28 +1186,32 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
         // either ran Pro on every turn (old default) or never escalated to Pro.
         escalationLlm: llms?.escalation,
         channel: "web",
-        // buyerLocale is a free-text column; narrow it to ChatLocale via the
-        // package's own type guard rather than casting past the type contract.
-        // Fall back to the page's locale (what the buyer is reading) so a
-        // zero-scoring short turn replies in the page language, not English.
-        conversationLocale: isChatLocale(conv.buyerLocale)
-          ? conv.buyerLocale
-          : pageLocale,
+        hasVisitAhead: nextVisit !== null,
+        timesOffered: openOffer !== null,
+        conversationLocale: chatLocale,
+        // Settled above, against the language of the page. The history holds this
+        // very message, which would count for itself.
+        buyerLocale: chatLocale,
         // agentMarketLocale not available on agentProfile — omission is fine;
         // the handler falls back to conversationLocale which has the persisted
         // locale from prior turns.
         agentRentalRequirements: row.agent.rentalRequirements ?? null,
       });
     } catch {
-      // LLM outage / handler error: not terminal for the session, so let the
-      // widget offer "keep asking here" alongside the WhatsApp ask.
-      return capture("escalated");
+      // LLM outage / handler error: not terminal for the session, so the buyer
+      // can keep asking.
+      if (counted) await returnMemberUsage(aiReply).catch(() => {});
+      return handOffToAgent(MAX_AI_REPLIES_PER_SESSION - aiReplies);
     }
+
+    if (action.kind !== "opt_out") await readBuyerName();
 
     // Opt-out is honored on the web channel too: acknowledge, mark the
     // conversation terminal (durable — future turns short-circuit above), and do
     // NOT promote to a lead or charge. Mirrors the wa-runner engine opt_out path.
     if (action.kind === "opt_out") {
+      pending.notifyLead = undefined;
+      pending.nameBuyer = undefined;
       const ackText = getMessages(chatToCatalogLocale(action.locale)).ai
         .optOutAck;
       await db.insert(messages).values({
@@ -1114,7 +1246,10 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
         listingSlug: row.listing.slug,
         // Projected row: the raw one would put a location the agent hid into
         // the photo alt text.
-        titleFallback: publicListingTitle(projectPublic(row.listing)),
+        titleFallback: publicListingTitle(
+          projectPublic(row.listing),
+          action.locale,
+        ),
       });
       const fallback = photoFallbackText(action.locale);
       finalReplyText =
@@ -1122,89 +1257,18 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
           ? action.caption
           : history.some((h) => h.who === "ai")
             ? fallback
-            : firstContactReply(fallback, row.agent.displayName, action.locale);
+            : `${await introduce(action.locale, llm === null)}\n\n${fallback}\n\n${
+                getMessages(chatToCatalogLocale(action.locale)).ai.firstContact
+                  .optOutHint
+              }`;
     }
     if (!finalReplyText) {
-      // The AI handed this question to the agent. Two cases get the friendly
-      // in-chat ack (composer stays open) instead of the terminal capture card:
-      //   1. An IDENTIFIED buyer (!conv.pendingContact) — the capture card would
-      //      be nonsense ("leave your WhatsApp" — they already did).
-      //   2. An anonymous buyer who hasn't engaged enough yet (aiReplies <
-      //      CAPTURE_MIN_AI_REPLIES) — firing the capture form on a fresh session's
-      //      first turn (a bare "hi" escalates with pendingContact still true) is
-      //      premature and reads as a bait-and-switch. We wait for a real Q&A.
-      // In both cases we still alert the agent with the actual question and keep
-      // the conversation usable. Only an ENGAGED anonymous session (aiReplies >=
-      // CAPTURE_MIN_AI_REPLIES) gets the capture('escalated') card below — the
-      // lead-capture funnel proper.
-      if (
-        action.kind === "escalate" &&
-        (!conv.pendingContact || aiReplies < CAPTURE_MIN_AI_REPLIES)
-      ) {
-        const ackText = getMessages(
-          chatToCatalogLocale(action.locale),
-        ).ai.webEscalatedAck.replace("{agent}", row.agent.displayName);
-        // B0: the canned ack text is free of credit spend, but handleInbound
-        // already ran above — mark llmCalled so the per-session budget counts
-        // this turn. Keeping escalated for the ledger question (no spend).
-        await db.insert(messages).values({
-          conversationId: conv.id,
-          direction: "out",
-          senderJid: null,
-          bodyText: ackText,
-          aiMeta: { source: "web_chat", escalated: true, llmCalled: true },
-        });
-        await db
-          .update(conversations)
-          .set({ lastMessageAt: new Date() })
-          .where(eq(conversations.id, conv.id));
-        // PUB-05: agent email locale is users.locale, not languages[0].
-        const threadLocale = pickLeadLocale(row.agentLocale);
-        // Never email the demo account on a demo escalation — no human staffs the
-        // demo inbox, and an escalation notification there is pure noise (mirrors
-        // the !isDemo spend/notify guards elsewhere in this route).
-        // B0: also throttle real agents — 1/hr per conversation + daily ceiling
-        // per agent — so a mustEscalate loop (or sessionId rotation) cannot
-        // flood Resend and torch magic-link deliverability platform-wide.
-        if (!isDemo) {
-          await maybeNotifyEscalation({
-            agentUserId: row.listing.userId,
-            conversationId: conv.id,
-            to: row.agentEmail,
-            agentDisplayName: row.agent.displayName,
-            agentLocale: threadLocale,
-            buyerName: conv.buyerName,
-            summaryText: message,
-            inboxHref: `${env.APP_URL}/${threadLocale}/app/inbox/${conv.id}`,
-          });
-        }
-        return NextResponse.json({
-          reply: ackText,
-          escalated: true,
-          captured: false,
-          // This turn consumed a budget slot (llmCalled).
-          remaining: Math.max(0, MAX_AI_REPLIES_PER_SESSION - aiReplies - 1),
-        });
-      }
-      // Engaged anonymous escalate → capture card. Still record the LLM-costed
-      // turn so a keep-chatting loop after the card cannot pin the budget.
-      if (action.kind === "escalate") {
-        const ackText = getMessages(
-          chatToCatalogLocale(action.locale),
-        ).ai.webEscalatedAck.replace("{agent}", row.agent.displayName);
-        await db.insert(messages).values({
-          conversationId: conv.id,
-          direction: "out",
-          senderJid: null,
-          bodyText: ackText,
-          aiMeta: { source: "web_chat", escalated: true, llmCalled: true },
-        });
-        await db
-          .update(conversations)
-          .set({ lastMessageAt: new Date() })
-          .where(eq(conversations.id, conv.id));
-      }
-      return capture("escalated");
+      // The canned text is free of credit spend, but the model already ran, so
+      // `llmCalled` counts the turn against the session budget.
+      return passToAgent(passedOnText(action.locale), {
+        aiMeta: { escalated: true, llmCalled: true },
+        remaining: Math.max(0, MAX_AI_REPLIES_PER_SESSION - aiReplies - 1),
+      });
     }
 
     // Photo sends are media fulfillment, not a paid text-answer turn. When public
@@ -1213,142 +1277,32 @@ async function handleChatPost(req: NextRequest, pending: PendingChatCookie) {
     // gallery fallback. Either way, do not spend a message credit for this branch.
     const isBillableTurn = action.kind === "answer";
 
-    const [outMsg] = await db
-      .insert(messages)
-      .values({
-        conversationId: conv.id,
-        direction: "out",
-        senderJid: null,
-        bodyText: finalReplyText,
-        // B0: both answer and photo turns ran handleInbound — mark llmCalled so
-        // the session budget counts them. photoSend / photoCaptionNoMedia still
-        // mean "no credit spend" for the ledger; they no longer escape the
-        // budget recount (the model already ran).
-        aiMeta: isBillableTurn
-          ? { source: "web_chat", llmCalled: true }
-          : {
-              source: "web_chat",
-              llmCalled: true,
-              photoSend: true,
-              photoCount: photos.length,
-              ...(photos.length === 0 ? { photoCaptionNoMedia: true } : {}),
-            },
-      })
-      .returning();
-    if (!outMsg) return capture("escalated");
-
-    await db
-      .update(conversations)
-      .set({ lastMessageAt: new Date() })
-      .where(eq(conversations.id, conv.id));
-
-    let captured = false;
-    let foundPhoneE164: string | null = null;
-    // C2: only run contact extraction when (a) capture is still pending AND (b)
-    // THIS buyer turn plausibly contains a contact detail. When an LLM is
-    // configured we run the cheap primary extractor first and fall back to
-    // deterministic regex extraction if no phone was returned; in zero-key
-    // ($0 default) mode we run deterministic regex extraction directly so leads
-    // typed in chat are never dropped.
-    if (conv.pendingContact && mightContainContact(message)) {
-      let buyerName = conv.buyerName?.trim() || "Buyer";
-      let phoneE164: string | null = null;
-
-      if (llm) {
-        const contact = await extractContact({
-          history: [
-            ...history,
-            { who: "buyer" as const, text: message },
-            { who: "ai" as const, text: finalReplyText },
-          ],
-          llm,
-          defaultCountry: row.agent.market ?? undefined,
-          // Tiny JSON output ({name, phone}); a small cap bounds spend on a long
-          // transcript.
-          maxTokens: 128,
-        });
-        if (contact.name?.trim()) buyerName = contact.name.trim();
-        phoneE164 = contact.phoneE164;
-      }
-
-      if (!phoneE164) {
-        phoneE164 = extractPhoneCandidate(message, row.agent.market);
-      }
-
-      foundPhoneE164 = phoneE164;
-      // PIPE-07: phone is the identity signal — promote with phone alone and
-      // fall back the name so a "WhatsApp me at +54…" lead is never silently lost.
-      if (phoneE164) {
-        let res;
-        try {
-          res = await promoteWebChatConversation({
-            conversationId: conv.id,
-            name: buyerName,
-            phoneE164,
-          });
-        } catch (err) {
-          if (err instanceof AssignedRecordCollisionError) {
-            return NextResponse.json(
-              { error: "contact_assigned_to_another_agent" },
-              { status: 409 },
-            );
-          }
-          throw err;
-        }
-        captured = res.promoted;
-        if (res.promoted) {
-          // PUB-05: agent email locale is users.locale, not languages[0].
-          const threadLocale = pickLeadLocale(row.agentLocale);
-          // Demo leads never reach a human — suppress the inbox notification (and
-          // the first-lead celebration) on the demo account, same as the spend +
-          // escalation-notify guards above.
-          if (!isDemo) {
-            try {
-              await notifyLeadArrived({
-                to: row.agentEmail,
-                agentDisplayName: row.agent.displayName,
-                agentLocale: threadLocale,
-                // PIPE-07: phone-only promote may leave name unset.
-                buyerName,
-                bodyPreview: message,
-                threadHref: `${env.APP_URL}/${threadLocale}/app/inbox/${conv.id}`,
-              });
-            } catch (err) {
-              console.warn("[listing-chat] notifyLeadArrived failed", err);
-            }
-
-            await maybeCelebrateFirstLead({
-              userId: conv.userId,
-              listingId: conv.listingId,
-              buyerName,
-              locale: threadLocale,
-            });
-          }
-        }
-      }
-    }
-
     const remaining = Math.max(
       0,
       MAX_AI_REPLIES_PER_SESSION - aiReplies - (isBillableTurn ? 1 : 0),
     );
     const isNoModelFallback =
       llm === null || action.aiMeta?.model === "no_model_fallback";
-    if (isNoModelFallback && conv.pendingContact && !foundPhoneE164) {
-      return NextResponse.json({
-        reply: finalReplyText,
-        ...(action.kind === "send_photos" ? { photos } : {}),
-        capture: true,
-        captureReason: "escalated",
-        captured: false,
-        remaining,
-      });
+    // Their number is known, so the agent can answer: asking for it once more
+    // would leave the question where nobody sees it.
+    if (isNoModelFallback && action.kind === "answer" && !conv.pendingContact && !isDemo) {
+      return handOffToAgent(remaining);
     }
-
-    return NextResponse.json({
-      reply: finalReplyText,
+    return say(finalReplyText, {
+      // B0: both answer and photo turns ran handleInbound — mark llmCalled so
+      // the session budget counts them. photoSend / photoCaptionNoMedia still
+      // mean "no credit spend" for the ledger; they no longer escape the
+      // budget recount (the model already ran).
+      aiMeta: isBillableTurn
+        ? { llmCalled: true, ...(isNoModelFallback && { passedOn: true }) }
+        : {
+            llmCalled: true,
+            photoSend: true,
+            photoCount: photos.length,
+            ...(photos.length === 0 ? { photoCaptionNoMedia: true } : {}),
+          },
+      needsContact: isNoModelFallback,
       ...(action.kind === "send_photos" ? { photos } : {}),
-      captured,
       // An unbilled photo turn consumed no budget, so it must not burn a remaining
       // slot either (consistent with the recount that excludes it).
       remaining,

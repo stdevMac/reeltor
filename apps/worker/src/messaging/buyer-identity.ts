@@ -8,11 +8,10 @@
 
 import { and, eq, sql } from 'drizzle-orm';
 import {
-  actorRecordPredicate,
   conversations,
   db,
-  resolveWorkspaceScope,
 } from '@reeltor/db';
+import { locateThread } from './thread-holder';
 
 export function isBsuidBuyerJid(buyerJid: string): boolean {
   return buyerJid.endsWith('@bsuid.kapso');
@@ -30,19 +29,12 @@ export async function resolveCanonicalBuyerJid(
   const bsuid = businessScopedUserId?.trim();
   if (!bsuid) return provisionalJid;
 
-  const scope = await resolveWorkspaceScope(userId);
-  const [row] = await db
-    .select({ buyerJid: conversations.buyerJid })
-    .from(conversations)
-    .where(
-      and(
-        actorRecordPredicate(scope, conversations),
-        eq(conversations.buyerBsuid, bsuid),
-      ),
-    )
-    .limit(1);
-
-  if (!row) return provisionalJid;
+  const thread = await locateThread(userId, {
+    buyerJid: provisionalJid,
+    businessScopedUserId: bsuid,
+  });
+  if (!thread?.buyerJid) return provisionalJid;
+  const row = { buyerJid: thread.buyerJid };
 
   // Inbound carries a phone and the stored row is still BSUID-only → prefer
   // the phone JID (ensureConversation will re-key the row).

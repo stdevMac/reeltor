@@ -3,7 +3,7 @@
  *
  * Malformed input must NOT surface as an unhandled 500: amenities are parsed
  * defensively (no raw JSON.parse SyntaxError) and a Zod validation failure is
- * caught and redirected back to the listing page instead of throwing.
+ * caught and returned to the form instead of thrown.
  *
  * redirect()/revalidatePath() are mocked so the server action's control-flow
  * throw is capturable; ensure-user is stubbed. The parse fails before any DB
@@ -48,17 +48,14 @@ import { updateListingAction } from '../src/app/[locale]/app/listings/_actions';
 const LISTING_ID = '11111111-1111-1111-1111-111111111111';
 
 describe('updateListingAction input guard', () => {
-  it('redirects to the listing page (no 500) on malformed amenities + invalid field', async () => {
+  it('answers the form (no 500) on malformed amenities + invalid field', async () => {
     const fd = new FormData();
     fd.set('status', 'bogus'); // not in STATUSES → ZodError
     fd.set('addressFull', 'Calle Falsa 123');
     fd.set('amenities', 'not-json'); // raw JSON.parse would throw SyntaxError (500)
 
-    const err = await updateListingAction('en', LISTING_ID, fd).catch((e) => e);
-
-    // Must be the redirect control-flow throw, NOT a SyntaxError/ZodError 500.
-    expect(err).toBeInstanceOf(RedirectError);
-    expect((err as RedirectError).url).toContain(`/app/listings/${LISTING_ID}`);
-    expect((err as RedirectError).url).toContain('error=');
+    expect(await updateListingAction('en', LISTING_ID, fd)).toMatchObject({
+      errorField: 'status',
+    });
   });
 });

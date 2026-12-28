@@ -18,8 +18,6 @@ import {
 } from '../src/video-engine';
 import { probeClip, blackFramePercent } from '../src/assemble';
 import { MUSIC_CATALOG, loadLocalMusicTrack, localMusicAssetPath } from '../src/music';
-import { generateMarketingCopy } from '../src/marketing-copy';
-import { extractBrandStyle } from '../src/marketing-brand-extract';
 import { classifyPhoto, classifyPhotoOrSkip } from '../src/classify-photo';
 import { FakeLlmClient } from '@reeltor/conversation/llm-client';
 
@@ -206,69 +204,6 @@ describe('bundled CC0 music tracks on local disk', () => {
 });
 
 describe('no-model & OpenAiCompatibleClient media helpers', () => {
-  it('generateMarketingCopy returns localized template copy when no LLM is configured', async () => {
-    const es = await generateMarketingCopy({
-      address: 'Honduras 4800',
-      neighborhood: 'Palermo',
-      price: 'USD 250,000',
-      operationType: 'sale',
-      beds: 2,
-      baths: 1,
-      m2: 68,
-      agentName: 'Ana',
-      locale: 'es-AR',
-      llm: null,
-    });
-    expect(es.source).toBe('template');
-    expect(es.headline).toContain('Palermo');
-    expect(es.cta).toBe('Coordinar visita');
-
-    const pt = await generateMarketingCopy({
-      address: 'Rua Oscar Freire',
-      neighborhood: 'Jardins',
-      operationType: 'rent',
-      locale: 'pt-BR',
-      llm: null,
-    });
-    expect(pt.source).toBe('template');
-    expect(pt.cta).toBe('Agendar visita');
-  });
-
-  it('extractBrandStyle reads from getObjectBuffer (data URI) and degrades to local Sharp palette', async () => {
-    const logoBuf = await makeSyntheticPhoto(64, 64);
-    const getBuf = vi.fn(async () => logoBuf);
-
-    // No-model fallback uses Sharp directly on buffer.
-    const localBrand = await extractBrandStyle({
-      r2Key: 'logos/demo.jpg',
-      llm: null,
-      getObjectBufferImpl: getBuf,
-    });
-    expect(getBuf).toHaveBeenCalledWith('logos/demo.jpg');
-    expect(localBrand.source).toBe('sharp_fallback');
-    expect(localBrand.primaryColor).toMatch(/^#[0-9a-f]{6}$/i);
-
-    // LLM path sends a base64 data URI (never localhost HTTP).
-    const fakeLlm = new FakeLlmClient([
-      JSON.stringify({
-        primaryColor: '#112233',
-        accentColor: '#ddaa55',
-        tone: 'luxury',
-        brandName: 'Demo Realty',
-      }),
-    ]);
-    const aiBrand = await extractBrandStyle({
-      r2Key: 'logos/demo.jpg',
-      llm: fakeLlm,
-      getObjectBufferImpl: getBuf,
-    });
-    expect(aiBrand.source).toBe('llm');
-    expect(aiBrand.primaryColor).toBe('#112233');
-    expect(Array.isArray(fakeLlm.calls[0]?.user)).toBe(true);
-    const parts = fakeLlm.calls[0]!.user as Array<{ type: string; image_url?: { url: string } }>;
-    expect(parts[0]?.image_url?.url).toMatch(/^data:image\/jpeg;base64,/);
-  });
-
   it('classifyPhoto supports r2Key via getObjectBuffer data URI and classifyPhotoOrSkip skips without LLM', async () => {
     const buf = await makeSyntheticPhoto(32, 32);
     const fakeLlm = new FakeLlmClient(['kitchen']);

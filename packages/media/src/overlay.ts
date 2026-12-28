@@ -1,5 +1,6 @@
 import satori from 'satori';
 import sharp from 'sharp';
+import { rentSuffix } from '@reeltor/listings/money';
 import type { ListingMeta } from './types';
 import { loadOverlayFonts } from './fonts';
 import { clipBrandNameForRender } from './brand-name';
@@ -102,7 +103,11 @@ export async function renderOverlayPng(
                     marginTop: px(18),
                     color: '#FFD580',
                   },
-                  children: renderableText(meta.price),
+                  children: renderableText(
+                    /\d/.test(meta.price)
+                      ? meta.price + rentSuffix(meta.operationType, options.lang ?? 'en')
+                      : meta.price,
+                  ),
                 },
               },
               stats

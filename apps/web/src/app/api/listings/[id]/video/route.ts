@@ -1,19 +1,16 @@
-import { randomBytes } from 'node:crypto';
 import * as Sentry from '@sentry/nextjs';
 import { NextResponse } from 'next/server';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import {
   actorRecordPredicate,
-  checkAndIncrementUsage,
+  countMemberUsage,
   db,
-  getOrgContext,
   insertOutbox,
   listingPhotos,
   listings,
   lockWorkspaceTransition,
   notifyMemberCapReached,
   resolveWorkspaceScope,
-  utcMonthPeriodKey,
   videos,
 } from '@reeltor/db';
 import { withAuth } from '@/lib/api';
@@ -26,22 +23,13 @@ import {
 } from '@reeltor/media/voiceover-i18n';
 import { isClosingTemplate } from '@reeltor/media/closing-templates';
 import { getMusicTrack } from '@reeltor/media/music';
+import { newVideoSlug } from '@reeltor/listings';
 import { listingVideoMeta } from '@/lib/listing-video-meta';
 
 export const runtime = 'nodejs';
 
 interface RouteContext {
   params: Promise<{ id: string }>;
-}
-
-function generateSlug(address: string): string {
-  const base = address
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 40);
-  const suffix = randomBytes(8).toString('hex');
-  return `${base}-${suffix}`;
 }
 
 const RL_LIMIT = 10;
@@ -116,16 +104,21 @@ export const POST = withAuth(async (user, req, ctx: RouteContext) => {
     return NextResponse.json({ error: 'sample_read_only' }, { status: 403 });
   }
 
-  const photos = await db
+  const allPhotos = await db
     .select()
     .from(listingPhotos)
     .where(eq(listingPhotos.listingId, listingId))
     .orderBy(asc(listingPhotos.orderIndex));
-  if (photos.length === 0) {
+  if (allPhotos.length === 0) {
     return NextResponse.json(
       { error: 'listing has no photos to feed the pipeline' },
       { status: 400 },
     );
+  }
+  // Videos are shared with strangers, so a photo the agent hid stays out.
+  const photos = allPhotos.filter((p) => p.isPublic);
+  if (photos.length === 0) {
+    return NextResponse.json({ error: 'no_public_photos' }, { status: 400 });
   }
 
   const MAX_SELECTABLE_PHOTOS = 5;
@@ -148,8 +141,8 @@ export const POST = withAuth(async (user, req, ctx: RouteContext) => {
     sourcePhotos = photos.map(keyFor);
   }
 
-  const listingMeta = listingVideoMeta(listing);
-  const publicSlug = generateSlug(listingMeta.address);
+  const listingMeta = listingVideoMeta(listing, language);
+  const publicSlug = newVideoSlug();
 
   try {
     const outcome = await db.transaction(async (tx) => {
@@ -170,25 +163,29 @@ export const POST = withAuth(async (user, req, ctx: RouteContext) => {
         return { kind: 'not_found' as const };
       }
 
-      if (currentListing.orgId) {
-        const orgCtx = await getOrgContext(user.id);
-        const cap = orgCtx?.membership.monthlyVideoCap ?? null;
-        if (cap !== null) {
-          const usage = await checkAndIncrementUsage(
-            {
-              ownerUserId: orgCtx!.org.ownerUserId,
-              orgId: currentListing.orgId,
-              memberUserId: user.id,
-              kind: 'video',
-              periodKey: utcMonthPeriodKey(),
-              cap,
-            },
-            tx,
-          );
-          if (!usage.allowed) {
-            return { kind: 'cap_reached' as const, cap };
-          }
-        }
+      // The listing row lock makes a double click wait here and find the first
+      // request's video instead of starting (and paying for) a second one. Age
+      // does not matter: the worker fails any video whose job is gone.
+      const [inFlight] = await tx
+        .select({ id: videos.id })
+        .from(videos)
+        .where(
+          and(
+            eq(videos.listingId, listingId),
+            inArray(videos.status, ['queued', 'processing']),
+          ),
+        )
+        .limit(1);
+      if (inFlight) {
+        return { kind: 'in_progress' as const, id: inFlight.id };
+      }
+
+      const usage = await countMemberUsage(
+        { userId: user.id, orgId: currentListing.orgId, kind: 'video' },
+        tx,
+      );
+      if (!usage.allowed) {
+        return { kind: 'cap_reached' as const, cap: usage.cap };
       }
 
       const [row] = await tx
@@ -222,6 +219,12 @@ export const POST = withAuth(async (user, req, ctx: RouteContext) => {
 
     if (outcome.kind === 'not_found') {
       return NextResponse.json({ error: 'listing not found' }, { status: 404 });
+    }
+    if (outcome.kind === 'in_progress') {
+      return NextResponse.json(
+        { error: 'video_in_progress', id: outcome.id },
+        { status: 409 },
+      );
     }
     if (outcome.kind === 'cap_reached') {
       await notifyMemberCapReached(user.id, 'video');

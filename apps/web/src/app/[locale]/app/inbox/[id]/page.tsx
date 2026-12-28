@@ -1,11 +1,20 @@
+import { listingLabel } from '@/lib/listing-label';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { isUuid } from '@/lib/uuid';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { getInstanceConfig } from '@/lib/instance-config';
-import { agentProfile, db, videos, whatsappSessions } from '@reeltor/db';
-import { getCoverPhotos } from '@reeltor/listings';
+import { buyerIsTold } from '@/lib/buyer-reach';
+import {
+  agentProfile,
+  db,
+  threadNumberAgent,
+  users,
+  videos,
+  loadWhatsappPairing,
+} from '@reeltor/db';
+import { getCoverPhotos, isPublicListingVisible } from '@reeltor/listings';
 import { publicDownload } from '@reeltor/storage-notify/r2';
 import { env } from '@/env';
 import { ensureUserCached as ensureUser } from '@/lib/ensure-user';
@@ -16,6 +25,10 @@ import {
   TRANSCRIPT_MAX_WINDOW,
   TRANSCRIPT_PAGE_SIZE,
 } from '@/lib/threads';
+import { getVisibleScope } from '@/lib/org-context';
+import { publicFacts } from '@/lib/public-facts';
+import { replyChannel } from '@/lib/inbox-channel';
+import { publicListingTitle } from '@reeltor/listings/public-title';
 import { setModeAction } from '../_actions';
 import { formatBuyerLabel, formatBuyerPhone } from '@/lib/lead-temperature';
 import { buildWhatsAppShareText } from '@/app/[locale]/app/_components/share-text';
@@ -29,7 +42,6 @@ import { extractEscalationAsk, isVoicePlaceholderBody } from '@/lib/inbox-format
 import { ArrowLeft, Microphone, Warning } from '@phosphor-icons/react/dist/ssr';
 import { ViewingCard } from '../ViewingCard';
 import { HelpLink } from '@/components/help-link';
-import { isWhatsappPaired } from '../../listings/[id]/_pairing';
 import { resolveReengageTemplateConfigured } from '@/lib/reengage-template-config';
 import { formatLocalClock } from '@/lib/day-range';
 import { APP_BTN_SECONDARY } from '@/components/app-chrome';
@@ -99,27 +111,44 @@ export default async function ConversationDetailPage({
   if (!detail) notFound();
   // INBOX-01: ownership is already proven by getConversationWithMessages
   // returning a row, so this cannot be used to touch someone else's thread.
-  const { conversation, listing, messages, hasEarlierMessages } = detail;
+  const { conversation, listing, messages, hasEarlierMessages, originChannel } =
+    detail;
+  // Managers and viewers can read a teammate's thread; only its own agent may
+  // answer or steer it (the server actions enforce the same rule).
+  const { scope } = await getVisibleScope();
+  const isViewer = scope.kind === 'organization' && scope.role === 'viewer';
+  const canEdit = conversation.userId === user.id && !isViewer;
 
-  const [, [profile], [waSession]] = await Promise.all([
+  // A visit stays on the calendar of the agent it was booked with, also when the
+  // lead goes to somebody else.
+  const holderIds = [
+    ...new Set(detail.viewings.map((v) => v.userId).filter((v) => v !== user.id)),
+  ];
+  const holders = new Map(
+    holderIds.length === 0
+      ? []
+      : (
+          await db
+            .select({ id: users.id, name: users.name, email: users.email })
+            .from(users)
+            .where(inArray(users.id, holderIds))
+        ).map((u) => [u.id, u.name?.trim() || u.email] as const),
+  );
+
+  const [, [profile], numberPairing] = await Promise.all([
     markConversationReadOnOpen(user.id, id),
     db
       .select({ tz: agentProfile.timezone })
       .from(agentProfile)
       .where(eq(agentProfile.userId, user.id))
       .limit(1),
-    db
-      .select({
-        workJid: whatsappSessions.workJid,
-        lastConnectedAt: whatsappSessions.lastConnectedAt,
-        lastDisconnectReason: whatsappSessions.lastDisconnectReason,
-      })
-      .from(whatsappSessions)
-      .where(eq(whatsappSessions.userId, user.id))
-      .limit(1),
+    // The reply leaves from the number the buyer writes to.
+    threadNumberAgent(db, conversation).then((userId) =>
+      loadWhatsappPairing(userId),
+    ),
   ]);
   const agentTz = profile?.tz ?? 'UTC';
-  const isPaired = isWhatsappPaired(waSession);
+  const isPaired = numberPairing.usable;
   const isOptedOut = conversation.mode === 'opted_out';
   const reengageTemplateConfigured = resolveReengageTemplateConfigured();
 
@@ -131,18 +160,21 @@ export default async function ConversationDetailPage({
   if (listing) {
     const [coverKeys, latestReadyVideo] = await Promise.all([
       getCoverPhotos([listing.id]),
-      db
-        .select({ publicSlug: videos.publicSlug })
-        .from(videos)
-        .where(
-          and(
-            eq(videos.listingId, listing.id),
-            eq(videos.status, 'ready'),
-          ),
-        )
-        .orderBy(desc(videos.createdAt))
-        .limit(1)
-        .then((rows) => rows[0] ?? null),
+      // The video page is only open while the listing is public.
+      isPublicListingVisible(listing)
+        ? db
+            .select({ publicSlug: videos.publicSlug })
+            .from(videos)
+            .where(
+              and(
+                eq(videos.listingId, listing.id),
+                eq(videos.status, 'ready'),
+              ),
+            )
+            .orderBy(desc(videos.createdAt))
+            .limit(1)
+            .then((rows) => rows[0] ?? null)
+        : null,
     ]);
     const r2Key = coverKeys[listing.id];
     if (r2Key) {
@@ -160,14 +192,15 @@ export default async function ConversationDetailPage({
   const videoPublicUrl = videoPublicSlug
     ? `${env.APP_URL}/${locale}/v/${videoPublicSlug}`
     : null;
-  const listingAddress =
-    listing?.addressPublicPart ?? listing?.addressFull ?? null;
-  const waText =
-    videoPublicUrl && listingAddress
-      ? buildWhatsAppShareText({ address: listingAddress, url: videoPublicUrl })
-      : videoPublicUrl
-        ? buildWhatsAppShareText({ address: '', url: videoPublicUrl })
-        : null;
+  // Sent to the buyer, so it only says what the public page says.
+  const waText = videoPublicUrl
+    ? buildWhatsAppShareText({
+        address: listing
+          ? publicListingTitle(publicFacts(listing), locale)
+          : '',
+        url: videoPublicUrl,
+      })
+    : null;
   // UX-REVIEW-2026-05-23 M4 - same buyer-label resolution as the inbox
   // list. The H1 here was previously rendering raw `web:seed_buyer_*`
   // strings for web-contact-form threads with no captured name.
@@ -177,7 +210,8 @@ export default async function ConversationDetailPage({
     webFallback: tInbox('webBuyer'),
     waFallback: tInbox('waBuyer'),
   });
-  const modeCls = MODE_CLS[conversation.mode as ConversationMode] ?? MODE_CLS.auto;
+  const shownMode = detail.shownMode;
+  const modeCls = MODE_CLS[shownMode] ?? MODE_CLS.auto;
 
   return (
     <section>
@@ -202,7 +236,7 @@ export default async function ConversationDetailPage({
           </h1>
           {listing && (
             <div className="mt-1.5 text-sm text-neutral-400">
-              {listing.addressPublicPart ?? listing.addressFull ?? listing.slug}
+              {listingLabel(listing) ?? listing.slug}
             </div>
           )}
           {conversation.adReferral && (
@@ -221,14 +255,12 @@ export default async function ConversationDetailPage({
           <span
             className={
               'whitespace-nowrap rounded-md border px-2.5 py-0.5 text-xs font-medium ' +
-              (conversation.channel === 'web'
+              (originChannel === 'web'
                 ? 'border-sand-300/30 bg-sand-300/[0.06] text-sand-200'
                 : 'border-white/[0.08] bg-surface-elevated text-neutral-300')
             }
           >
-            {conversation.channel === 'telegram'
-              ? 'Telegram'
-              : tInbox(`channel.${conversation.channel === 'web' ? 'web' : 'whatsapp'}` as 'channel.web')}
+            {tInbox(`channel.${originChannel}` as 'channel.web')}
           </span>
           <span
             className={
@@ -236,25 +268,32 @@ export default async function ConversationDetailPage({
               modeCls
             }
           >
-            {tInbox(`mode.${conversation.mode}` as 'mode.auto')}
+            {tInbox(
+              shownMode === 'auto' && !instance?.capabilities.ai
+                ? 'mode.idle'
+                : (`mode.${shownMode}` as 'mode.auto'),
+            )}
           </span>
           {conversation.isDemo && (
             <span className="whitespace-nowrap rounded-md border border-sand-300/30 bg-sand-300/[0.06] px-2.5 py-0.5 text-xs font-medium text-sand-200">
               {tInbox('demoBadge')}
             </span>
           )}
+          {canEdit && (
           <ModeActions
             locale={locale}
             conversationId={conversation.id}
             mode={conversation.mode}
+            waiting={shownMode === 'awaiting_agent'}
             labels={{
-              pause: tInbox('actions.pause'),
-              resume: tInbox('actions.resume'),
+              pause: tInbox(instance?.capabilities.ai ? 'actions.pause' : 'actions.pauseNoAi'),
+              resume: tInbox(instance?.capabilities.ai ? 'actions.resume' : 'actions.resumeNoAi'),
               takeover: tInbox('actions.takeover'),
-              handback: tInbox('actions.handback'),
+              handback: tInbox(instance?.capabilities.ai ? 'actions.handback' : 'actions.handbackNoAi'),
               help: tHelp('learnMore'),
             }}
           />
+          )}
         </div>
       </header>
       </div>
@@ -269,9 +308,19 @@ export default async function ConversationDetailPage({
         <div className="order-2 lg:order-none lg:col-start-2 lg:row-start-1">
           <LeadContext
             locale={locale}
-            listingId={listing?.id ?? null}
+            hasListing={!!listing}
+            listingHref={
+              listing?.userId === user.id
+                ? `/${locale}/app/listings/${listing.id}`
+                : // A teammate's listing opens only for those who see the whole team.
+                  listing &&
+                    scope.kind === 'organization' &&
+                    (scope.role === 'manager' || scope.role === 'viewer')
+                  ? `/${locale}/app/listings/company/${listing.id}`
+                  : null
+            }
             listingSlug={listing?.slug ?? null}
-            listingAddress={listingAddress}
+            listingName={listing && listingLabel(listing)}
             listingPriceCents={listing?.priceCents ?? null}
             listingCurrency={listing?.currency ?? null}
             listingStatus={listing?.status ?? null}
@@ -316,8 +365,12 @@ export default async function ConversationDetailPage({
                     startAt: v.startAt.toISOString(),
                     buyerName: v.buyerName,
                     outcome: v.outcome,
+                    buyerTold: buyerIsTold(v.buyerJid, instance?.capabilities.messaging),
                   }}
                   timezone={agentTz}
+                  nowIso={new Date().toISOString()}
+                  readOnly={isViewer}
+                  heldBy={holders.get(v.userId)}
                 />
               ))}
             </div>
@@ -328,7 +381,7 @@ export default async function ConversationDetailPage({
             </p>
           ) : (
             <ol className="space-y-5">
-              {hasEarlierMessages && (
+              {hasEarlierMessages && transcriptWindow < TRANSCRIPT_MAX_WINDOW && (
                 <li className="flex justify-center">
                   <Link
                     href={`/${locale}/app/inbox/${id}?msgs=${Math.min(
@@ -350,7 +403,7 @@ export default async function ConversationDetailPage({
                   timeZone={agentTz}
                   labels={{
                     buyer: tInbox('who.buyer'),
-                    reeltorAi: tInbox('who.reeltorAi', { brand }),
+                    reeltorAi: instance?.capabilities.ai ? tInbox('who.reeltorAi', { brand }) : brand,
                     you: tInbox('who.you'),
                     escalated: tInbox('system.escalated', { brand }),
                     relayed: tInbox('system.relayed', { brand }),
@@ -367,18 +420,13 @@ export default async function ConversationDetailPage({
             </ol>
           )}
 
+          {canEdit && (
           <div className="sticky bottom-[calc(60px+env(safe-area-inset-bottom))] z-10 mt-6 border-t border-white/[0.06] bg-canvas/95 pb-2 pt-3 backdrop-blur-sm lg:static lg:bottom-auto lg:border-0 lg:bg-transparent lg:pb-0 lg:backdrop-blur-none">
           <ComposeBar
             conversationId={conversation.id}
             isPaired={isPaired}
             isOptedOut={isOptedOut}
-            channel={
-              conversation.channel === 'web'
-                ? 'web'
-                : conversation.channel === 'telegram'
-                  ? 'telegram'
-                  : 'whatsapp'
-            }
+            channel={replyChannel(conversation)}
             locale={locale}
             labels={{
               placeholder: tInbox('compose.placeholder'),
@@ -388,8 +436,9 @@ export default async function ConversationDetailPage({
               notPairedLink: tInbox('compose.notPairedLink'),
               optedOut: tInbox('compose.optedOut'),
               readOnlyWeb: tInbox('compose.readOnlyWeb'),
-              aiPausedToast: tInbox('compose.aiPausedToast'),
+              aiPausedToast: tInbox(instance?.capabilities.ai ? 'compose.aiPausedToast' : 'compose.aiPausedToastNoAi'),
               sendFailed: tInbox('compose.sendFailed'),
+              channelOff: tInbox('compose.channelOff'),
               outsideWindow: tInbox('compose.outsideWindow'),
               needsTemplate: tInbox('compose.needsTemplate'),
               attach: tInbox('compose.attach'),
@@ -406,6 +455,7 @@ export default async function ConversationDetailPage({
             }}
           />
           </div>
+          )}
         </div>
       </div>
     </section>
@@ -416,14 +466,16 @@ function ModeActions({
   locale,
   conversationId,
   mode,
+  waiting,
   labels,
 }: {
   locale: string;
   conversationId: string;
   mode: string;
+  waiting: boolean;
   labels: { pause: string; resume: string; takeover: string; handback: string; help: string };
 }) {
-  const actions = actionsForMode(mode as Parameters<typeof actionsForMode>[0]);
+  const actions = actionsForMode(mode as Parameters<typeof actionsForMode>[0], waiting);
 
   const setMode = (next: 'auto' | 'paused' | 'taken_over') =>
     setModeAction.bind(null, locale, conversationId, next);
@@ -497,6 +549,7 @@ function MessageRow({
     bodyText: string | null;
     createdAt: Date;
     media?: Record<string, unknown> | null;
+    waMessageId?: string | null;
     aiMeta?: Record<string, unknown> | null;
   };
   buyerLabel: string;

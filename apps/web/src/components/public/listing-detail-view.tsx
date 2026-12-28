@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { amenityLabels } from '@reeltor/i18n';
 import ReactDOM from 'react-dom';
 import { BackArrow } from '@/components/public/back-arrow';
 import {
@@ -52,6 +53,7 @@ export function ListingDetailView({
   demoAgentCopy,
   bookingCta,
   brand = 'Realtor',
+  aiConfigured = false,
 }: {
   data: ListingDetailPageData;
   locale: string;
@@ -72,6 +74,8 @@ export function ListingDetailView({
    *  passes nothing so its markup is unchanged. */
   bookingCta?: { href: string; label: string } | null;
   brand?: string;
+  /** Whether a model is set up: without one the chat does not call itself an AI. */
+  aiConfigured?: boolean;
 }) {
   const tListings = t.listings;
   const tPublic = t.public;
@@ -133,7 +137,7 @@ export function ListingDetailView({
       value: formatAreaUnit(listing.m2Covered, areaUnit, locale),
     });
   }
-  const amenities = listing.amenities?.filter((a) => a.trim().length > 0) ?? [];
+  const amenities = amenityLabels(listing.amenities, locale);
   const agentBio = demoAgentCopy?.bio ?? agent.bio;
   const agentSpecialty = demoAgentCopy?.specialty ?? agent.specialty;
   const agentProfilePath = demo ? demo.listingHrefBase : `/${locale}/u/${slug}`;
@@ -419,7 +423,7 @@ export function ListingDetailView({
       <section className="mt-12 grid grid-cols-1 gap-12 md:grid-cols-[2fr_1fr] md:gap-16">
         <div>
           {listing.descriptionLong && (
-            <p className="max-w-[60ch] text-balance text-base leading-relaxed text-neutral-200">
+            <p className="max-w-[60ch] whitespace-pre-line text-base leading-relaxed text-neutral-200">
               {listing.descriptionLong}
             </p>
           )}
@@ -543,7 +547,7 @@ export function ListingDetailView({
                 </div>
                 {(agentSpecialty || agent.city) && (
                   <div className="truncate text-xs text-neutral-400">
-                    {[agentSpecialty, agent.city].filter(Boolean).join(' · ')}
+                    {[...new Set([agentSpecialty, agent.city])].filter(Boolean).join(' · ')}
                   </div>
                 )}
               </div>
@@ -637,7 +641,7 @@ export function ListingDetailView({
               </div>
               {(agentSpecialty || agent.city) && (
                 <div className="mt-0.5 truncate text-xs text-neutral-400">
-                  {[agentSpecialty, agent.city].filter(Boolean).join(' · ')}
+                  {[...new Set([agentSpecialty, agent.city])].filter(Boolean).join(' · ')}
                 </div>
               )}
             </div>
@@ -672,13 +676,13 @@ export function ListingDetailView({
       {/* More properties from this agent */}
       {otherActiveListings.length > 0 && (
         <section className="mt-12 border-t border-white/[0.08] pt-8" data-testid="more-from-agent">
-          <div className="flex items-baseline justify-between gap-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <h2 className="font-display text-xl font-semibold tracking-tight text-neutral-50">
               {tPublic('moreFromAgent', { agent: agent.displayName })}
             </h2>
             <Link
               href={agentProfilePath}
-              className="shrink-0 text-sm font-medium text-sand-200 underline-offset-4 hover:text-sand-100 hover:underline"
+              className="text-sm font-medium text-sand-200 underline-offset-4 hover:text-sand-100 hover:underline"
             >
               {tPublic('seeAgentActiveListings', { agent: agent.displayName })}
             </Link>
@@ -732,7 +736,7 @@ export function ListingDetailView({
                       )}
                       {other.priceCents !== null && (
                         <div className="mt-auto pt-3 font-display text-lg font-semibold tabular-nums text-sand-200">
-                          {formatPrice(other.priceCents, other.currency ?? 'USD', locale)}
+                          {formatPrice(other.priceCents, other.currency, locale, other.operationType)}
                         </div>
                       )}
                     </div>
@@ -750,10 +754,10 @@ export function ListingDetailView({
         <div
           data-testid="listing-mobile-cta"
           data-cookie-consent-avoid-bottom="true"
-          className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-white/[0.08] bg-canvas/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-white/[0.08] bg-canvas/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
         >
           {listing.priceCents !== null && (
-            <div className="min-w-0 shrink">
+            <div className="min-w-0 max-w-full">
               <div className="truncate font-display text-base font-semibold tabular-nums tracking-tight text-sand-200">
                 {formatPrice(listing.priceCents, listing.currency, locale)}
               </div>
@@ -762,11 +766,12 @@ export function ListingDetailView({
               )}
             </div>
           )}
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          {/* On a narrow phone the buttons take a line of their own. */}
+          <div className="flex min-w-0 flex-1 basis-60 items-stretch gap-2">
             {showSeeAgentActiveCta ? (
               <Link
                 href={agentProfilePath}
-                className="inline-flex min-h-11 items-center justify-center rounded-full bg-sand-200 px-4 text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-full bg-sand-200 px-3 py-1.5 text-center leading-tight text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
               >
                 {tPublic('seeAgentActiveListings', { agent: agent.displayName })}
               </Link>
@@ -775,7 +780,7 @@ export function ListingDetailView({
                 {bookingCta && (
                   <a
                     href={bookingCta.href}
-                    className="inline-flex min-h-11 items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-medium text-neutral-100 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                    className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-3 py-1.5 text-center leading-tight text-sm font-medium text-neutral-100 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
                   >
                     {bookingCta.label}
                   </a>
@@ -785,7 +790,7 @@ export function ListingDetailView({
                     href={waUrl}
                     listingId={listing.id}
                     demo={Boolean(demo)}
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-sm font-medium text-white transition-colors duration-150 ease-out hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                    className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-[#15803d] px-3 py-1.5 text-center leading-tight text-sm font-medium text-white transition-colors duration-150 ease-out hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
                   >
                     <WhatsAppGlyph />
                     {tPublic('waCta.label')}
@@ -796,7 +801,7 @@ export function ListingDetailView({
                     demo={Boolean(demo)}
                     label={tPublicListing('chat.bubble')}
                     data-testid="mobile-open-chat-cta"
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-sand-200 px-4 text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                    className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-sand-200 px-3 py-1.5 text-center leading-tight text-sm font-medium text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
                   />
                 ) : null}
               </>
@@ -822,7 +827,7 @@ export function ListingDetailView({
         labels={{
           bubble: tPublicListing('chat.bubble'),
           close: tPublicListing('chat.close'),
-          greeting: (agent.webChatAiEnabled ?? true)
+          greeting: (agent.webChatAiEnabled ?? true) && aiConfigured
             ? tPublicListing('chat.greeting', { agent: agent.displayName })
             : tPublicListing('chat.greetingAiOff', { agent: agent.displayName }),
           placeholder: tPublicListing('chat.placeholder'),
@@ -863,10 +868,11 @@ export function ListingDetailView({
           year: new Date().getFullYear(),
           brand,
         })}
-        disclosure={tPublic('disclosure', {
-          agent: agent.displayName,
-          brand,
-        })}
+        disclosure={
+          (agent.webChatAiEnabled ?? true) && aiConfigured
+            ? tPublic('disclosure', { agent: agent.displayName, brand })
+            : undefined
+        }
         cta={demo ? { href: demo.getYourOwnHref, label: demo.getYourOwnLabel } : undefined}
         legal={publicFooterLegal(locale, {
           terms: tPublic('footer.terms'),

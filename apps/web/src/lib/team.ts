@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   agentProfile,
   db,
@@ -160,7 +160,7 @@ export async function getTeamOverview(
     db
       .select({ userId: leads.userId, n: sql<number>`count(*)::int` })
       .from(leads)
-      .where(eq(leads.orgId, orgId))
+      .where(and(eq(leads.orgId, orgId), isNull(leads.mergedIntoLeadId)))
       .groupBy(leads.userId),
     getMembersUsageThisPeriod(memberIds, orgId),
     listPendingInvitations(orgId),

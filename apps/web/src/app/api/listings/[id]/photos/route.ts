@@ -1,3 +1,4 @@
+import { removeStoredPhotoLocation } from "@reeltor/media/photo-location";
 import { NextResponse } from "next/server";
 import { and, asc, eq, max as drizzleMax } from "drizzle-orm";
 import { z } from "zod";
@@ -304,6 +305,8 @@ export const POST = withAuth(async (user, req, ctx: RouteContext) => {
       { status: 409 },
     );
   }
+
+  await removeStoredPhotoLocation(r2Key);
 
   return NextResponse.json(
     { photo: toPublicListingPhoto(outcome.photo) },

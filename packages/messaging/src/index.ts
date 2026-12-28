@@ -8,6 +8,7 @@
  */
 
 export * from './types';
+export * from './send-failure';
 export * from './config';
 export * from './webhook-bus-transport';
 export * from './transports/disabled';
@@ -16,6 +17,7 @@ export * from './transports/meta-cloud';
 export * from './transports/evolution';
 export * from './transports/fake';
 
+import { isTelegramPeerJid } from './types';
 import type {
   InboundWireMessage,
   OutboundCommand,
@@ -61,6 +63,7 @@ export interface RedisListLike {
   ltrim(key: string, start: number, stop: number): Promise<unknown>;
   expire(key: string, seconds: number): Promise<unknown>;
   lrange(key: string, start: number, stop: number): Promise<string[]>;
+  lrem(key: string, count: number, value: string): Promise<number>;
 }
 
 export function commandsChannel(userId: string): string {
@@ -293,6 +296,11 @@ export class WaInboundBacklog {
     await this.redis.expire(key, WA_INBOUND_BACKLOG_TTL_S);
   }
 
+  /**
+   * Hand over what is queued, oldest first. Only delivered messages leave the
+   * queue. One that is declined keeps the later ones of its own channel behind
+   * it, so they stay in order, and never those of another channel.
+   */
   async drain(
     userId: string,
     handler: (
@@ -301,32 +309,36 @@ export class WaInboundBacklog {
   ): Promise<number> {
     const key = backlogKey(userId);
     const raw = await this.redis.lrange(key, 0, -1);
-    if (raw.length === 0) return 0;
-    let removable = 0;
-    for (let i = raw.length - 1; i >= 0; i--) {
-      let parsed: unknown;
+    const blocked = new Set<string>();
+    let removed = 0;
+    for (const entry of raw.reverse()) {
+      let parsed: unknown = null;
       try {
-        parsed = JSON.parse(raw[i]!);
+        parsed = JSON.parse(entry);
       } catch {
-        removable++;
-        continue;
+        // Unreadable: dropped below.
       }
-      if (!isInboundWireMessage(parsed)) {
-        removable++;
-        continue;
+      if (isInboundWireMessage(parsed)) {
+        const channel = isTelegramPeerJid(parsed.fromE164)
+          ? 'telegram'
+          : (parsed.channel ?? 'whatsapp');
+        if (blocked.has(channel)) continue;
+        let delivered: boolean | void;
+        try {
+          delivered = await handler(parsed);
+        } catch {
+          delivered = false;
+        }
+        if (delivered === false) {
+          blocked.add(channel);
+          continue;
+        }
       }
-      let delivered: boolean | void;
-      try {
-        delivered = await handler(parsed);
-      } catch {
-        break;
-      }
-      if (delivered === false) break;
-      removable++;
+      // From the tail, where the oldest is. New messages are pushed at the head.
+      await this.redis.lrem(key, -1, entry);
+      removed++;
     }
-    if (removable === 0) return 0;
-    await this.redis.ltrim(key, 0, -(removable + 1));
-    return removable;
+    return removed;
   }
 }
 
@@ -335,6 +347,8 @@ export class WaInboundSubscriber {
     string,
     (message: InboundWireMessage) => void | Promise<void>
   >();
+  private readonly running = new Set<Promise<void>>();
+
   constructor(private readonly redis: RedisLike) {
     redis.on('message', async (channel, message) => {
       const handler = this.handlers.get(channel);
@@ -347,8 +361,25 @@ export class WaInboundSubscriber {
       }
       if (!isInboundWireMessage(parsed)) return;
       const wire = parsed;
-      await runBusHandler(channel, () => handler(wire));
+      const done = runBusHandler(channel, () => handler(wire)).finally(() =>
+        this.running.delete(done),
+      );
+      this.running.add(done);
+      await done;
     });
+  }
+
+  /**
+   * Stop receiving and wait for the messages already being handled. Once
+   * unsubscribed, publishers see no receiver and queue in the durable backlog.
+   */
+  async stop(): Promise<void> {
+    const channels = [...this.handlers.keys()];
+    if (this.redis.unsubscribe) {
+      await Promise.all(channels.map((ch) => this.redis.unsubscribe!(ch)));
+    }
+    await Promise.all(this.running);
+    this.handlers.clear();
   }
 
   async onInbound(
