@@ -174,7 +174,7 @@ interface Money extends Span {
 }
 
 /** Each number next to a currency mark. A number is never read as part of another. */
-function moneyIn(text: string): Money[] {
+export function moneyIn(text: string): Money[] {
   const marks = [...text.matchAll(MARK)].map((m) => ({
     start: m.index,
     end: m.index + m[0].length,

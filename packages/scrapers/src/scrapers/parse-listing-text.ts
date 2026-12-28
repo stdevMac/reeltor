@@ -1,3 +1,5 @@
+import { describesHome, findStreet, headingWithoutStreet, isStreet, withoutSentence, withoutStreet } from './pasted-address';
+import { readFees } from './pasted-fees';
 import {
   OpenAiCompatibleClient,
   extractJsonFromText,
@@ -179,9 +181,9 @@ function valueAfter(text: string, names: string): string | undefined {
   const rest = text.match(new RegExp(`(?:${names})[^\\S\\n]*([^\\n;|•]+)`, 'iu'))?.[1]?.slice(0, 500);
   // Not every full stop ends the sentence: "Av. Corrientes", "Col. Del Valle".
   const end = rest?.search(
-    /(?<=\p{L}{4}|\p{Lu}{2}|\d)(?<!(?<!\p{L})(?:[Aa]vda|[Gg]ral|[Cc]tra|[Bb]lvd|[Pp]rof|[Pp]res))\.(?=\s|$)|\s+\p{Lu}\p{L}+:|[\s,–-]+(?:[$€£]|(?:USD|U\$S|US\$|R\$|AED|MXN|ARS|EUR)[^\S\n]*\d)/u,
+    /(?<=\p{L}{4}|\p{Lu}{2}|\d)(?<!(?<!\p{L})(?:[Aa]vda|[Gg]ral|[Cc]tra|[Bb]lvd|[Pp]rof|[Pp]res|[Ee]str|[Tt]rav|[Cc]alz))\.(?=\s|$)|\s+\p{Lu}\p{L}+:|[\s,–-]+(?:[$€£]|(?:USD|U\$S|US\$|R\$|AED|MXN|ARS|EUR)[^\S\n]*\d)/u,
   );
-  return (end != null && end >= 0 ? rest!.slice(0, end) : rest)?.trim() || undefined;
+  return (end != null && end >= 0 ? rest!.slice(0, end) : rest)?.replace(/^[*_\s]+|[*_\s]+$/g, '') || undefined;
 }
 
 function labelled(text: string, names: string): string | undefined {
@@ -234,6 +236,26 @@ function extractAmenities(raw: string): string[] {
   return AMENITY_PATTERNS.filter(([re]) => re.test(text)).map(([, label]) => label);
 }
 
+/** "5 minutes from downtown", "a 200 metros del subte" */
+const DISTANCE = /\d[^\S\n]*(?:min\p{L}*|m|mts?|metros?|meters?|kms?|miles?|cuadras?|quadras?|blocks?)(?!\p{L})/iu;
+
+/** "Excelente ubicación: ..." is a sentence, "Nosso endereço: ..." the office. */
+const NOT_A_LABEL =
+  '(?<!(?:excelente|inmejorable|[óo]tima|[óo]ptima|privilegiada|great|prime|excellent|perfect|nosso|nuestra|our|office)[^\\S\\n])';
+/** The address under the name of an agency is where the agency is. */
+const OFFICE_ADDRESS =
+  /^[^\n:]{0,60}(?<!\p{L})(?:inmobiliaria|imobili[áa]ri[ao]s?|im[óo]veis|propiedades|bienes ra[ií]ces|realty|estate agents?)(?!\p{L})[^\n:]{0,60}\n+[^\S\n]*(?:address|direcci[óo]n|endere[çc]o)[^\S\n]*:[^\n]*$/gimu;
+const ON_REQUEST = /^(?:a |para |sob )?(?:consult\p{L}*|confirmar|on request|upon request|ask|tbd|n\/a)(?!\p{L})[^\d]*$/iu;
+/** "Localização: excelente, próximo a escolas" */
+const SALES_TALK =
+  /^(?:a )?(?:excelente|inmejorable|[óo]tim[ao]|[óo]ptim[ao]|privilegiad[ao]|great|prime|excellent|perfect|pr[óo]xim[ao]|pertinho|perto|cerca|cercan[ao]|close|near|rua tranquila|calle tranquila|tranquil[ao]|central[ií]sim[ao]|consultar|confirmar|on request)(?!\p{L})/iu;
+
+/** A model may answer with the heading: a street in the text says more. */
+function betterAddress(model: string | undefined, own: string | undefined, market?: string | null): string | undefined {
+  if (!model) return own;
+  return own && !isStreet(model, market) && isStreet(own, market) ? own : model;
+}
+
 /**
  * Deterministic $0 regex parser for pasted listing text (EN / ES / PT).
  * Guarantees a 1-click $0 import path even for WAF-blocked portals and
@@ -260,7 +282,10 @@ export function parseListingTextRegex(
       counts,
       'bed(?:room)?s?|bdrms?|bhk|br|bds?|dorm(?:it[óo]rio)?s?|rec[áa]maras?|recs?|hab(?:s|itaci[óo]n|itaciones)?|quartos?',
     ) ?? extractCount(counts, 'su[íi]tes?');
-  const baths = countWithHalves(counts, 'bath(?:room)?s?|ba|ba[ñn]os?|banheiros?');
+  const baths =
+    countWithHalves(counts, 'bath(?:room)?s?|ba|ba[ñn]os?|banheiros?') ??
+    // "2 wc" next to "2 baños" are toilets; by themselves they are the bathrooms.
+    extractCount(counts, 'wcs?');
   const parkingSpots = extractCount(
     counts,
     '(?:car )?(?:parking|garages?)|car spaces?|garajes?|garagem|garagens|cocheras?|vagas?|estacionamientos?|caj[óo]n(?:es)?',
@@ -275,25 +300,40 @@ export function parseListingTextRegex(
     .find((area) => area != null && area >= 5);
   const amenities = extractAmenities(text);
 
-  const labeledAddress = labelled(text, 'location|address|ubicaci[óo]n|direcci[óo]n|endere[çc]o|localiza[çc][ãa]o');
+  const labelledPlace = (names: string) => {
+    const value = labelled(text.replace(OFFICE_ADDRESS, ''), `${NOT_A_LABEL}(?:${names})`);
+    return value && withoutSentence(value, market);
+  };
+  const givenAddress = labelledPlace('address|direcci[óo]n|endere[çc]o');
+  const labeledAddress = givenAddress && ON_REQUEST.test(givenAddress) ? undefined : givenAddress;
+  const labeledLocation = labelledPlace('location|ubicaci[óo]n|localiza[çc][ãa]o');
   const labeledNeighborhood = labelled(text, 'neighbou?rhood|barrio|bairro|colonia');
   // A pin says where, but not whether that is a street or a neighborhood.
-  const pinned = valueAfter(text, '📍(?![^\\n:]*:)');
+  const pinned = valueAfter(text, '📍(?![^\\n:]*:)')?.split(/\s*\p{Extended_Pictographic}/u)[0]?.trim();
+  const pinnedStreet = pinned != null && isStreet(pinned, market);
   const neighborhood =
     labeledNeighborhood ??
     text.match(INLINE_PLACE)?.[1] ??
-    (pinned && !/\d/.test(pinned) ? pinned : undefined);
-  const firstLine = lines[0]?.slice(0, 120);
-  const title =
-    firstLine ||
-    [
-      propertyType ? propertyType[0]!.toUpperCase() + propertyType.slice(1) : 'Property',
-      neighborhood ? `in ${neighborhood}` : '',
-    ]
-      .filter(Boolean)
-      .join(' ');
+    (pinned && !pinnedStreet && !/\d/.test(pinned) ? pinned : undefined);
 
-  const address = labeledAddress ?? pinned ?? labeledNeighborhood ?? firstLine ?? 'Unknown address';
+  const found = findStreet(lines, { place: neighborhood, market });
+  // "Location: Palermo" says less than a street, and "5 minutes from downtown" is no address.
+  const isPlace = (place: string | undefined) => place && !DISTANCE.test(place) && !SALES_TALK.test(place);
+  const street =
+    labeledAddress ??
+    [labeledLocation, pinned].find((place) => place && isStreet(place, market)) ??
+    found ??
+    [labeledLocation, pinned].find((place) => isPlace(place) && /\d/.test(place!));
+  const firstLine = lines[0]?.slice(0, 120);
+  const address =
+    street ?? [labeledLocation, pinned].find(isPlace) ?? labeledNeighborhood ?? firstLine ?? 'Unknown address';
+  // Title and description are public, the street may not be.
+  const title = street ? headingWithoutStreet(lines, street).slice(0, 120) : (firstLine ?? 'Property');
+
+  const fees = readFees(text, market).flatMap(({ key, cadence, value, mark }) => {
+    const feeCurrency = resolveCurrency(mark, text, market);
+    return feeCurrency ? [{ key, cadence, amountCents: Math.round(value * 100), currency: feeCurrency }] : [];
+  });
 
   return normalizeListing({
     source: 'paste_text',
@@ -309,7 +349,8 @@ export function parseListingTextRegex(
     m2,
     parkingSpots,
     amenities: amenities.length > 0 ? amenities : undefined,
-    descriptionLong: text.length > 0 ? text.slice(0, 4000) : undefined,
+    fees: fees.length > 0 ? fees : undefined,
+    descriptionLong: (street ? withoutStreet(text, street) : text).slice(0, 4000) || undefined,
     photos: [],
   });
 }
@@ -389,12 +430,19 @@ export async function parseListingText(
       : regexListing.amenities;
 
     const modelArea = area(parsed.m2);
+    const address = betterAddress(str(parsed.address), regexListing.address, opts.market);
+    // The street may be the parser's, the model's, or both. The first line is none.
+    const streets = [address, regexListing.address].filter(
+      (a) => a != null && /\d/.test(a) && !DISTANCE.test(a) && (isStreet(a, opts.market) || (a === str(parsed.address) && !describesHome(a))),
+    );
+    const keepPrivate = (public_: string | undefined) =>
+      streets.reduce((text, street) => text && withoutStreet(text, street!), public_) || undefined;
 
     return {
       listing: normalizeListing({
         source: 'paste_text',
-        title: str(parsed.title) ?? regexListing.title,
-        address: str(parsed.address) ?? regexListing.address,
+        title: keepPrivate(str(parsed.title)) ?? keepPrivate(regexListing.title) ?? '',
+        address,
         neighborhood: str(parsed.neighborhood) ?? regexListing.neighborhood,
         propertyType,
         operationType,
@@ -412,7 +460,8 @@ export async function parseListingText(
           (modelArea && isOfferedArea(text, propertyType === 'land', modelArea) ? modelArea : undefined),
         parkingSpots: num(parsed.parkingSpots) ?? regexListing.parkingSpots,
         amenities: amenities && amenities.length > 0 ? amenities : undefined,
-        descriptionLong: str(parsed.descriptionLong) ?? regexListing.descriptionLong,
+        fees: regexListing.fees,
+        descriptionLong: keepPrivate(str(parsed.descriptionLong) ?? regexListing.descriptionLong),
         photos: [],
       }),
       extractionMethod: 'llm',

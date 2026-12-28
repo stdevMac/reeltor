@@ -201,7 +201,7 @@ describe('parseListingText (Paste Listing Text $0 regex + structured LLM)', () =
       llm: fakeLlm,
     });
     expect(res.extractionMethod).toBe('llm');
-    expect(res.listing.title).toBe('Modern Loft at 123 Maple St');
+    expect(res.listing.title).toBe('Modern Loft');
     expect(res.listing.priceCents).toBe(32_000_000);
     expect(res.listing.neighborhood).toBe('Demo District');
     expect(res.listing.m2).toBe(88);

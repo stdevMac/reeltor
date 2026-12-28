@@ -58,7 +58,7 @@ Terraza y parrilla propia`,
 Exp. $120.000. Alquiler $750.000
 2 dormitorios, 1 baño, 58 m²
 Requisitos: garantía propietaria y depósito $750.000`,
-    { address: 'Alquiler departamento México 1200, Monserrat', price: 750000, currency: 'ARS', operationType: 'rent', propertyType: 'apartment', beds: 2, baths: 1, m2: 58 },
+    { address: 'México 1200', price: 750000, currency: 'ARS', operationType: 'rent', propertyType: 'apartment', beds: 2, baths: 1, m2: 58 },
   ],
   [
     'AR holiday let', 'AR',
@@ -141,7 +141,7 @@ List price: $725,000
 4 beds, 2.5 baths, 2,150 sqft, 2-car garage
 Built in 1998. HOA $350/mo. Property tax: $9,400/yr
 Pool and grill area`,
-    { address: 'FOR SALE: 1420 Elm St, Austin, TX 78704', price: 725000, currency: 'USD', operationType: 'sale', beds: 4, baths: 2.5, m2: 199.74, parkingSpots: 2, amenities: ['Pool', 'BBQ'] },
+    { address: '1420 Elm St, Austin, TX 78704', price: 725000, currency: 'USD', operationType: 'sale', beds: 4, baths: 2.5, m2: 199.74, parkingSpots: 2, amenities: ['Pool', 'BBQ'] },
   ],
   [
     'US rental, HOA words first', 'US',
@@ -283,7 +283,7 @@ Entrega diciembre 2026. Apartado $20,000`,
 $515,000
 27 Maple Ave, Portland, OR 97201
 Built 1956. Lot size: 5,000 sq ft. Open house Sat 12-2.`,
-    { address: '3 Bed | 2 Bath | 1,640 Sq Ft', price: 515000, currency: 'USD', beds: 3, baths: 2, m2: 152.36 },
+    { address: '27 Maple Ave, Portland, OR 97201', price: 515000, currency: 'USD', beds: 3, baths: 2, m2: 152.36 },
   ],
   [
     'ES penthouse', 'ES',
@@ -304,7 +304,7 @@ Asking price: AED 3.2M
     `Departamento en venta en Punta del Este
 Precio: a consultar
 Avda. Gorlero 800, 2 dormitorios, 2 baños, 85 m2, piscina`,
-    { address: 'Departamento en venta en Punta del Este', neighborhood: 'Punta del Este', operationType: 'sale', propertyType: 'apartment', beds: 2, baths: 2, m2: 85, amenities: ['Pool'] },
+    { address: 'Avda. Gorlero 800', neighborhood: 'Punta del Este', operationType: 'sale', propertyType: 'apartment', beds: 2, baths: 2, m2: 85, amenities: ['Pool'] },
   ],
 ];
 
@@ -484,7 +484,9 @@ describe('whole pasted listings', () => {
       amenities: l.amenities,
     };
     expect(found).toEqual(fields);
-    expect(l.title).toBe(text.split('\n')[0]);
+    // A street on the first line stays out of the public title.
+    const first = text.split('\n')[0]!;
+    expect(l.title ?? '').toBe(/Elm St|Harbor Dr/.test(first) ? '' : first.replace(' México 1200', ''));
   });
 });
 
