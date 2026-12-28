@@ -79,6 +79,8 @@ docker compose exec -T worker \
   until the next month (UTC). Raise or clear caps you set only as a trial.
 - Spanish and Portuguese listings that had "Terraza" or "Terraço" ticked keep it as a
   terrace. The rooftop button is now called "Rooftop" there.
+- **Listing videos need less memory.** On 1.4.0 and older, a render could outgrow the
+  worker's 768 MB limit and end as *Failed*. Create those videos again after upgrading.
 
 ## Rolling Back a Release
 

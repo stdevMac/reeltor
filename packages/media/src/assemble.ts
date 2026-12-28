@@ -4,8 +4,9 @@ import { accessSync, constants as fsConstants, existsSync } from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 import { snapToBeat } from './music';
+import { DECODE_LIMITS, ENCODE_LIMITS, FILTER_LIMITS } from './ffmpeg-memory';
 import { buildAudioFilter } from './audio-filter';
 import { renderClosingCardPng } from './closing-card';
 import {
@@ -362,14 +363,15 @@ export function totalWithCard(bodyDuration: number): number {
 export function buildXfadeChain(
   clipDurations: number[],
   beatTimestamps?: number[],
-): { finalLabel: string; segments: string[]; duration: number } {
+): { finalLabel: string; segments: string[]; duration: number; offsets: number[] } {
   if (clipDurations.length === 0) {
     throw new Error('buildXfadeChain: no clips');
   }
   if (clipDurations.length === 1) {
-    return { finalLabel: '0:v', segments: [], duration: clipDurations[0]! };
+    return { finalLabel: '0:v', segments: [], duration: clipDurations[0]!, offsets: [] };
   }
   const segments: string[] = [];
+  const offsets: number[] = [];
   let prevLabel = '0:v';
   let cumulative = clipDurations[0]!;
   for (let i = 1; i < clipDurations.length; i++) {
@@ -389,10 +391,44 @@ export function buildXfadeChain(
     segments.push(
       `[${prevLabel}][${i}:v]xfade=transition=${TRANSITION_NAME}:duration=${TRANSITION_SECONDS}:offset=${offset.toFixed(3)}[${out}]`,
     );
+    offsets.push(offset);
     prevLabel = out;
     cumulative = offset + clipDurations[i]!;
   }
-  return { finalLabel: prevLabel, segments, duration: cumulative };
+  return { finalLabel: prevLabel, segments, duration: cumulative, offsets };
+}
+
+const BODY_FPS = 30;
+
+/** One piece of the body: clip `index`, faded in over the end of the clip before. */
+export interface BodyPiece {
+  index: number;
+  /** Where the fade starts in the clip before. Undefined for the first clip. */
+  previousFrom?: number;
+  frames: number;
+}
+
+/**
+ * Cut the crossfaded body into one piece per clip, so that ffmpeg opens two clips
+ * at a time and not all of them: every open clip costs about 50 MB. The pieces
+ * follow the offsets of `buildXfadeChain` and add up to the same frames. Null when
+ * a fade would start before the last one ends, which only the chain can draw.
+ */
+export function bodyPieces(offsets: number[], duration: number): BodyPiece[] | null {
+  const starts = [0, ...offsets];
+  const at = (seconds: number) => Math.round(seconds * BODY_FPS);
+  const pieces: BodyPiece[] = [];
+  for (let i = 0; i < starts.length; i++) {
+    const start = starts[i]!;
+    const end = starts[i + 1] ?? duration;
+    if (end - start < TRANSITION_SECONDS) return null;
+    pieces.push({
+      index: i,
+      previousFrom: i === 0 ? undefined : start - starts[i - 1]!,
+      frames: at(end) - at(start),
+    });
+  }
+  return pieces;
 }
 
 const ASPECTS: ClosingAspect[] = ['16:9', '9:16', '1:1'];
@@ -484,7 +520,93 @@ export async function assemble(inputs: AssembleInputs): Promise<AssembleOutputs>
         finalLabel: label,
         segments: xfadeSegments,
         duration,
+        offsets,
       } = buildXfadeChain(clipDurations, inputs.beatTimestamps);
+
+      const encode = [
+        '-an',
+        '-c:v',
+        'libx264',
+        ...ENCODE_LIMITS,
+        '-preset',
+        'medium',
+        '-crf',
+        '20',
+        '-r',
+        String(BODY_FPS),
+        '-pix_fmt',
+        'yuv420p',
+      ];
+      // D2 (provenance): carry input container metadata through instead of
+      // scrubbing it, and affirmatively label the output as AI-generated when
+      // produced by a generative model.
+      const comment =
+        inputs.generative !== false
+          ? 'comment=AI-generated video (Realtor — google/veo)'
+          : 'comment=Listing video (Realtor)';
+
+      const pieces = clips.length > 1 ? bodyPieces(offsets, duration) : null;
+      if (pieces) {
+        const piecePaths: string[] = [];
+        for (const { index, previousFrom, frames } of pieces) {
+          const piecePath = `${outPath}.${index}.mp4`;
+          const args: string[] = [];
+          if (previousFrom !== undefined) {
+            args.push(
+              ...DECODE_LIMITS,
+              '-ss',
+              previousFrom.toFixed(3),
+              '-i',
+              clips[index - 1]!,
+            );
+          }
+          args.push(...DECODE_LIMITS, '-i', clips[index]!);
+          const clipIdx = previousFrom === undefined ? 0 : 1;
+          const parts = [`[${clipIdx}:v]fps=${BODY_FPS}[clip]`];
+          let label = 'clip';
+          if (previousFrom !== undefined) {
+            // The last frame is held in case the clip ends a frame early.
+            parts.push(
+              `[0:v]fps=${BODY_FPS},tpad=stop_mode=clone:stop_duration=${TRANSITION_SECONDS}[before]`,
+              `[before][clip]xfade=transition=${TRANSITION_NAME}:duration=${TRANSITION_SECONDS}:offset=0[faded]`,
+            );
+            label = 'faded';
+          }
+          if (bakeLegacyOverlay) {
+            args.push('-i', overlayPath);
+            parts.push(`[${label}][${clipIdx + 1}:v]overlay=0:0,format=yuv420p[v]`);
+          } else {
+            parts.push(`[${label}]format=yuv420p[v]`);
+          }
+          args.push(...FILTER_LIMITS, '-filter_complex', parts.join(';'), '-map', '[v]');
+          args.push(...encode, '-frames:v', String(frames), piecePath);
+          await runFfmpegArgs(args);
+          piecePaths.push(piecePath);
+        }
+        const listPath = `${outPath}.txt`;
+        await writeFile(listPath, piecePaths.map((p) => `file '${basename(p)}'\n`).join(''));
+        await runFfmpegArgs([
+          '-f',
+          'concat',
+          '-safe',
+          '0',
+          '-i',
+          listPath,
+          '-i',
+          clips[0]!,
+          '-map',
+          '0:v',
+          '-c',
+          'copy',
+          '-map_metadata',
+          '1',
+          '-metadata',
+          comment,
+          outPath,
+        ]);
+        await Promise.all(piecePaths.map((p) => rm(p, { force: true })));
+        return duration;
+      }
 
       const overlayIdx = clips.length;
       const parts = [...xfadeSegments];
@@ -495,33 +617,10 @@ export async function assemble(inputs: AssembleInputs): Promise<AssembleOutputs>
         parts.push(`[${label}][${overlayIdx}:v]overlay=0:0,format=yuv420p[v]`);
       }
       const args: string[] = [];
-      for (const p of clips) args.push('-i', p);
+      for (const p of clips) args.push(...DECODE_LIMITS, '-i', p);
       if (bakeLegacyOverlay) args.push('-i', overlayPath);
-      args.push('-filter_complex', parts.join(';'));
-      args.push(
-        '-map',
-        '[v]',
-        '-an',
-        '-c:v',
-        'libx264',
-        '-preset',
-        'medium',
-        '-crf',
-        '20',
-        '-r',
-        '30',
-        '-pix_fmt',
-        'yuv420p',
-      );
-      // D2 (provenance): carry input container metadata through instead of
-      // scrubbing it, and affirmatively label the output as AI-generated when
-      // produced by a generative model.
-      args.push('-map_metadata', '0');
-      if (inputs.generative !== false) {
-        args.push('-metadata', 'comment=AI-generated video (Realtor — google/veo)');
-      } else {
-        args.push('-metadata', 'comment=Listing video (Realtor)');
-      }
+      args.push(...FILTER_LIMITS, '-filter_complex', parts.join(';'));
+      args.push('-map', '[v]', ...encode, '-map_metadata', '0', '-metadata', comment);
       args.push(outPath);
       await runFfmpegArgs(args);
       return duration;
@@ -604,7 +703,7 @@ export async function assemble(inputs: AssembleInputs): Promise<AssembleOutputs>
       const cardPath = join(work, `card_${aspect.replace(':', 'x')}.png`);
       if (cardPng) await writeFile(cardPath, cardPng);
 
-      const args: string[] = ['-i', bodyInputPath];
+      const args: string[] = [...DECODE_LIMITS, '-i', bodyInputPath];
       let idx = 1;
       let overlayIdx: number | undefined;
       const aspectOverlay = inputs.overlayForAspect?.[aspect];
@@ -673,8 +772,8 @@ export async function assemble(inputs: AssembleInputs): Promise<AssembleOutputs>
       });
       parts.push(...audio.segments);
 
-      args.push('-filter_complex', parts.join(';'));
-      args.push('-map', `[${videoLabel}]`, '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-r', '30', '-pix_fmt', 'yuv420p', '-movflags', '+faststart');
+      args.push(...FILTER_LIMITS, '-filter_complex', parts.join(';'));
+      args.push('-map', `[${videoLabel}]`, '-c:v', 'libx264', ...ENCODE_LIMITS, '-preset', 'medium', '-crf', '20', '-r', '30', '-pix_fmt', 'yuv420p', '-movflags', '+faststart');
       if (audio.hasAudio) {
         args.push('-map', '[a]', '-c:a', 'aac', '-b:a', '160k');
       } else {
