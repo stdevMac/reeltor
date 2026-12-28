@@ -513,24 +513,29 @@ describe('joining clips two at a time', () => {
   });
 
   it('keeps every frame of every clip in its place', async () => {
-    // Every frame is one step brighter than the last, so its brightness tells which it is.
+    // Every frame is a step brighter than the last, so its brightness tells which it is.
+    // The steps are wide: ffmpeg rounds differently on each kind of processor.
     const clip = join(work, 'steps.mp4');
     execFileSync(
       FFMPEG_PATH,
       [
         '-nostdin', '-y', '-f', 'lavfi',
-        '-i', "color=black:s=640x360:r=30:d=3,format=gray,geq=lum='30+2*N',format=yuv420p",
+        '-i', "color=black:s=1920x1080:r=30:d=1.5,format=gray,geq=lum='30+4*N',format=yuv420p",
         '-c:v', 'libx264', '-crf', '12', '-pix_fmt', 'yuv420p', clip,
       ],
       { stdio: 'ignore' },
     );
-    const brightness = (path: string) => [
-      ...execFileSync(FFMPEG_PATH, [
+    const PIXELS = 32 * 32;
+    const brightness = (path: string) => {
+      const raw = execFileSync(FFMPEG_PATH, [
         '-nostdin', '-v', 'error', '-i', path,
-        '-vf', 'scale=1:1:flags=area,format=gray', '-f', 'rawvideo', '-',
-      ]),
-    ];
-    const beats = [2.3];
+        '-vf', 'crop=32:32,format=gray', '-f', 'rawvideo', '-',
+      ]);
+      return Array.from({ length: raw.length / PIXELS }, (_, i) =>
+        raw.subarray(i * PIXELS, (i + 1) * PIXELS).reduce((sum, v) => sum + v, 0) / PIXELS,
+      );
+    };
+    const beats = [0.8];
     const { master16x9Path } = await assemble({
       clipPaths: [clip, clip, clip],
       overlayPng: Buffer.alloc(0),
@@ -541,14 +546,16 @@ describe('joining clips two at a time', () => {
 
     const source = brightness(clip);
     const joined = brightness(master16x9Path);
-    const { offsets, duration } = buildXfadeChain([3, 3, 3], beats);
+    const { offsets, duration } = buildXfadeChain([1.5, 1.5, 1.5], beats);
     expect(joined).toHaveLength(Math.round(duration * 30));
+    const closest = (value: number) =>
+      source.reduce((best, v, i) => (Math.abs(v - value) < Math.abs(source[best]! - value) ? i : best), 0);
     const starts = [0, ...offsets].map((offset) => Math.round(offset * 30));
     const misplaced = starts.flatMap((start, i) => {
       const wrong: number[] = [];
       // The first 15 frames of a later clip are the fade.
       for (let at = start + (i === 0 ? 0 : 15); at < (starts[i + 1] ?? joined.length); at++) {
-        if (Math.abs(joined[at]! - source[at - start]!) > 1) wrong.push(at);
+        if (closest(joined[at]!) !== at - start) wrong.push(at);
       }
       return wrong;
     });
