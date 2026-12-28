@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.5.0](https://github.com/stdevMac/reeltor/compare/v1.4.0...v1.5.0) (2026-12-28)
+
+
+### Features
+
+* **import:** read prices, sizes, rooms, addresses and fees from pasted listings in English, Spanish and Portuguese without an AI key ([61f9409](https://github.com/stdevMac/reeltor/commit/61f9409541898b4006a59383a5de0b74d04ba909))
+* save listing titles, sizes in square feet, half baths and terrace, patio and barbecue amenities (migration 0002) ([61f9409](https://github.com/stdevMac/reeltor/commit/61f9409541898b4006a59383a5de0b74d04ba909))
+* **team:** pausing leads now passes new buyers to a teammate, monthly limits per member are counted and enforced, and members are told about buyers passed to them ([61f9409](https://github.com/stdevMac/reeltor/commit/61f9409541898b4006a59383a5de0b74d04ba909))
+
+
+### Fixes
+
+* **assistant:** understand visits, reschedules, cancellations, media requests and budgets as buyers write them in three languages ([61f9409](https://github.com/stdevMac/reeltor/commit/61f9409541898b4006a59383a5de0b74d04ba909))
+* **auth:** open only the account with the same email on Google sign-in, and stop strangers from locking an agent out ([61f9409](https://github.com/stdevMac/reeltor/commit/61f9409541898b4006a59383a5de0b74d04ba909))
+* **booking:** keep visits, reminders and calendars right when leads, listings or agents change ([61f9409](https://github.com/stdevMac/reeltor/commit/61f9409541898b4006a59383a5de0b74d04ba909))
+* **deploy:** make install, upgrade, backup and restore safer, and report failed backups ([61f9409](https://github.com/stdevMac/reeltor/commit/61f9409541898b4006a59383a5de0b74d04ba909))
+* **marketing:** say each price once, use the brokerage logo, and keep posts about the agent free of invented listings ([61f9409](https://github.com/stdevMac/reeltor/commit/61f9409541898b4006a59383a5de0b74d04ba909))
+* **messaging:** answer buyers from the right agent and WhatsApp number, keep open questions under Needs agent, and fall back to email when a chat channel is down ([61f9409](https://github.com/stdevMac/reeltor/commit/61f9409541898b4006a59383a5de0b74d04ba909))
+* **privacy:** keep hidden addresses, prices and private phone numbers out of pages, videos, posts, links and photo location data ([61f9409](https://github.com/stdevMac/reeltor/commit/61f9409541898b4006a59383a5de0b74d04ba909))
+* **security:** a message of repeated words can no longer freeze the assistant ([61f9409](https://github.com/stdevMac/reeltor/commit/61f9409541898b4006a59383a5de0b74d04ba909))
+* **web:** keep what was typed when a form is refused or the connection drops, and fit the public pages on small phones ([61f9409](https://github.com/stdevMac/reeltor/commit/61f9409541898b4006a59383a5de0b74d04ba909))
+
 ## [1.4.0](https://github.com/stdevMac/reeltor/compare/v1.3.0...v1.4.0) (2026-12-27)
 
 
