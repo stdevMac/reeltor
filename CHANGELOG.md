@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.2](https://github.com/stdevMac/reeltor/compare/v1.5.1...v1.5.2) (2026-12-28)
+
+
+### Fixes
+
+* **imports:** read street lines without a label in pasted ads and keep them out of public text ([1648144](https://github.com/stdevMac/reeltor/commit/1648144801a4f258e46e36971fc254a4e5e63ad8))
+
 ## [1.5.1](https://github.com/stdevMac/reeltor/compare/v1.5.0...v1.5.1) (2026-12-28)
 
 
