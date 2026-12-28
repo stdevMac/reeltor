@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.1](https://github.com/stdevMac/reeltor/compare/v1.5.0...v1.5.1) (2026-12-28)
+
+
+### Fixes
+
+* **media:** render listing videos within the worker's default memory limit ([dca9a16](https://github.com/stdevMac/reeltor/commit/dca9a1698d449316d83bebd81be3446b798508b6))
+
 ## [1.5.0](https://github.com/stdevMac/reeltor/compare/v1.4.0...v1.5.0) (2026-12-28)
 
 
