@@ -19,3 +19,4 @@ allow	sentry	FSL-1.1-Apache-2.0	Optional build-time source-map upload CLI pulled
 allow	lightningcss*	MPL-2.0	CSS transformer used unmodified at build time; MPL-2.0 file-level scope.
 allow	@parcel/watcher*	MIT	Optional filesystem watcher.
 allow	geist	SIL OPEN FONT LICENSE	Geist typeface (SIL OFL 1.1) bundled as UI font by Next.js frontend.
+allow	geist	OFL-1.1	Geist typeface (SIL OFL 1.1) bundled as UI font by Next.js frontend.

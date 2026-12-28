@@ -22,12 +22,13 @@ it('keeps what was typed when the save is refused, and says why each time', asyn
     root.render(
       <SaveForm action={action} messages={{ invalid_phone: 'Wrong phone', generic: 'Not saved' }}>
         <input name="phone" defaultValue="old" />
+        <button>Save</button>
       </SaveForm>,
     ),
   );
   const input = host.querySelector('input')!;
   const form = host.querySelector('form')!;
-  const save = () => act(async () => form.requestSubmit());
+  const save = () => act(async () => form.requestSubmit(host.querySelector('button')!));
 
   for (const typed of ['1', '2']) {
     input.value = typed;
