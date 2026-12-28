@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1.7
-# Multi-arch Node 22 LTS image for reeltor-web (linux/amd64, linux/arm64).
+# Multi-arch Node 26 LTS image for reeltor-web (linux/amd64, linux/arm64).
 # Zero build-time NEXT_PUBLIC_* or secret ENVs: one published image serves any
 # domain with runtime configuration via environment variables and encrypted DB
 # instance_settings. Dependabot tracks base image updates.
 
-FROM node:22-alpine AS deps
+FROM node:26-alpine AS deps
 RUN apk upgrade --no-cache && apk add --no-cache libc6-compat
-RUN corepack enable
+RUN npm install -g corepack@0.34.6 && corepack enable
 WORKDIR /repo
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
@@ -59,7 +59,7 @@ RUN DATABASE_URL=postgres://placeholder:placeholder@localhost:5432/placeholder \
 # Loaded at runtime by the text renderer; a missing file only shows up later.
 RUN find apps/web/.next/standalone -name hb.wasm | grep -q .
 
-FROM node:22-alpine AS runner
+FROM node:26-alpine AS runner
 WORKDIR /app
 
 # HOSTNAME=0.0.0.0 ensures Next standalone listens on all container interfaces

@@ -125,7 +125,7 @@ packages/media/assets/music/LICENSES.md.
 Container Base Images and Worker OS Packages
 ===============================================================================
 
-The published container images build on official node:22-alpine base images.
+The published container images build on official node:26-alpine base images.
 Operating-system packages installed inside those images remain under their own
 licences, available from Alpine Linux (https://pkgs.alpinelinux.org/).
 

@@ -51,7 +51,7 @@ Enforced by `bash scripts/licenses/check.sh` and `scripts/licenses/pnpm-licenses
   `@sentry/cli*` (`FSL-1.1`). See `docs/licensing/THIRD_PARTY_LICENSES.md` and
   `NOTICE`.
 - **Container runtime**: `reeltor-web` and `reeltor-worker` run on
-  `node:22-alpine`. `reeltor-worker` installs Alpine's `/usr/bin/ffmpeg` OS
+  `node:26-alpine`. `reeltor-worker` installs Alpine's `/usr/bin/ffmpeg` OS
   binary invoked strictly over a process boundary (`execFile`).
 
 ## Patched dependencies

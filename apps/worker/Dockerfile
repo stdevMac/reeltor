@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Multi-arch Node 22 LTS image for reeltor-worker (linux/amd64, linux/arm64).
+# Multi-arch Node 26 LTS image for reeltor-worker (linux/amd64, linux/arm64).
 # Runs the consolidated BullMQ worker (media, imports, notifications, cron
 # scheduler, and optional messaging engine) AND serves as the one-shot runner
 # for database migrations (`migrate.ts up`), demo seeding, and admin CLI.
@@ -7,10 +7,10 @@
 # Default target (`runner`) ships NO Chromium (~450 MB saved). Operators who
 # explicitly opt in to headless browser scraping can build `--target runner-chromium`.
 
-FROM node:22-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /repo
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-RUN apk upgrade --no-cache && corepack enable
+RUN apk upgrade --no-cache && npm install -g corepack@0.34.6 && corepack enable
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml* tsconfig.base.json .npmrc ./
 COPY patches ./patches
@@ -47,7 +47,7 @@ RUN --mount=type=cache,id=reeltor-pnpm-store,target=/pnpm/store \
     && cp ./scripts/admin-cli.ts /prod/worker/scripts/admin-cli.ts
 
 # ── Default lean target (NO Chromium, ~450 MB smaller) ────────────────────────
-FROM node:22-alpine AS runner
+FROM node:26-alpine AS runner
 
 # Alpine ffmpeg provides xfade for Ken-Burns / AI video assembly.
 # Fonts: font-dejavu + font-noto (permissive font stack).
