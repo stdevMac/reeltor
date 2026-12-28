@@ -887,7 +887,7 @@ const QUOTE_STYLE =
   'margin: 0 0 16px; padding: 12px 14px; background:#f6f6f6; border-left: 3px solid #D6B062; border-radius: 4px; color:#222; white-space: pre-wrap;';
 
 /** How our messages to buyers end when an answer to them reaches somebody. */
-const REPLY_INVITATION = /\s*(?:Reply here|Respondé acá|Responda aqui)\s.*$/s;
+const REPLY_INVITATION = /(?<!\s)\s*(?:Reply here|Respondé acá|Responda aqui)\s.*$/s;
 
 /**
  * Build the locale-aware {subject, html} for the out-of-band escalation email.

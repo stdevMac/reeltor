@@ -29,7 +29,7 @@ export function passedOnUnansweredSql(): SQL<boolean> {
 
 /** "Gracias!", "ok", "👍": closes a chat and needs no answer. "??" does. */
 const CLOSING_WORDS =
-  '^[^?\\w]*((ok|okay|okey|dale|perfecto?|perfect|great|genial|listo|b[aá]rbaro|buen[ií]simo|excelente|got it|sounds good|combinado|beleza|[oó]timo|muchas|mil|muito|many|thanks|thank you|thx|gracias|obrigad[oa]|valeu|so much|very much|see you|nos vemos|hasta luego|at[eé] logo|un saludo|saludos|igualmente|chau|bye)[^?\\w]*)*$';
+  '^[^?\\w]*((ok|okay|okey|dale|perfecto?|great|genial|listo|b[aá]rbaro|buen[ií]simo|excelente|got it|sounds good|combinado|beleza|[oó]timo|muchas|mil|muito|many|thanks|thank you|thx|gracias|obrigad[oa]|valeu|so much|very much|see you|nos vemos|hasta luego|at[eé] logo|un saludo|saludos|igualmente|chau|bye)[^?\\w]*)*$';
 
 /**
  * The buyer wrote something that only the agent can answer, and nobody has. Not

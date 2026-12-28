@@ -363,7 +363,7 @@ function extractSignificantNumbers(text: string): Set<string> {
     const surrounding = foldText(text.slice(Math.max(0, start - 28), Math.min(text.length, end + 28)));
     let value: number;
 
-    if (/\d+[.,]\d{3}(?:[.,]\d{3})*/.test(raw)) {
+    if (/^\d+[.,]\d{3}(?:[.,]\d{3})*/.test(raw)) {
       value = Number(raw.replace(/[.,]/g, ''));
     } else {
       value = Number(raw.replace(',', '.'));
@@ -590,7 +590,11 @@ export function buildPrompt(input: PromptInputs): BuiltPrompt {
   }
   // The display name is buyer-controlled too and shares the BUYER label line, so
   // it is collapsed to one line before the labels are stripped.
-  const collapsedBuyerName = input.buyerName?.replace(/\s*\n\s*/g, ' ').trim();
+  const collapsedBuyerName = input.buyerName
+    ?.split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(' ');
   const safeBuyerName = collapsedBuyerName ? sanitizeBuyerText(collapsedBuyerName).trim() : null;
   const buyerLabel = safeBuyerName ? `BUYER (${safeBuyerName})` : 'BUYER';
   userParts.push(`${buyerLabel}: ${sanitizeBuyerText(input.buyerMessage)}`);

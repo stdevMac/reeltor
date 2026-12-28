@@ -35,6 +35,7 @@ const CANCELLED_ONSITE = /^(3|cancelled|canceled|cancelada|cancelado|cancelou|se
 
 /** Parse an agent's reply to the post-viewing prompt, or null to fall through. */
 export function parseOutcomeReply(text: string): ViewingOutcome | null {
+  if (text.length > 200) return null;
   const t = text.trim().replace(/\s+/g, ' ').replace(/[.!)]+$/, '');
   if (t.length === 0) return null;
   if (ATTENDED.test(t)) return 'attended';

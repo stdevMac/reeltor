@@ -289,8 +289,11 @@ const OPERATION_VALUES: Record<ChatLocale, Record<string, string>> = {
 };
 
 /** "Hola", "ok, gracias!": asks for nothing. */
-const PLEASANTRY =
-  /^(?:[^\p{L}\p{N}?]*(?:hola|buen(?:os|as)?|d[ií]as?|tardes?|noches?|hi|hello|hey|oi|ol[aá]|bom|boa|ok|okay|okey|dale|perfecto?|perfect|great|genial|listo|bueno|muchas|mil|muito|many|gracias|thanks|thank you|thx|obrigad[oa]|valeu|beleza|combinado|good (?:morning|evening|afternoon)))*[^\p{L}\p{N}?]*$/iu;
+const PLEASANT_WORDS =
+  /^(?:hola|buen(?:os|as|o)?|d[ií]as?|tardes?|noches?|hi|hello|hey|oi|ol[aá]|bom|boa|ok|okay|okey|dale|perfecto?|great|genial|listo|muchas|mil|muito|many|gracias|thanks|thank|you|thx|obrigad[oa]|valeu|beleza|combinado|good|morning|evening|afternoon)$/iu;
+/** Word by word: one pattern over the whole message takes for ever on some. */
+export const isPleasantry = (text: string): boolean =>
+  !text.includes('?') && (text.match(/[\p{L}\p{N}]+/gu) ?? []).every((word) => PLEASANT_WORDS.test(word));
 
 /**
  * `buildListingContext` writes English labels for the model. Without a model
@@ -515,7 +518,7 @@ export async function handleInbound(
     (input.hasVisitAhead || input.timesOffered) &&
     !hasAnswerableFactAsk(ownWords) &&
     !detectPhotoIntent(ownWords) &&
-    !PLEASANTRY.test(ownWords)
+    !isPleasantry(ownWords)
   ) {
     const reason = input.hasVisitAhead ? 'visit_change' : 'viewing_requested';
     return {
