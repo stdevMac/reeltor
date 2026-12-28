@@ -23,6 +23,17 @@ async function channelSpread(png: Buffer): Promise<number> {
     .reduce((max, channel) => Math.max(max, channel.max - channel.min), 0);
 }
 
+async function lowestRow(
+  png: Buffer,
+  matches: (r: number, g: number, b: number) => boolean,
+): Promise<number> {
+  const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  for (let i = data.length - 3; i >= 0; i -= 3) {
+    if (matches(data[i]!, data[i + 1]!, data[i + 2]!)) return Math.floor(i / 3 / info.width);
+  }
+  return -1;
+}
+
 const baseInput: Omit<MarketingPosterInput, 'heroPhoto'> = {
   lang: 'es',
   price: '$450,000',
@@ -57,6 +68,23 @@ describe('renderMarketingPoster', () => {
         expect(meta.width).toBe(ASPECT_DIMENSIONS[aspect].width);
         expect(meta.height).toBe(ASPECT_DIMENSIONS[aspect].height);
         expect(await channelSpread(png)).toBeGreaterThan(20);
+      });
+    }
+  }
+
+  // Same size and still colourful is not enough: the text renderer once laid the
+  // panel out below the frame, cutting the price off, with every check passing.
+  for (const template of templates) {
+    for (const aspect of aspects) {
+      it(`keeps the ${template} ${aspect} text panel inside the frame`, async () => {
+        const png = await renderMarketingPoster(
+          { ...baseInput, heroPhoto: await heroPhoto(), palette: { accent: '#ff00ff' } },
+          { template, aspect },
+        );
+        const { height } = ASPECT_DIMENSIONS[aspect];
+        const bottom = await lowestRow(png, (r, g, b) => r > 240 && g < 20 && b > 240);
+        expect(bottom).toBeGreaterThan(height / 2);
+        expect(bottom).toBeLessThan(height - 50);
       });
     }
   }

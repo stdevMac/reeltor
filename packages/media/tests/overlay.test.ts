@@ -17,6 +17,24 @@ describe('overlay', () => {
     expect(buf.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
   });
 
+  // The text renderer once laid the caption out below the frame, cutting the
+  // price off, while the image stayed the right size.
+  for (const aspect of ['16:9', '9:16', '1:1'] as const) {
+    it(`keeps the ${aspect} caption above the bottom margin`, async () => {
+      const buf = await renderOverlayPng(
+        { address: 'Av. Corrientes 1234', price: 'USD 350,000', beds: 3, baths: 2, sqm: 110 },
+        { aspect },
+      );
+      const { data, info } = await sharp(buf).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      let last = data.length - 1;
+      while (last > 0 && data[last]! < 20) last -= 4;
+      const bottom = Math.floor(last / 4 / info.width);
+      const zone = OVERLAY_SAFE_ZONES[aspect];
+      expect(bottom).toBeGreaterThan(zone.height / 3);
+      expect(bottom).toBeLessThan(zone.height - zone.paddingBottom);
+    });
+  }
+
   it('renders with optional brand name', async () => {
     const buf = await renderOverlayPng(
       { address: 'Test', price: 'USD 1' },
