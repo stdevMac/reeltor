@@ -85,8 +85,8 @@ See [`packages/media/assets/music/LICENSES.md`](../../packages/media/assets/musi
 
 | Image | Base | Notable OS Packages | Licence Notes |
 | --- | --- | --- | --- |
-| `reeltor-web` | `node:22-alpine` | Alpine musl base, `ca-certificates` | Standard Alpine OS packages (no GPL app code linked). |
-| `reeltor-worker` | `node:22-alpine` | `ffmpeg`, `ca-certificates`, `freetype`, `harfbuzz`, `font-dejavu` / `font-noto` | Alpine's `ffmpeg` package includes **GPL-3.0-or-later** components (`LICENSES/GPL-3.0.txt`). Realtor invokes `/usr/bin/ffmpeg` strictly as a distinct OS binary over a process boundary (`execFile`); no `libav*` library is linked into Realtor's Node.js code. Source is distributed by Alpine Linux (`aports/community/ffmpeg`). |
+| `reeltor-web` | `node:26-alpine` | Alpine musl base, `ca-certificates` | Standard Alpine OS packages (no GPL app code linked). |
+| `reeltor-worker` | `node:26-alpine` | `ffmpeg`, `ca-certificates`, `freetype`, `harfbuzz`, `font-dejavu` / `font-noto` | Alpine's `ffmpeg` package includes **GPL-3.0-or-later** components (`LICENSES/GPL-3.0.txt`). Realtor invokes `/usr/bin/ffmpeg` strictly as a distinct OS binary over a process boundary (`execFile`); no `libav*` library is linked into Realtor's Node.js code. Source is distributed by Alpine Linux (`aports/community/ffmpeg`). |
 | `postgres` | `postgres:16-alpine` | PostgreSQL 16 + `btree_gist` + `pg_trgm` | PostgreSQL License (permissive). |
 | `redis` | `redis:7-alpine` | Redis 7 | Upstream image terms; runs as an unmodified upstream container. |
 | `caddy` | `caddy:2-alpine` | Caddy 2 | Apache-2.0. |

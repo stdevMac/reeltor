@@ -114,11 +114,11 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: "26"
           package-manager-cache: false
 
       - name: Enable pnpm via Corepack
-        run: corepack enable && corepack prepare pnpm@9.6.0 --activate
+        run: npm install -g corepack@0.34.6 && corepack enable && corepack prepare pnpm@9.6.0 --activate
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -163,11 +163,11 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: "26"
           package-manager-cache: false
 
       - name: Enable pnpm via Corepack
-        run: corepack enable && corepack prepare pnpm@9.6.0 --activate
+        run: npm install -g corepack@0.34.6 && corepack enable && corepack prepare pnpm@9.6.0 --activate
 
       - name: Install ffmpeg and postgresql-client
         run: |
@@ -205,11 +205,11 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: "26"
           package-manager-cache: false
 
       - name: Enable pnpm via Corepack
-        run: corepack enable && corepack prepare pnpm@9.6.0 --activate
+        run: npm install -g corepack@0.34.6 && corepack enable && corepack prepare pnpm@9.6.0 --activate
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -263,11 +263,11 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: "26"
           package-manager-cache: false
 
       - name: Enable pnpm via Corepack
-        run: corepack enable && corepack prepare pnpm@9.6.0 --activate
+        run: npm install -g corepack@0.34.6 && corepack enable && corepack prepare pnpm@9.6.0 --activate
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -287,11 +287,11 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: "26"
           package-manager-cache: false
 
       - name: Enable pnpm via Corepack
-        run: corepack enable && corepack prepare pnpm@9.6.0 --activate
+        run: npm install -g corepack@0.34.6 && corepack enable && corepack prepare pnpm@9.6.0 --activate
 
       - name: gitleaks (full history)
         if: ${{ !cancelled() }}
