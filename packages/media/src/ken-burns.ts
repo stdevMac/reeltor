@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { FFMPEG_PATH, decorateFfmpegError } from './assemble';
+import { ENCODE_LIMITS } from './ffmpeg-memory';
 import { ASPECT_DIMENSIONS, type ClosingAspect } from './closing-templates';
 import type { Vibe } from './types';
 
@@ -220,6 +221,7 @@ export async function renderKenBurnsClip(
       String(totalFrames),
       '-c:v',
       'libx264',
+      ...ENCODE_LIMITS,
       '-preset',
       'fast',
       '-crf',

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { stat } from 'node:fs/promises';
 import { FFMPEG_PATH, probeClip, decorateFfmpegError } from './assemble';
+import { DECODE_LIMITS, ENCODE_LIMITS } from './ffmpeg-memory';
 
 const execFileAsync = promisify(execFile);
 
@@ -72,6 +73,7 @@ async function encode(
   const args = [
     '-nostdin',
     '-y',
+    ...DECODE_LIMITS,
     '-i',
     inputPath,
     '-t',
@@ -82,6 +84,7 @@ async function encode(
     // Main profile level 4.0 is what every WhatsApp client decodes in hardware.
     '-c:v',
     'libx264',
+    ...ENCODE_LIMITS,
     '-profile:v',
     'main',
     '-level',

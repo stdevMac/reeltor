@@ -15,6 +15,7 @@ import {
   CLOSING_CARD_SECONDS,
   totalWithCard,
   buildAspectVideoFilter,
+  bodyPieces,
   buildXfadeChain,
   selectXfadeCapableFfmpeg,
 } from '../src/assemble';
@@ -32,6 +33,7 @@ function decodesCleanly(path: string): boolean {
     return false;
   }
 }
+import { ENCODE_LIMITS } from '../src/ffmpeg-memory';
 import { renderOverlayPng } from '../src/overlay';
 import { renderBrandOverlayPng } from '../src/brand-overlay';
 import { renderClosingCardPng } from '../src/closing-card';
@@ -497,5 +499,65 @@ describe('buildXfadeChain beat snapping', () => {
     const chain = buildXfadeChain([5, 5, 5]);
     expect(offsets(chain.segments)).toEqual([4.5, 9]);
     expect(chain.duration).toBeCloseTo(14);
+  });
+});
+
+describe('joining clips two at a time', () => {
+  it('cuts one piece per clip that add up to the whole body', () => {
+    const { offsets, duration } = buildXfadeChain([5, 5, 5], [4.3, 8.7]);
+    const pieces = bodyPieces(offsets, duration)!;
+    expect(pieces.map((p) => p.frames)).toEqual([129, 132, 150]);
+    expect(pieces[1]!.previousFrom).toBeCloseTo(4.3);
+    expect(pieces[2]!.previousFrom).toBeCloseTo(4.4);
+    expect(bodyPieces([0.2, 0.4], 0.9)).toBeNull();
+  });
+
+  it('keeps every frame of every clip in its place', async () => {
+    // Every frame is one step brighter than the last, so its brightness tells which it is.
+    const clip = join(work, 'steps.mp4');
+    execFileSync(
+      FFMPEG_PATH,
+      [
+        '-nostdin', '-y', '-f', 'lavfi',
+        '-i', "color=black:s=640x360:r=30:d=3,format=gray,geq=lum='30+2*N',format=yuv420p",
+        '-c:v', 'libx264', '-crf', '12', '-pix_fmt', 'yuv420p', clip,
+      ],
+      { stdio: 'ignore' },
+    );
+    const brightness = (path: string) => [
+      ...execFileSync(FFMPEG_PATH, [
+        '-nostdin', '-v', 'error', '-i', path,
+        '-vf', 'scale=1:1:flags=area,format=gray', '-f', 'rawvideo', '-',
+      ]),
+    ];
+    const beats = [2.3];
+    const { master16x9Path } = await assemble({
+      clipPaths: [clip, clip, clip],
+      overlayPng: Buffer.alloc(0),
+      overlayForAspect: {},
+      beatTimestamps: beats,
+      generative: false,
+    } as unknown as Parameters<typeof assemble>[0]);
+
+    const source = brightness(clip);
+    const joined = brightness(master16x9Path);
+    const { offsets, duration } = buildXfadeChain([3, 3, 3], beats);
+    expect(joined).toHaveLength(Math.round(duration * 30));
+    const starts = [0, ...offsets].map((offset) => Math.round(offset * 30));
+    const misplaced = starts.flatMap((start, i) => {
+      const wrong: number[] = [];
+      // The first 15 frames of a later clip are the fade.
+      for (let at = start + (i === 0 ? 0 : 15); at < (starts[i + 1] ?? joined.length); at++) {
+        if (Math.abs(joined[at]! - source[at - start]!) > 1) wrong.push(at);
+      }
+      return wrong;
+    });
+    expect(misplaced).toEqual([]);
+    expect(decodesCleanly(master16x9Path)).toBe(true);
+  }, 120_000);
+
+  it('bounds the frames ffmpeg holds in memory whatever the host', () => {
+    expect(Number(ENCODE_LIMITS[1])).toBeLessThanOrEqual(4);
+    expect(ENCODE_LIMITS).toContain('rc-lookahead=10');
   });
 });
