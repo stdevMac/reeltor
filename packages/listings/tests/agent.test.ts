@@ -290,6 +290,27 @@ describe('agent profile service', () => {
     expect(row?.slug).toBe('lookup-test');
   });
 
+  it('keeps what a later save says nothing about', async () => {
+    const userId = await seedUser();
+    const first = {
+      slug: 'rerun',
+      displayName: 'Rerun',
+      bio: 'Ten years here',
+      licenseNumber: 'L-1',
+      instagramHandle: 'rerun',
+      businessHours: 'Mon-Fri',
+      timezone: 'America/New_York',
+      palette: { primary: '#112233' },
+    };
+    await upsertAgentProfile(userId, first);
+    // The interview's fields.
+    const row = await upsertAgentProfile(userId, {
+      slug: 'rerun', displayName: 'New name', city: 'Miami', languages: ['en'], market: 'US',
+    });
+    expect(row).toMatchObject({ ...first, displayName: 'New name', city: 'Miami' });
+    expect((await upsertAgentProfile(userId, { ...first, bio: '' })).bio).toBeNull();
+  });
+
   it('coerces empty bio to null', async () => {
     const userId = await seedUser();
     const row = await upsertAgentProfile(userId, {

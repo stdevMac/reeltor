@@ -1,3 +1,4 @@
+import { videoLabel, videoShareAddress } from '@/lib/video-label';
 import { eq, desc, and, sql } from 'drizzle-orm';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
@@ -14,6 +15,7 @@ import {
   jobSteps,
   resolveWorkspaceScope,
 } from '@reeltor/db';
+import { isPublicListingVisible } from '@reeltor/listings';
 import { ProgressTracker } from './_components/progress-tracker';
 import { VideoResult } from './_components/video-result';
 import { VideoReveal } from './_components/video-reveal';
@@ -36,19 +38,14 @@ export async function generateMetadata({
   const [row] = await db
     .select({
       metaAddress: sql<string | null>`${videos.listingMeta}->>'address'`,
-      listingAddressPublic: listings.addressPublicPart,
-      listingAddressFull: listings.addressFull,
+      listing: listings,
     })
     .from(videos)
     .leftJoin(listings, eq(listings.id, videos.listingId))
     .where(and(eq(videos.id, id), aggregateRecordPredicate(scope, videos)))
     .limit(1);
-  const address =
-    row?.metaAddress?.trim() ||
-    row?.listingAddressPublic ||
-    row?.listingAddressFull ||
-    null;
-  return { title: address ? `${address} · ${t('videos')}` : t('videos') };
+  const label = row ? videoLabel(row.metaAddress, row.listing) : '';
+  return { title: label ? `${label} · ${t('videos')}` : t('videos') };
 }
 
 
@@ -101,8 +98,7 @@ export default async function VideoDetailPage({
     db
       .select({
         video: videos,
-        listingAddressPublic: listings.addressPublicPart,
-        listingAddressFull: listings.addressFull,
+        listing: listings,
       })
       .from(videos)
       .leftJoin(listings, eq(listings.id, videos.listingId))
@@ -118,10 +114,6 @@ export default async function VideoDetailPage({
 
   if (!row) notFound();
   const video = row.video;
-  // Seeded and API-created videos carry no address in listingMeta; the
-  // linked listing still knows it.
-  const listingAddress = row.listingAddressPublic ?? row.listingAddressFull ?? null;
-
   const steps = await db
     .select()
     .from(jobSteps)
@@ -142,11 +134,15 @@ export default async function VideoDetailPage({
         .orderBy(desc(videos.createdAt))
     : [];
 
+  // The video page is only open while the listing is public.
+  const publicSlug =
+    row.listing && isPublicListingVisible(row.listing) ? video.publicSlug : null;
   const meta = video.listingMeta as unknown as ListingMeta | null;
-  const address = meta?.address?.trim() || listingAddress?.trim() || '';
+  const label = videoLabel(meta?.address, row.listing);
+  const shareAddress = videoShareAddress(meta?.address, row.listing, locale);
   // The celebration headline belongs to the reveal overlay; the page heading
   // is the property, or a neutral fallback when even the listing is gone.
-  const videoHeading = address || tGallery('untitled');
+  const videoHeading = label || tGallery('untitled');
 
   // Back link — present in every state (processing, ready, failed) so a user
   // is never stranded on the video page. When the source listing is gone
@@ -161,7 +157,7 @@ export default async function VideoDetailPage({
       className="mb-4 inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-neutral-400 transition-colors duration-150 ease-out hover:text-neutral-100"
     >
       <CaretLeft size={13} weight="bold" aria-hidden="true" />
-      {(video.listingId && address) || tCommon('back')}
+      {(video.listingId && label) || tCommon('back')}
     </Link>
   );
 
@@ -178,8 +174,8 @@ export default async function VideoDetailPage({
           videoId={video.id}
           status={video.status}
           completedAt={video.completedAt?.toISOString() ?? null}
-          address={address}
-          publicSlug={video.publicSlug}
+          address={shareAddress}
+          publicSlug={publicSlug}
           locale={locale}
           labels={{
             eyebrow: tReveal('eyebrow'),
@@ -202,9 +198,9 @@ export default async function VideoDetailPage({
         />
         <VideoResult
           videoId={video.id}
-          publicSlug={video.publicSlug}
+          publicSlug={publicSlug}
           listingId={video.listingId}
-          address={address}
+          address={shareAddress}
           showHeading={false}
           timeZone={timeZone}
           versionHistory={versionHistory.map((v) => ({
@@ -241,7 +237,7 @@ export default async function VideoDetailPage({
       {backLink}
       <ProgressTracker
       videoId={video.id}
-      address={address}
+      address={label}
       initialStatus={video.status}
       initialSteps={steps.map((s) => ({
         step: s.step,
@@ -275,7 +271,9 @@ export default async function VideoDetailPage({
         assembleDone: tProgress('assembleDone'),
         uploadRunning: tProgress('uploadRunning'),
         uploadDone: tProgress('uploadDone'),
-        canClose: tProgress('canClose'),
+        canClose: tProgress(
+          instance?.authProviders.email ? 'canClose' : 'canCloseNoEmail',
+        ),
         estimatedRemaining: tProgress('estimatedRemaining', { minutes: '{minutes}' }),
         statusUnavailable: tProgress('statusUnavailable'),
         refresh: tProgress('refresh'),

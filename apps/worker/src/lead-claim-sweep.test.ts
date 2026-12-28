@@ -18,6 +18,7 @@ describe('runLeadClaimSweep', () => {
       orgId: 'org-1',
       leadId: 'lead-1',
       assignedUserId: 'agent-1',
+      at: new Date('2026-07-01T12:00:00Z'),
     });
     expect(writeEvent).toHaveBeenCalledWith({
       leadId: 'lead-1',

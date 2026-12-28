@@ -1,10 +1,11 @@
 import { and, asc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import {
-  aggregateRecordPredicate,
+  conversations,
   db,
   listings,
   viewings,
   viewingStatusEnum,
+  visibleConversationsPredicate,
   type WorkspaceScope,
 } from '@reeltor/db';
 
@@ -147,12 +148,15 @@ export function groupByLocalDay<T extends { startAt: Date }>(
 
 export interface AgendaViewing {
   id: string;
+  userId: string;
   startAt: Date;
   endAt: Date;
   status: string;
   outcome: string | null;
   buyerName: string | null;
+  buyerJid: string | null;
   buyerWhatsappE164: string | null;
+  /** Null too when the thread is a teammate's and this user may not open it. */
   conversationId: string | null;
   listingId: string | null;
   listingLabel: string | null;
@@ -197,21 +201,30 @@ export async function loadAgenda(
   const query = db
     .select({
       id: viewings.id,
+      userId: viewings.userId,
       startAt: viewings.startAt,
       endAt: viewings.endAt,
       status: viewings.status,
       outcome: viewings.outcome,
       buyerName: viewings.buyerName,
+      buyerJid: viewings.buyerJid,
       buyerWhatsappE164: viewings.buyerWhatsappE164,
-      conversationId: viewings.conversationId,
+      conversationId: conversations.id,
       listingId: viewings.listingId,
-      listingLabel: sql<string | null>`COALESCE(${listings.addressPublicPart}, ${listings.addressFull})`,
+      listingLabel: sql<string | null>`COALESCE(${listings.title}, ${listings.addressPublicPart}, ${listings.addressFull})`,
     })
     .from(viewings)
     .leftJoin(listings, eq(listings.id, viewings.listingId))
+    .leftJoin(
+      conversations,
+      and(
+        eq(conversations.id, viewings.conversationId),
+        await visibleConversationsPredicate(scope),
+      ),
+    )
     .where(
       and(
-        aggregateRecordPredicate(scope, viewings),
+        await visibleConversationsPredicate(scope, viewings),
         inArray(viewings.status, statuses),
         gte(viewings.startAt, window.start),
         lt(viewings.startAt, window.end),

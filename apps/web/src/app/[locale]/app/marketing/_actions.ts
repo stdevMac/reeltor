@@ -1,5 +1,6 @@
 "use server";
 
+import { amenityLabels } from '@reeltor/i18n';
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import {
@@ -37,6 +38,7 @@ import {
   type MarketingGenerationProviderStage,
   type MarketingGenerationSettlementCallback,
   type MarketingPostPackage,
+  resolveBrandLogoKey,
   type WorkspaceScope,
 } from "@reeltor/db";
 import { publicListingTitle } from "@reeltor/listings/public-title";
@@ -108,6 +110,7 @@ export type GenerateError =
   | "listing_not_found"
   | "photo_not_found"
   | "no_photo"
+  | "no_public_photo"
   | "missing_required_field"
   | "invalid_template"
   | "invalid_aspect"
@@ -1193,12 +1196,14 @@ export async function generateMarketingPostAction(
           listing = currentListing?.isSample ? null : (currentListing ?? null);
           if (!listing) return { ok: false, error: "listing_not_found" };
 
-          const photos = await db
+          const allPhotos = await db
             .select()
             .from(listingPhotos)
             .where(eq(listingPhotos.listingId, listing.id))
             .orderBy(asc(listingPhotos.orderIndex));
-          if (photos.length === 0) return { ok: false, error: "no_photo" };
+          if (allPhotos.length === 0) return { ok: false, error: "no_photo" };
+          const photos = allPhotos.filter((p) => p.isPublic);
+          if (photos.length === 0) return { ok: false, error: "no_public_photo" };
 
           photo = selectMarketingHeroPhoto(photos, heroPhotoId);
           if (!photo) return { ok: false, error: "photo_not_found" };
@@ -1274,7 +1279,7 @@ export async function generateMarketingPostAction(
         const facts = listing ? publicFacts(listing) : null;
         const factsLabel = facts ? publicListingTitle(facts, lang) : undefined;
         const price = facts
-          ? formatPostPrice(facts.priceCents, facts.currency, lang)
+          ? formatPostPrice(facts.priceCents, facts.currency, lang, facts.operationType)
           : undefined;
         const areaUnit = getMarketProfile(
           listing?.market ?? profile?.market ?? null,
@@ -1282,9 +1287,10 @@ export async function generateMarketingPostAction(
         const stats = facts ? statsFromListing(facts, areaUnit) : undefined;
 
         let brandLogo: Buffer | undefined;
-        if (user.brandLogoR2Key) {
+        const brandLogoKey = await resolveBrandLogoKey(user.id);
+        if (brandLogoKey) {
           try {
-            brandLogo = await getObjectBuffer(user.brandLogoR2Key);
+            brandLogo = await getObjectBuffer(brandLogoKey);
           } catch {
             brandLogo = undefined;
           }
@@ -1310,8 +1316,9 @@ export async function generateMarketingPostAction(
           price,
           oldPrice: templateInputs.oldPrice,
           stats,
-          amenities:
-            (facts?.amenities as string[] | null | undefined) ?? undefined,
+          amenities: facts?.amenities
+            ? amenityLabels(facts.amenities, lang)
+            : undefined,
           toneSummary,
           agentFocus: profile?.focus ?? undefined,
           agentCity: profile?.city ?? undefined,
@@ -1412,7 +1419,12 @@ export async function generateMarketingPostAction(
                 await db
                   .select()
                   .from(listingPhotos)
-                  .where(eq(listingPhotos.listingId, listing.id))
+                  .where(
+                    and(
+                      eq(listingPhotos.listingId, listing.id),
+                      eq(listingPhotos.isPublic, true),
+                    ),
+                  )
                   .orderBy(asc(listingPhotos.orderIndex))
               ).map((p) => ({
                 id: p.id,

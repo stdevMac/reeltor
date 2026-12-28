@@ -7,9 +7,11 @@ import {
   db,
   leads,
   listings,
+  lockBuyers,
   lockWorkspaceTransition,
   messages,
   resolveWorkspaceScope,
+  touchLead,
   workspaceOrgId,
 } from '@reeltor/db';
 import type { Conversation } from '@reeltor/db';
@@ -124,6 +126,7 @@ async function createContactConversationInTransaction(
   } else {
     orgId = workspaceOrgId(await resolveWorkspaceScope(agent.userId, tx));
   }
+  await lockBuyers(tx, { orgId, userId: agent.userId });
   const conversationScope =
     orgId === null
       ? and(
@@ -280,20 +283,19 @@ async function createContactConversationInTransaction(
           eq(leads.userId, agent.userId),
           eq(leads.orgId, conversation.orgId),
         );
+  const activity = {
+    userId: agent.userId,
+    conversationId: conversation.id,
+    replaceThread: true,
+    now,
+  };
   const [existingLead] = await tx
-    .select({ id: leads.id })
+    .select()
     .from(leads)
     .where(and(leadIdentity, eq(leads.buyerJid, buyerJid)))
     .limit(1);
   if (existingLead) {
-    await tx
-      .update(leads)
-      .set({
-        conversationId: conversation.id,
-        lastUpdatedAt: now,
-        lastMessageAt: now,
-      })
-      .where(eq(leads.id, existingLead.id));
+    await touchLead(tx, existingLead, activity);
   } else {
     const [createdLead] = await tx
       .insert(leads)
@@ -302,21 +304,14 @@ async function createContactConversationInTransaction(
       .returning({ id: leads.id });
     if (!createdLead) {
       const [raceWinner] = await tx
-        .select({ id: leads.id })
+        .select()
         .from(leads)
         .where(and(leadIdentity, eq(leads.buyerJid, buyerJid)))
         .limit(1);
       if (!raceWinner) {
         throw new AssignedRecordCollisionError('lead', buyerJid);
       }
-      await tx
-        .update(leads)
-        .set({
-          conversationId: conversation.id,
-          lastUpdatedAt: now,
-          lastMessageAt: now,
-        })
-        .where(eq(leads.id, raceWinner.id));
+      await touchLead(tx, raceWinner, activity);
     }
   }
 

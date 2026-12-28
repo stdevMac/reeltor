@@ -1,22 +1,33 @@
-import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { leadBuyerName } from './lead-buyer-name';
+import { listingLabel } from '@/lib/listing-label';
+import {
+  containsFolded,
+  foldSearchText,
+  phoneSearchDigits,
+} from '@/lib/search-fold';
+import { and, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import {
   AssignedRecordCollisionError,
   actorRecordPredicate,
   aggregateRecordPredicate,
   conversations,
   db,
+  followMergedLead,
   leadVisibilityPredicate,
   leads,
   listings,
+  lockBuyers,
   lockWorkspaceTransition,
   messages,
   organizations,
   resolveWorkspaceScope,
+  visibleConversationsPredicate,
   workspaceOrgId,
   type Lead,
   type LeadPreferences,
   type LeadStage,
 } from '@reeltor/db';
+import { visibleMessageSql } from '@reeltor/db/message-kind';
 import { mergePreferences } from '@reeltor/conversation';
 
 export interface UpsertLeadInput {
@@ -134,15 +145,6 @@ function budgetSortValue(
   return typeof prefs?.budgetMaxUsd === 'number' ? prefs.budgetMaxUsd : null;
 }
 
-/** Escape LIKE/ILIKE metacharacters in a free-text token so a buyer searching
- * for "%" or "_" (or a stray backslash) gets a literal match instead of a
- * wildcard that floods the result with every lead. Backslash MUST be escaped
- * FIRST or it would double-escape the % / _ replacements (mirrors search.ts /
- * threads.ts). */
-function escapeLike(token: string): string {
-  return token.replace(/[\\%_]/g, (m) => `\\${m}`);
-}
-
 type BudgetComparator = 'around' | 'lte';
 type BudgetScope = 'usd' | 'workspace_or_usd';
 
@@ -232,12 +234,8 @@ const BUDGET_COMPARATOR_STOPWORDS = new Set([
 ]);
 
 function tokenizeLeadSearch(q: string): string[] {
-  return q
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .replace(/[’']/g, '')
-    .replace(/[^a-z0-9$%_\\.,+-]+/g, ' ')
+  return foldSearchText(q)
+    .replace(/[^\p{L}\p{M}\p{N}$%_\\.,+-]+/gu, ' ')
     .split(/\s+/)
     .map((t) => t.replace(/^[.,]+|[.,]+$/g, ''))
     .filter(Boolean);
@@ -298,7 +296,10 @@ function parseBudgetAmountToken(
   const hasNativeMarker =
     isBrazilianReal || /^(ars|brl|aed|mxn|eur)/.test(lower);
   const m = lower
-    .replace(/usd|u\$s|us\$|ars|brl|aed|mxn|eur|r\$|\$|,/g, '')
+    .replace(/usd|u\$s|us\$|ars|brl|aed|mxn|eur|r\$|\$/g, '')
+    // "250.000" and "250,000" are thousands; "1.5m" and "1,5m" are not.
+    .replace(/[.,](?=\d{3}(?!\d))/g, '')
+    .replace(',', '.')
     .match(/^(\d+(?:\.\d+)?)(k|m)?$/);
   if (!m) return null;
   const hasSuffix = m[2] === 'k' || m[2] === 'm';
@@ -360,7 +361,15 @@ function parseBedsCriterionAt(
 }
 
 export function parseLeadSearchQuery(q: string): ParsedLeadSearchQuery {
+  const phoneDigits = phoneSearchDigits(q);
+  if (phoneDigits) return { beds: [], budgets: [], textTokens: [phoneDigits] };
+
   const tokens = tokenizeLeadSearch(q);
+  // Only symbols, e.g. an emoji: search for them as typed instead of
+  // dropping the search and listing everyone.
+  if (tokens.length === 0 && q.trim()) {
+    return { beds: [], budgets: [], textTokens: [foldSearchText(q.trim())] };
+  }
   const parsed: ParsedLeadSearchQuery = {
     beds: [],
     budgets: [],
@@ -435,17 +444,22 @@ export async function upsertLead(input: UpsertLeadInput): Promise<Lead> {
     }
     const scope = await resolveWorkspaceScope(input.userId, tx);
     const orgId = conversation ? conversation.orgId : workspaceOrgId(scope);
+    await lockBuyers(tx, { orgId, userId: input.userId });
     const identity =
       orgId === null
         ? and(eq(leads.userId, input.userId), sql`${leads.orgId} IS NULL`)
         : and(eq(leads.userId, input.userId), eq(leads.orgId, orgId));
     // LE-2: read-then-merge so a follow-up extraction never erases a known
     // field or downgrades a qualified lead (mirrors wa-runner upsertLeadRow).
-    const [existing] = await tx
+    const [matched] = await tx
       .select()
       .from(leads)
       .where(and(identity, eq(leads.buyerJid, input.buyerJid)))
       .limit(1);
+    const existing = matched && (await followMergedLead(tx, matched));
+    if (existing && existing.userId !== input.userId) {
+      throw new AssignedRecordCollisionError('lead', input.buyerJid);
+    }
     if (!existing && orgId !== null) {
       const [sameTeamLead] = await tx
         .select({ id: leads.id })
@@ -463,8 +477,8 @@ export async function upsertLead(input: UpsertLeadInput): Promise<Lead> {
       : input.preferences;
     const mergedState: 'soft' | 'qualified' =
       existing?.state === 'qualified' ? 'qualified' : input.state;
-    // WS-6 / LS-1: keep lastMessageAt fresh so the temperature pill + recency
-    // sort reflect real activity (see lead-extractor.ts for the full rationale).
+    // lastMessageAt is left alone: importing a contact is not a message from
+    // them, and stamping it would label a whole address book "Hot".
     if (existing) {
       const [updated] = await tx
         .update(leads)
@@ -474,7 +488,6 @@ export async function upsertLead(input: UpsertLeadInput): Promise<Lead> {
           // An import carries no thread; keep the one the lead already has.
           conversationId: input.conversationId ?? existing.conversationId,
           lastUpdatedAt: now,
-          lastMessageAt: now,
         })
         .where(eq(leads.id, existing.id))
         .returning();
@@ -492,18 +505,18 @@ export async function upsertLead(input: UpsertLeadInput): Promise<Lead> {
         preferences: mergedPrefs,
         state: mergedState,
         lastUpdatedAt: now,
-        lastMessageAt: now,
       })
       .onConflictDoNothing()
       .returning();
     if (created) return created;
 
-    const [winner] = await tx
+    const [raceRow] = await tx
       .select()
       .from(leads)
       .where(and(identity, eq(leads.buyerJid, input.buyerJid)))
       .limit(1);
-    if (!winner) {
+    const winner = raceRow && (await followMergedLead(tx, raceRow));
+    if (!winner || winner.userId !== input.userId) {
       if (orgId !== null) {
         throw new AssignedRecordCollisionError('lead', input.buyerJid);
       }
@@ -519,7 +532,6 @@ export async function upsertLead(input: UpsertLeadInput): Promise<Lead> {
         state: winner.state === 'qualified' ? 'qualified' : input.state,
         conversationId: input.conversationId ?? winner.conversationId,
         lastUpdatedAt: now,
-        lastMessageAt: now,
       })
       .where(eq(leads.id, winner.id))
       .returning();
@@ -537,6 +549,7 @@ function mergeImportedPreferences(
   incoming: LeadPreferences,
 ): LeadPreferences {
   const merged = mergePreferences(existing, incoming);
+  if (incoming.name) merged.name = incoming.name;
   const added = incoming.agentNotes?.trim();
   const current = existing.agentNotes?.trim() ?? '';
   if (added && !current.includes(added)) {
@@ -640,14 +653,19 @@ export async function queryLeads(
     conds.push(budgetSearchCondition(budget, args.workspaceCurrency));
   }
   for (const token of search.textTokens) {
-    // Free-text token: match across buyerJid digits, buyerName, neighborhoods, notes.
-    const like = `%${escapeLike(token)}%`;
-    conds.push(sql`(
-      ${leads.buyerJid} ILIKE ${like}
-      OR ${conversations.buyerName} ILIKE ${like}
-      OR (${leads.preferences}->>'neighborhoods') ILIKE ${like}
-      OR (${leads.preferences}->>'notes') ILIKE ${like}
-    )`);
+    conds.push(
+      or(
+        containsFolded(leads.buyerJid, token),
+        containsFolded(leadBuyerName, token),
+        containsFolded(
+          sql`regexp_replace(${leads.preferences}->>'phone', '\\D', '', 'g')`,
+          token,
+        ),
+        ...['neighborhoods', 'notes', 'agentNotes'].map((key) =>
+          containsFolded(sql`(${leads.preferences}->>${key})`, token),
+        ),
+      )!,
+    );
   }
 
   // ---- Cursor (LS-7) ----
@@ -689,7 +707,7 @@ export async function queryLeads(
   const rows = await db
     .select({
       lead: leads,
-      buyerName: conversations.buyerName,
+      buyerName: leadBuyerName,
     })
     .from(leads)
     .leftJoin(conversations, eq(conversations.id, leads.conversationId))
@@ -757,7 +775,7 @@ export async function getLead(
 ): Promise<LeadRow | null> {
   const { predicate } = await leadScopePredicate(userId);
   const [row] = await db
-    .select({ lead: leads, buyerName: conversations.buyerName })
+    .select({ lead: leads, buyerName: leadBuyerName })
     .from(leads)
     .leftJoin(conversations, eq(conversations.id, leads.conversationId))
     .where(and(eq(leads.id, leadId), predicate));
@@ -774,9 +792,17 @@ export async function deleteLead(
   leadId: string,
 ): Promise<void> {
   const scope = await resolveWorkspaceScope(userId);
-  await db
-    .delete(leads)
-    .where(and(eq(leads.id, leadId), actorRecordPredicate(scope, leads)));
+  // The duplicates merged into it go too: without the lead they point to, they
+  // would show up again as open leads.
+  await db.execute(sql`
+    WITH RECURSIVE gone AS (
+      SELECT ${leads.id} AS id FROM ${leads}
+      WHERE ${and(eq(leads.id, leadId), actorRecordPredicate(scope, leads))}
+      UNION
+      SELECT dup.id FROM ${leads} AS dup JOIN gone ON dup.merged_into_lead_id = gone.id
+    )
+    DELETE FROM ${leads} WHERE ${leads.id} IN (SELECT id FROM gone)
+  `);
 }
 
 /**
@@ -790,7 +816,7 @@ export async function getLeadMessageCount(
   const [row] = await db
     .select({ value: count() })
     .from(messages)
-    .where(eq(messages.conversationId, conversationId));
+    .where(and(eq(messages.conversationId, conversationId), visibleMessageSql()));
   return row?.value ?? 0;
 }
 
@@ -809,9 +835,14 @@ export interface LeadEnrichment {
    *  distinguish AI outbound messages from human-agent sends so the preview
    *  can be labeled "Realtor AI:" instead of "You:". */
   lastMessageAiMeta: Record<string, unknown> | null;
+  lastMessageWaId: string | null;
+  /** False without a thread, or when it is a teammate's and the workspace
+   *  shows conversations to the assigned agent only. */
+  canOpenConversation: boolean;
 }
 
 export async function getLeadEnrichments(
+  userId: string,
   leadList: Lead[],
 ): Promise<Map<string, LeadEnrichment>> {
   const out = new Map<string, LeadEnrichment>();
@@ -821,6 +852,10 @@ export async function getLeadEnrichments(
     .map((l) => l.conversationId)
     .filter((id): id is string => id != null);
 
+  const visible = await visibleConversationsPredicate(
+    await resolveWorkspaceScope(userId),
+  );
+
   // Source listing per conversation
   const sourceRows =
     convIds.length === 0
@@ -829,12 +864,17 @@ export async function getLeadEnrichments(
           .select({
             conversationId: conversations.id,
             listingId: conversations.listingId,
+            title: listings.title,
             addressPublicPart: listings.addressPublicPart,
             addressFull: listings.addressFull,
+            visible: sql<boolean>`${visible}`,
           })
           .from(conversations)
           .leftJoin(listings, eq(listings.id, conversations.listingId))
           .where(inArray(conversations.id, convIds));
+  const visibleConvIds = sourceRows
+    .filter((r) => r.visible)
+    .map((r) => r.conversationId);
   const sourceByConv = new Map<
     string,
     { id: string | null; label: string | null }
@@ -842,30 +882,37 @@ export async function getLeadEnrichments(
   for (const r of sourceRows) {
     sourceByConv.set(r.conversationId, {
       id: r.listingId,
-      label: r.addressPublicPart ?? r.addressFull ?? null,
+      label: listingLabel(r),
     });
   }
 
   // Most recent message per conversation
   const previewRows =
-    convIds.length === 0
+    visibleConvIds.length === 0
       ? []
       : await db
           .selectDistinctOn([messages.conversationId], {
             conversationId: messages.conversationId,
             bodyText: messages.bodyText,
             direction: messages.direction,
+            waMessageId: messages.waMessageId,
             aiMeta: messages.aiMeta,
             createdAt: messages.createdAt,
           })
           .from(messages)
-          .where(inArray(messages.conversationId, convIds))
+          .where(
+            and(
+              inArray(messages.conversationId, visibleConvIds),
+              visibleMessageSql(),
+            ),
+          )
           .orderBy(messages.conversationId, desc(messages.createdAt));
   const previewByConv = new Map<
     string,
     {
       bodyText: string | null;
       direction: string;
+      waMessageId: string | null;
       aiMeta: Record<string, unknown> | null;
     }
   >();
@@ -873,6 +920,7 @@ export async function getLeadEnrichments(
     previewByConv.set(p.conversationId, {
       bodyText: p.bodyText,
       direction: p.direction,
+      waMessageId: p.waMessageId,
       aiMeta: (p.aiMeta as Record<string, unknown> | null) ?? null,
     });
   }
@@ -885,11 +933,15 @@ export async function getLeadEnrichments(
       ? previewByConv.get(lead.conversationId)
       : null;
     out.set(lead.id, {
+      canOpenConversation:
+        lead.conversationId != null &&
+        visibleConvIds.includes(lead.conversationId),
       sourceListingId: src?.id ?? null,
       sourceListingLabel: src?.label ?? null,
       lastMessagePreview: prev?.bodyText ?? null,
       lastMessageDirection: prev?.direction ?? null,
       lastMessageAiMeta: prev?.aiMeta ?? null,
+      lastMessageWaId: prev?.waMessageId ?? null,
     });
   }
   return out;

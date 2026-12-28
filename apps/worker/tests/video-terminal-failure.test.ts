@@ -112,6 +112,25 @@ describe('handleVideoTerminalFailure', () => {
     expect(v?.status).toBe('ready');
   });
 
+  it('gives a failed video back to the monthly cap, once', async () => {
+    const ownerId = await seedUser();
+    const { org } = await dbm.createOrganization({ ownerUserId: ownerId, name: `T ${rnd()}` });
+    const usage = { userId: ownerId, orgId: org.id, kind: 'video' as const };
+    await dbm.countMemberUsage(usage);
+    await dbm.countMemberUsage(usage);
+    const videoId = await seedVideo(ownerId, 'processing');
+    await dbm.db.update(dbm.videos).set({ orgId: org.id }).where(eq(dbm.videos.id, videoId));
+    const failure = await failureInput(videoId, new Error('render failed'));
+    const deps = { notifyVideoFailed: vi.fn() };
+    await handleVideoTerminalFailure(failure, deps);
+    await handleVideoTerminalFailure(failure, deps);
+    const [row] = await dbm.db
+      .select({ count: dbm.usageCounters.count })
+      .from(dbm.usageCounters)
+      .where(eq(dbm.usageCounters.orgId, org.id));
+    expect(row!.count).toBe(1);
+  });
+
   it('marks processing → failed and notifies once on stall path', async () => {
     const userId = await seedUser();
     const videoId = await seedVideo(userId, 'processing');
@@ -354,5 +373,73 @@ describe('handleVideoTerminalFailure', () => {
     expect(notify).toHaveBeenCalledWith(
       expect.objectContaining({ to: newAssignee?.email, videoId: video.id }),
     );
+  });
+});
+
+describe('failStrandedVideos', () => {
+  it('fails only videos that no outbox row or live job can finish, however old they are', async () => {
+    const { failStrandedVideos } = await import('../src/video-terminal-settlement.js');
+    await dbm.db.delete(dbm.videos);
+    const userId = await seedUser();
+    const lost = await seedVideo(userId, 'processing');
+    const crashed = await seedVideo(userId, 'queued');
+    const waitingForHours = await seedVideo(userId, 'queued');
+    const unpublished = await seedVideo(userId, 'queued');
+    await seedVideo(userId, 'ready');
+    await dbm.db.update(dbm.videos).set({ createdAt: new Date('2020-01-01') });
+
+    const rows = await dbm.db.select().from(dbm.videos);
+    const token = (id: string) => rows.find((r) => r.id === id)!.attemptToken;
+    await dbm.db.insert(dbm.jobOutbox).values({
+      topic: 'process-video',
+      dedupeKey: `process-video_${unpublished}_${token(unpublished)}`,
+      payload: { videoId: unpublished, attemptToken: token(unpublished) },
+      availableAt: new Date(),
+    });
+    const jobs: Record<string, { failedReason?: string; getState(): Promise<string> }> = {
+      [`process-video_${crashed}_${token(crashed)}`]: {
+        failedReason: 'ffmpeg exited',
+        getState: async () => 'failed',
+      },
+      [`process-video_${waitingForHours}_${token(waitingForHours)}`]: {
+        getState: async () => 'waiting',
+      },
+    };
+
+    const settled: Array<{ videoId: string; attemptToken: string; error: Error }> = [];
+    const count = await failStrandedVideos({ getJob: async (id) => jobs[id] }, async (input) => {
+      settled.push(input as (typeof settled)[number]);
+    });
+
+    expect(count).toBe(2);
+    expect(new Map(settled.map((s) => [s.videoId, s.error.message]))).toEqual(
+      new Map([
+        [lost, 'video render job was lost'],
+        [crashed, 'ffmpeg exited'],
+      ]),
+    );
+    expect(settled.every((s) => s.attemptToken === token(s.videoId))).toBe(true);
+    await dbm.db.delete(dbm.jobOutbox);
+  });
+
+  it('leaves a video alone while a worker renders it, even when Redis lost its job', async () => {
+    const { failStrandedVideos } = await import('../src/video-terminal-settlement.js');
+    await dbm.db.delete(dbm.videos);
+    const videoId = await seedVideo(await seedUser(), 'processing');
+    const settle = vi.fn(async () => {});
+    const sweep = () => failStrandedVideos({ getJob: async () => undefined }, settle);
+
+    await dbm.withVideoRenderLock(videoId, async () => {
+      expect(await sweep()).toBe(0);
+    });
+    expect(settle).not.toHaveBeenCalled();
+    expect(await sweep()).toBe(1);
+
+    await expect(
+      dbm.withVideoRenderLock(videoId, async () => {
+        throw new Error('ffmpeg exited');
+      }),
+    ).rejects.toThrow('ffmpeg exited');
+    expect(await dbm.isVideoRendering(videoId)).toBe(false);
   });
 });

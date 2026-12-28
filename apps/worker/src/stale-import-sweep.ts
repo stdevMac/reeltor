@@ -7,8 +7,9 @@
  * pending/succeeded/failed (never 'downloading' — that lives in
  * payload.photoStatus):
  *
- *   1. Scrape phase: status='pending'. processScrapeListing never reached its
- *      catch (crash/OOM/stall), so status stays pending forever.
+ *   1. Scrape phase: status='pending' and no live job left to settle it. A
+ *      large bulk import can wait in the queue for longer than the TTL, so age
+ *      alone is not proof: hasLiveScrapeJob is asked first.
  *   2. Photo phase: status='succeeded' + payload.photoStatus='downloading'. The
  *      scrape succeeded and the photo worker was hard-killed with NO failed
  *      event, so photoStatus never advances to done/failed.
@@ -33,12 +34,13 @@ export type StaleImportSweepDeps = {
   olderThanMinutes?: number;
   now?: Date;
   limit?: number;
+  /** True while a queued, retrying or running job can still settle the import. */
+  hasLiveScrapeJob: (importId: string) => Promise<boolean>;
   notifyImportFailed?: (opts: {
     to: string;
     locale?: string | null;
     sourceUrl?: string | null;
-    reason?: string | null;
-  }) => Promise<unknown>;
+    }) => Promise<unknown>;
 };
 
 export type StaleImportSweepResult = {
@@ -49,7 +51,6 @@ async function defaultNotify(opts: {
   to: string;
   locale?: string | null;
   sourceUrl?: string | null;
-  reason?: string | null;
 }): Promise<unknown> {
   const { notifyImportFailed } = await import('@reeltor/storage-notify/notify');
   return notifyImportFailed(opts);
@@ -65,7 +66,7 @@ type ClaimedRow = { id: string; userId: string; sourceUrl: string };
  * out of the filter and never double-notifies.
  */
 export async function runStaleImportSweep(
-  deps: StaleImportSweepDeps = {},
+  deps: StaleImportSweepDeps,
 ): Promise<StaleImportSweepResult> {
   const olderThanMinutes = deps.olderThanMinutes ?? DEFAULT_OLDER_THAN_MINUTES;
   const now = deps.now ?? new Date();
@@ -89,9 +90,11 @@ export async function runStaleImportSweep(
         lt(listingImports.createdAt, cutoff),
       ),
     )
+    .orderBy(listingImports.createdAt)
     .limit(limit);
 
   for (const row of pendingCandidates) {
+    if (await deps.hasLiveScrapeJob(row.id)) continue;
     const [updated] = await db
       .update(listingImports)
       .set({ status: 'failed', error: STALE_ERROR })
@@ -164,7 +167,6 @@ export async function runStaleImportSweep(
           to: owner.email,
           locale: owner.locale,
           sourceUrl: row.sourceUrl,
-          reason: STALE_ERROR,
         });
       }
     } catch (mailErr) {

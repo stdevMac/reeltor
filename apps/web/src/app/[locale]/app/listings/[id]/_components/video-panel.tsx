@@ -59,6 +59,8 @@ interface VideoPanelProps {
     closingCardPreview: string;
     profileNudge: string;
     errNoPhotos: string;
+    errNoPublicPhotos: string;
+    errInProgress: string;
     errInsufficient: string;
     errGeneric: string;
     // Cap message with a `__CAP__` sentinel the client replaces with the live
@@ -105,6 +107,7 @@ interface SelectablePhoto {
   id: string;
   url: string | null;
   touchedUrl: string | null;
+  isPublic: boolean;
 }
 
 // Mirror of the pipeline's CLIPS_PER_VIDEO — one clip per photo, capped at 5.
@@ -327,10 +330,12 @@ export function VideoPanel({
       const res = await fetch(`/api/listings/${listingId}/photos`);
       if (!res.ok) return;
       const data = (await res.json()) as { photos: SelectablePhoto[] };
-      setPhotos(data.photos);
+      // Hidden photos never go into a video, so do not offer them.
+      const usable = data.photos.filter((p) => p.isPublic);
+      setPhotos(usable);
       // Default to the first few photos so the panel matches today's
       // behavior out of the box; the agent can re-pick.
-      setSelectedIds(data.photos.slice(0, CLIP_CAP).map((p) => p.id));
+      setSelectedIds(usable.slice(0, CLIP_CAP).map((p) => p.id));
     } catch {
       // Non-blocking: if the fetch fails the agent generates with all photos.
     }
@@ -427,20 +432,17 @@ export function VideoPanel({
       };
       // Unknown codes fall back to the generic translated message — never
       // surface a raw English server string to es/pt agents.
-      const message =
-        body.error === "listing has no photos to feed the pipeline"
-          ? labels.errNoPhotos
-          : body.error === "insufficient_video_credits"
-            ? labels.errInsufficient
-            : body.error === "viewer_read_only"
-              ? labels.viewerReadOnly
-              : body.error === "team_access_revoked"
-                ? labels.teamAccessRevoked
-                : body.error === "team_subscription_required"
-                  ? labels.teamSubscriptionRequired
-                  : body.error === "cap_reached"
-                    ? labels.errCap.replace("__CAP__", String(body.cap ?? ""))
-                    : labels.errGeneric;
+      const messages: Record<string, string> = {
+        "listing has no photos to feed the pipeline": labels.errNoPhotos,
+        no_public_photos: labels.errNoPublicPhotos,
+        video_in_progress: labels.errInProgress,
+        insufficient_video_credits: labels.errInsufficient,
+        viewer_read_only: labels.viewerReadOnly,
+        team_access_revoked: labels.teamAccessRevoked,
+        team_subscription_required: labels.teamSubscriptionRequired,
+        cap_reached: labels.errCap.replace("__CAP__", String(body.cap ?? "")),
+      };
+      const message = messages[body.error ?? ""] ?? labels.errGeneric;
       setError(message);
       return;
     }

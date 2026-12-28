@@ -1,28 +1,56 @@
+import { randomUUID } from "node:crypto";
 import type { Locale } from "@reeltor/i18n";
 import {
+  escalationEmail,
   formatEscalationSummary,
   formatFirstContactPrefix,
+  formatFollowUp,
   formatHoldingMessage,
   formatNoInventoryHoldingMessage,
+  type AlertEmail,
 } from "./formatter";
 import { parseAgentReply } from "./parser";
 import { getMessages } from "@reeltor/i18n";
-import { classifyEvent, type RouterContext } from "./router";
+import {
+  classifyEvent,
+  type ClassifiedEvent,
+  type RouterContext,
+} from "./router";
 import { transition, type ConversationMode } from "./state-machine";
-import type { ConversationStorage } from "./storage";
-import type { MessageRecorder } from "./message-recorder";
-import type { EscalationPolicy, PolicyDecision } from "./policy";
+import type { EscalationPrefs } from "./lead-prefs-drizzle";
+import type { ConversationStorage, QuotedAlert, ThreadRef } from "./storage";
+import type { AgentAlert } from "./agent-alerts";
+import {
+  decodePendingDraft,
+  encodePendingDraft,
+  type PendingDraft,
+} from "./pending-draft";
+import type {
+  MessageRecorder,
+  RecordedOutboundDirection,
+} from "./message-recorder";
+import { isOpenQuestion, type OpenThread } from "./unanswered";
+import { isMediaPlaceholder } from "./buyer-turn-text";
+import type { EscalationPolicy, PolicyDecision, SentMeta } from "./policy";
 import {
   CAROUSEL_MAX_CARDS,
   CAROUSEL_MIN_CARDS,
   type CarouselCard,
 } from "@reeltor/messaging";
-import type { InboundMedia, WhatsappTransport } from "./transport/index";
+import type {
+  IncomingMessage,
+  InboundMedia,
+  WhatsappTransport,
+} from "./transport/index";
 import { jidToE164 } from "./transport/index";
 import {
   generateReplyToken,
-  extractReplyToken,
+  findCodes,
   isApprovalReply,
+  isBareApproval,
+  isCourtesy,
+  normalizeCommandCode,
+  withoutCodes,
 } from "./reply-token";
 import {
   applyJitter,
@@ -33,9 +61,16 @@ import { createKeyedMutex } from "./serialize";
 import { createBuyerDebouncer, type BuyerDebouncer } from "./debounce-coalesce";
 import { MEDIA_SEND_STRINGS } from "./media-send-strings";
 import { isOutsideWindowError } from "./outside-window";
+import { sendThrough, UnsupportedSendError } from "./send-through";
+import { classifySendFailure, isWebPeerJid } from "@reeltor/messaging";
 import { flattenTemplateBodyParam } from "./escalation-template";
 
 /** Agent-facing note when AI escalates because there is no Active inventory. */
+const SUGGESTED_REPLY: Record<Locale, string> = {
+  en: "Suggested reply:",
+  "es-AR": "Respuesta sugerida:",
+  "pt-BR": "Resposta sugerida:",
+};
 const NO_ACTIVE_LISTING_NOTE: Record<Locale, string> = {
   en: "⚠ No Active listing — set a listing status to Active so I can answer buyers.",
   "es-AR":
@@ -47,7 +82,7 @@ const NO_ACTIVE_LISTING_NOTE: Record<Locale, string> = {
 /**
  * Meta starts billing service messages per message on 2026-10-01, so a turn
  * that emits five bubbles costs five times a turn that emits one · and it reads
- * as botty. Every buyer-facing TEXT branch in handleBuyer already sends exactly
+ * as botty. Every buyer-facing TEXT branch in respond already sends exactly
  * one bubble and returns; the only multi-bubble path is the send_photos batch,
  * which this bounds. A caption is not a bubble: it rides on the image message.
  */
@@ -61,9 +96,6 @@ export interface UsageWarningCheck {
    */
   checkAndWarn: (buyerJid: string) => Promise<void>;
 }
-
-/** Best-effort analytics after a confirmed AI outbound (answer/photos/etc.). */
-export type OnAiReplySent = () => Promise<void>;
 
 export { HUMAN_CADENCE_JITTER, type JitterConfig };
 
@@ -90,14 +122,237 @@ const APPROVAL_HINT: Record<Locale, string> = {
   en: "Reply OK to send, or type your own reply.",
 };
 
-/**
- * Lane C: SOH-byte sentinel (U+0001) prefixed onto `conversations.pending_draft`
- * when the parked approval is a VIDEO SEND proposal (vs a text draft). PostgreSQL
- * text columns reject U+0000 (NUL) but accept all other code points; U+0001 is
- * valid in PG and is never produced by LLM conversational output, so the OK path
- * can disambiguate unambiguously by testing startsWith(VIDEO_PENDING_PREFIX).
- */
-const VIDEO_PENDING_PREFIX = "\x01reeltor:video\x01";
+/** Told to the agent when a message meant for a buyer did not go out. */
+export const AGENT_NOTICES: Record<
+  Locale,
+  {
+    notDelivered: string;
+    /** It may have arrived: sending it again could reach the buyer twice. */
+    notConfirmed: string;
+    outsideWindow: string;
+    optedOut: string;
+    fileNotSent: string;
+    sentTo: (buyer: string) => string;
+    whichBuyer: string;
+    failed: string;
+    /** How to call a visitor of the website, who has no number. */
+    webVisitor: string;
+    /** WhatsApp cannot reach them. */
+    webOnly: (buyer: string) => string;
+    buyerFailed: (buyer: string) => string;
+    /** The buyer moved on to another listing while the draft waited. */
+    draftDropped: (buyer: string) => string;
+    /** Found out when the agent approved it: now they have to answer. */
+    draftOutdated: (buyer: string, code: string) => string;
+  }
+> = {
+  en: {
+    notDelivered:
+      "Your message did not reach the buyer. Send it again, or contact them directly.",
+    notConfirmed:
+      "I could not confirm that your message reached the buyer. Ask them before you send it again.",
+    outsideWindow:
+      "Your message was not delivered: WhatsApp only allows free replies within 24 hours of the buyer's last message.",
+    optedOut:
+      "That buyer asked not to receive more messages, so I did not send yours.",
+    fileNotSent:
+      "The file was not sent: I can only pass on text from this chat. Send it from the inbox.",
+    sentTo: (buyer) => `Done, for ${buyer}.`,
+    whichBuyer:
+      "I did nothing with that, because I am not sure which buyer it is for. Send it again starting with the code:",
+    failed:
+      "Something went wrong with your last message and I cannot confirm what happened. Check the chat in the inbox.",
+    webVisitor: "website visitor",
+    webOnly: (buyer) =>
+      `I did not send that: ${buyer} is chatting on your website. Answer them from the inbox.`,
+    buyerFailed: (buyer) =>
+      `Something went wrong with a message from ${buyer} and they may not have been answered. Check the chat.`,
+    draftDropped: (buyer) =>
+      `${buyer} is asking about another property now, so I discarded the draft I sent you. They did not get it.`,
+    draftOutdated: (buyer, code) =>
+      `The chat with ${buyer} is no longer about the property of that draft, so I did not send it. They are waiting for you: start your reply with ${code}.`,
+  },
+  "es-AR": {
+    notDelivered:
+      "Tu mensaje no le llegó al comprador. Mandalo de nuevo o contactalo directamente.",
+    notConfirmed:
+      "No pude confirmar que tu mensaje le haya llegado al comprador. Preguntale antes de mandarlo de nuevo.",
+    outsideWindow:
+      "Tu mensaje no se entregó: WhatsApp solo permite responder libremente dentro de las 24 horas del último mensaje del comprador.",
+    optedOut:
+      "Ese comprador pidió no recibir más mensajes, así que no envié el tuyo.",
+    fileNotSent:
+      "El archivo no se envió: desde este chat solo puedo pasar texto. Mandalo desde la bandeja de entrada.",
+    sentTo: (buyer) => `Listo, para ${buyer}.`,
+    whichBuyer:
+      "No hice nada con eso porque no sé para qué comprador es. Mandalo de nuevo empezando con el código:",
+    failed:
+      "Algo falló con tu último mensaje y no puedo confirmar qué pasó. Revisá el chat en la bandeja de entrada.",
+    webVisitor: "visitante de la web",
+    webOnly: (buyer) =>
+      `No envié eso: ${buyer} está chateando en tu sitio web. Respondé desde la bandeja de entrada.`,
+    buyerFailed: (buyer) =>
+      `Algo falló con un mensaje de ${buyer} y puede haber quedado sin respuesta. Revisá el chat.`,
+    draftDropped: (buyer) =>
+      `${buyer} ahora pregunta por otra propiedad, así que descarté el borrador que te mandé. No le llegó.`,
+    draftOutdated: (buyer, code) =>
+      `El chat con ${buyer} ya no es sobre la propiedad de ese borrador, así que no lo envié. Te está esperando: empezá tu respuesta con ${code}.`,
+  },
+  "pt-BR": {
+    notDelivered:
+      "Sua mensagem não chegou ao comprador. Envie de novo ou fale com ele diretamente.",
+    notConfirmed:
+      "Não consegui confirmar que sua mensagem chegou ao comprador. Pergunte antes de enviar de novo.",
+    outsideWindow:
+      "Sua mensagem não foi entregue: o WhatsApp só permite respostas livres até 24 horas após a última mensagem do comprador.",
+    optedOut:
+      "Esse comprador pediu para não receber mais mensagens, então não enviei a sua.",
+    fileNotSent:
+      "O arquivo não foi enviado: deste chat só consigo repassar texto. Envie pela caixa de entrada.",
+    sentTo: (buyer) => `Pronto, para ${buyer}.`,
+    whichBuyer:
+      "Não fiz nada com isso porque não sei para qual comprador é. Envie de novo começando com o código:",
+    failed:
+      "Algo deu errado com sua última mensagem e não consigo confirmar o que aconteceu. Confira o chat na caixa de entrada.",
+    webVisitor: "visitante do site",
+    webOnly: (buyer) =>
+      `Não enviei isso: ${buyer} está conversando pelo seu site. Responda pela caixa de entrada.`,
+    buyerFailed: (buyer) =>
+      `Algo deu errado com uma mensagem de ${buyer} e talvez ninguém tenha respondido. Confira o chat.`,
+    draftDropped: (buyer) =>
+      `${buyer} agora pergunta por outro imóvel, então descartei o rascunho que te enviei. Não chegou ao comprador.`,
+    draftOutdated: (buyer, code) =>
+      `A conversa com ${buyer} não é mais sobre o imóvel desse rascunho, então não o enviei. O comprador está esperando: comece sua resposta com ${code}.`,
+  },
+};
+
+/** Commands that change who answers a buyer. */
+type ThreadCommand = "takeover" | "handback" | "pause" | "resume";
+
+const THREAD_COMMANDS: Record<
+  ThreadCommand,
+  {
+    slash: string;
+    event: Parameters<typeof transition>[1];
+    /** Threads the command can mean when the agent names none. */
+    appliesTo: ConversationMode[];
+  }
+> = {
+  takeover: {
+    slash: "/take",
+    event: "AGENT_TOOK_OVER",
+    appliesTo: ["reply_pending_approval", "escalated", "paused"],
+  },
+  pause: {
+    slash: "/pause",
+    event: "AGENT_PAUSED",
+    appliesTo: ["reply_pending_approval", "escalated", "taken_over"],
+  },
+  handback: {
+    slash: "/handback",
+    event: "AGENT_HANDED_BACK",
+    appliesTo: ["taken_over", "paused"],
+  },
+  resume: {
+    slash: "/resume",
+    event: "AGENT_RESUMED",
+    appliesTo: ["taken_over", "paused"],
+  },
+};
+
+const THREAD_COMMAND_REPLIES: Record<
+  Locale,
+  {
+    aiOff: (buyer: string) => string;
+    aiOn: (buyer: string) => string;
+    awaitingYou: (buyer: string) => string;
+    noneWaiting: string;
+    noneOff: string;
+    pickOne: string;
+  }
+> = {
+  en: {
+    aiOff: (buyer) => `The AI is off for ${buyer}. Send /handback to turn it on again.`,
+    aiOn: (buyer) => `The AI is answering ${buyer}.`,
+    awaitingYou: (buyer) =>
+      `Nothing changed: ${buyer} is waiting for your reply. Answer them and the AI continues.`,
+    noneWaiting:
+      "I found no chat waiting for you. Quote one of my alerts with the command, or use the inbox.",
+    noneOff: "I found no chat that you took over or paused.",
+    pickOne: "Which chat? Send one of these:",
+  },
+  "es-AR": {
+    aiOff: (buyer) =>
+      `La IA está apagada para ${buyer}. Mandá /handback para volver a prenderla.`,
+    aiOn: (buyer) => `La IA está respondiendo a ${buyer}.`,
+    awaitingYou: (buyer) =>
+      `No cambió nada: ${buyer} espera tu respuesta. Contestale y la IA sigue.`,
+    noneWaiting:
+      "No encontré ningún chat esperándote. Citá una de mis alertas con el comando o usá la bandeja de entrada.",
+    noneOff: "No encontré ningún chat que hayas tomado o pausado.",
+    pickOne: "¿Qué chat? Mandá uno de estos:",
+  },
+  "pt-BR": {
+    aiOff: (buyer) =>
+      `A IA está desligada para ${buyer}. Envie /handback para ligar de novo.`,
+    aiOn: (buyer) => `A IA está respondendo a ${buyer}.`,
+    awaitingYou: (buyer) =>
+      `Nada mudou: ${buyer} está esperando sua resposta. Responda e a IA continua.`,
+    noneWaiting:
+      "Não encontrei nenhum chat esperando você. Cite um dos meus alertas com o comando ou use a caixa de entrada.",
+    noneOff: "Não encontrei nenhum chat que você assumiu ou pausou.",
+    pickOne: "Qual chat? Envie um destes:",
+  },
+};
+
+/** Who may write to the buyer in each mode, checked right before every send. */
+const MAY_SEND = {
+  /** The AI's reply, or its draft once the agent approved it. */
+  reply: ["auto", "reply_pending_approval"],
+  /** "I'm passing this to {agent}" is only true while they are being waited for. */
+  holding: ["escalated"],
+  /** The agent's own words, in every mode but an opt-out. */
+  relay: ["auto", "reply_pending_approval", "escalated", "taken_over", "paused"],
+} satisfies Record<string, ConversationMode[]>;
+
+/** D2b: say so in the caption when any photo in the batch is AI-enhanced. */
+function withPhotoMarker(
+  caption: string,
+  photos: Array<{ aiEnhanced: boolean }>,
+  locale: Locale | undefined,
+): string {
+  if (!caption || !locale || !photos.some((p) => p.aiEnhanced)) return caption;
+  return `${caption} ${getMessages(locale).ai.aiPhotoMarker}`;
+}
+
+/** One stored buyer message waiting for the AI's turn. */
+interface BuyerBubble {
+  buyerName: string | null;
+  /** What the buyer typed or said; empty for a wordless attachment. */
+  ownWords: string;
+  /** What the AI reads: `ownWords` plus a description of an attached image. */
+  text: string;
+  providerMessageId: string | null;
+  /** An attachment we could not turn into text; only a human can answer it. */
+  unreadable: boolean;
+  underCap: boolean;
+  /** The buyer had already opted out: they came back on their own. */
+  afterOptOut?: boolean;
+  /** "Ok gracias": nothing in it to answer. */
+  courtesy?: boolean;
+  /** What the buyer had read before came from a person. */
+  afterPerson?: boolean;
+  /**
+   * The buyer already heard back after writing it, from the agent or with a
+   * holding message, so only a real answer may follow.
+   */
+  acknowledged?: boolean;
+}
+
+type SendOutcome =
+  /** `skipped`: a human took over, the buyer opted out, or access ended. */
+  | { status: "sent" | "skipped" }
+  | { status: "failed"; error: unknown };
 
 /**
  * B5: the persisted-media row written to `messages.media` (jsonb). A structural
@@ -116,8 +371,21 @@ export interface PersistedMedia {
   description?: string;
 }
 
-/** ESC-2: don't re-ping the agent's personal channel more than once per window. */
-export const ESCALATION_COOLDOWN_MS = 5 * 60 * 1000;
+/** A buyer's message, with what is needed to handle it for a teammate. */
+export type BuyerMessage = Extract<
+  ClassifiedEvent,
+  { kind: "buyer_message" }
+> & {
+  /** Set when it reached a teammate's number: only theirs can fetch the file. */
+  receivedBy?: { agentUserId: string; downloadMedia?: DownloadMedia };
+};
+
+type DownloadMedia = WhatsappTransport["downloadMedia"];
+
+/** What a buyer adds within this time goes to the agent in one message. */
+const FOLLOW_UP_WINDOW_MS = 15 * 1000;
+/** How long an unquoted message may still belong to the buyer handled last. */
+const RECENT_BUYER_MS = 5 * 60 * 1000;
 
 export type ContextLabelForBuyer = (
   buyerJid: string,
@@ -178,7 +446,29 @@ function normalizeRelayResult(result: RelayTranslatorResult): {
   };
 }
 
+/** What the agent can change in the browser while the engine runs. */
+export type CommandInterceptor = (command: {
+  text: string;
+  quotedMessageId: string | null;
+  locale: Locale;
+  isBuyerWaiting: () => Promise<boolean>;
+}) => Promise<string | null>;
+
+export interface AgentIdentity {
+  agentWorkOwnJid: string;
+  agentPersonalJid: string;
+  /** Their personal number is missing or the work one: alerts go by email. */
+  sameNumberMode: boolean;
+  agentLocale: Locale;
+  agentTimezone: string | null;
+  agentName: string;
+  aiName: string | null;
+  agentEmail?: string;
+}
+
 export interface EngineOptions {
+  /** Read again before anything is handled. Omit when it cannot change. */
+  loadIdentity?: () => Promise<Omit<AgentIdentity, "agentEmail">>;
   transport: WhatsappTransport;
   storage: ConversationStorage;
   policy: EscalationPolicy;
@@ -195,7 +485,7 @@ export interface EngineOptions {
    */
   leadPrefsForBuyer?: (
     buyerJid: string,
-  ) => Promise<import('./lead-prefs-drizzle').EscalationPrefs | null>;
+  ) => Promise<EscalationPrefs | null>;
   clock?: () => Date;
   /**
    * Human-cadence outbound jitter applied ONLY to AI-generated replies
@@ -235,21 +525,16 @@ export interface EngineOptions {
    * Command-channel pre-processor. Runs BEFORE resolveCommandTarget, which is
    * the point: an answer to the post-viewing prompt ("1", "no vino") is about a
    * VIEWING, not about a buyer thread, so it must not be routed at a buyer or
-   * bounce off the "which thread?" nudge. Return true to consume the message.
-   * Any throw is caught by the caller's error sink and the message falls
-   * through to the normal command path.
+   * bounce off the "which thread?" nudge. Resolves to what the agent is told
+   * when it was one, else null. Not called when the message points at a buyer
+   * thread: a quoted alert or a reply token.
    */
-  interceptCommand?: (text: string) => Promise<boolean>;
+  interceptCommand?: CommandInterceptor;
   /**
    * Optional usage warning hook. When provided, fires after each buyer
    * message to check if the agent's message credits are <= 20% remaining.
    */
   usageWarning?: UsageWarningCheck;
-  /**
-   * Fired once per confirmed AI outbound that actually reached the buyer
-   * (after send succeeds). Used for first_ai_reply funnel analytics.
-   */
-  onAiReplySent?: OnAiReplySent;
   /**
    * Agent display name used to personalise the buyer-facing holding message
    * on escalation (ESC-3). Empty string degrades gracefully.
@@ -260,6 +545,8 @@ export interface EngineOptions {
    * (disambiguation / holding). Null/absent → unnamed disclosure.
    */
   aiName?: string | null;
+  /** No model is set up, so nothing may promise an assistant that answers. */
+  noModel?: boolean;
   /**
    * Gap J (WhatsApp half): when true, buyer-facing relays of the agent's
    * command-channel reply are signed with the agent's display name (e.g.
@@ -279,7 +566,7 @@ export interface EngineOptions {
    * When provided, this is called INSTEAD of transport.sendText to personalJid
    * (ESC-1 / Decision B). The summary is still recorded as escalation_out.
    */
-  outOfBandEscalate?: (summary: string) => Promise<void>;
+  outOfBandEscalate?: (email: AlertEmail, buyerJid: string) => Promise<void>;
   /**
    * ESC-1 (distinct personal number): when true, the agent has configured a
    * personal WhatsApp number that differs from the business number, so we
@@ -352,9 +639,11 @@ export interface EngineOptions {
   };
   /**
    * AI-2: per-buyer debounce. When set with windowMs > 0, rapid bubbles are
-   * coalesced into ONE handleBuyer turn. Omit (or windowMs <= 0) to disable.
+   * coalesced into ONE respond turn. Omit (or windowMs <= 0) to disable.
    */
   debounce?: { windowMs: number; sleep?: (ms: number) => Promise<void> };
+  /** Overrides how long a buyer's additions are collected for the agent. */
+  followUpWindowMs?: number;
   /**
    * A4: optional locale detector. When provided, the engine runs locale
    * detection on each inbound text and passes the result as
@@ -363,7 +652,12 @@ export interface EngineOptions {
    * calls are no-ops on the DB side. When omitted, `buyerLocale` is null
    * (legacy behaviour — no detection at the engine layer).
    */
-  detectLocale?: (text: string) => "es" | "en" | "pt";
+  detectLocale?: (
+    text: string,
+    prior?: "es" | "en" | "pt",
+  ) => "es" | "en" | "pt";
+  /** The language this conversation has been in so far. */
+  storedLocale?: (buyerJid: string) => Promise<"es" | "en" | "pt" | null>;
   /**
    * FIX 1 (CAN-SPAM): text-first opt-out detection, run on the inbound BEFORE
    * the mode early-return so a STOP/BAJA/"no me contactes" is honored even on
@@ -374,6 +668,8 @@ export interface EngineOptions {
    * legacy behaviour: opt-out is only detected inside the 'auto' policy path).
    */
   detectOptOut?: (text: string) => boolean;
+  /** A bare "Cancelar" from a buyer with a visit ahead calls that off. */
+  cancelsVisit?: (buyerJid: string, text: string) => Promise<boolean>;
   /**
    * M2: per-buyer/day AI-reply cap. Returns true if the buyer is UNDER the cap
    * and the AI may answer; false if the cap is reached (escalate to the human
@@ -423,6 +719,8 @@ export interface EngineOptions {
     },
     ctx: {
       userId: string;
+      /** Of the number that got the message, when it is a teammate's. */
+      downloadMedia?: DownloadMedia;
       mode: string;
       transcribe: boolean;
       /**
@@ -448,6 +746,8 @@ export interface EngineOptions {
   resolveListingPhotos?: (
     buyerJid: string,
     count: number,
+    /** Of this listing, whatever the thread is about by now. */
+    listingId?: string | null,
   ) => Promise<Array<{ url: string; aiEnhanced: boolean }>>;
   /**
    * Hard ceiling on buyer-facing MEDIA bubbles (sendImage calls) in one turn.
@@ -496,6 +796,7 @@ export interface EngineOptions {
   resolveListingVideo?: (
     buyerJid: string,
     locale: "es" | "en" | "pt" | undefined,
+    listingId?: string | null,
   ) => Promise<{ url: string } | null>;
   /**
    * Portfolio cover photos: one cover image per picked listing id, already
@@ -504,6 +805,7 @@ export interface EngineOptions {
    */
   resolvePortfolioPhotos?: (
     listingIds: string[],
+    buyerLocale: string | undefined,
   ) => Promise<Array<{ url: string; caption: string }>>;
   /**
    * A2: enqueue an off-hours escalation summary to fire at `deferUntil` (epoch
@@ -512,9 +814,11 @@ export interface EngineOptions {
    * behaviour, preserved for unconfigured agents and unit tests).
    */
   enqueueDeferredEscalation?: (
-    job: { userId: string; summary: string },
+    job: AgentAlert,
     deferUntil: number,
   ) => Promise<void>;
+  /** The listing the thread is about now, null while that is open. */
+  threadListing?: (buyerJid: string) => Promise<string | null>;
   /**
    * CRM-04: flip the agent's lead-rotation availability from the personal
    * WhatsApp command channel (`/away`, `/back`, and natural-language twins).
@@ -525,14 +829,89 @@ export interface EngineOptions {
   setLeadAvailability?: (
     acceptingLeads: boolean,
   ) => Promise<'ok' | 'not_in_team'>;
+  /**
+   * The teammate who holds this buyer, or null when the buyer is this agent's.
+   * In a team a thread can go to somebody else at any moment. Theirs is a null
+   * engine when it could not be started.
+   */
+  engineHolding?: (
+    buyer: Pick<BuyerMessage, "buyerJid"> & Partial<BuyerMessage>,
+  ) => Promise<{ engine: Engine | null } | null>;
+  /**
+   * Run `work` in the workspace where the buyer's thread is, whichever one the
+   * agent has open in the app.
+   */
+  inThreadOf?: <T>(
+    buyer: Pick<BuyerMessage, "buyerJid"> &
+      Partial<BuyerMessage> &
+      Partial<ThreadRef>,
+    work: () => Promise<T>,
+  ) => Promise<T>;
+}
+
+interface CommandTarget {
+  thread: ThreadRef;
+  /** The only one it could be: the agent named none. */
+  guessed: boolean;
+}
+
+interface AgentAlertMeta {
+  proposal?: true;
+  alertId?: string;
+  heldUntil?: number;
+  followUp?: true;
+  forwardedThrough?: string | null;
+  proposalId?: string | null;
+  coversThrough?: string | null;
+  /** For when WhatsApp says later that it could not deliver the alert. */
+  email: AlertEmail;
+}
+
+const sentMeta = ({
+  choices,
+  suggestedListingIds,
+}: Record<string, unknown> = {}): SentMeta =>
+  ({ choices, suggestedListingIds }) as SentMeta;
+
+/** What a turn leaves for a teammate when the thread goes to them halfway. */
+interface Unfinished {
+  /** Closes what this turn had opened in the thread. */
+  event?: Parameters<typeof transition>[1];
+  /** Alerts only the previous agent has seen. */
+  alerts: string[];
+  /** The parked draft the agent was dealing with; the buyer has got nothing. */
+  draft?: string;
+  /** Already acted upon (a booked visit), so it must not be decided again. */
+  decided?: PolicyDecision;
 }
 
 export class Engine {
   // AI-3 / TK-4: serialize handling per buyer so concurrent inbound messages
   // (Baileys dispatches each upsert fire-and-forget) don't race the mode read.
   private readonly buyerMutex = createKeyedMutex();
+  // Bubbles are stored in arrival order under their own lock, so a new message
+  // (above all a STOP) never waits for the reply being written to an older one.
+  private readonly ingestMutex = createKeyedMutex();
   // AI-2: optional quiet-window debouncer; null when disabled.
-  private readonly debouncer: BuyerDebouncer | null;
+  private readonly debouncer: BuyerDebouncer<BuyerBubble> | null;
+  /** Additions to an open alert, on their way to the agent in one message. */
+  private readonly followUps: BuyerDebouncer<BuyerBubble>;
+  /** Provider ids of stored buyer messages whose own turn is still to come. */
+  private readonly queued = new Set<string>();
+  /**
+   * Passing a message to the agent and claiming it for the AI exclude each
+   * other: a buyer's question goes one way or the other, never both.
+   */
+  private readonly forwardMutex = createKeyedMutex();
+  /** Threads whose additions already cost an email or a template. */
+  private readonly fallbackUsed = new Set<string>();
+  /** Threads the agent holds and was told the buyer is writing in. */
+  private readonly noticeStands = new Set<string>();
+  /** Threads the agent recently heard about or acted on, and when. */
+  private readonly recentThreads = new Map<string, number>();
+  private lastHandled: { thread: ThreadRef; at: number } | null = null;
+  /** Inbound events still being handled; `drain` waits for them. */
+  private readonly inFlight = new Set<Promise<void>>();
   /**
    * The live transport the engine listens on (inbound) and sends over
    * (outbound). Mutable so a reconnect can repoint it without rebuilding the
@@ -541,16 +920,6 @@ export class Engine {
    * effect everywhere at once.
    */
   private transport: WhatsappTransport;
-  /**
-   * WA-e (L46): escalation routing mode, mutable so a reconnect that changes the
-   * agent's identity (a business re-pair or a personal-number add/remove) can
-   * flip WhatsApp-vs-out-of-band escalation without rebuilding the engine — see
-   * `rebindIdentity`. Initialised from opts.escalateViaWhatsApp; the escalation
-   * path reads THIS field (not opts) so a refresh takes effect everywhere.
-   * `routerContext` is refreshed in place (its fields are read live by
-   * classifyEvent + the escalation send) so it needs no separate shadow field.
-   */
-  private escalateViaWhatsApp: boolean;
   /**
    * Dedup for the 0-credit agent ping. Without this, every inbound after the
    * balance hits 0 would text the agent "you're out of credits" (in addition
@@ -562,18 +931,23 @@ export class Engine {
 
   constructor(private readonly opts: EngineOptions) {
     this.transport = opts.transport;
-    this.escalateViaWhatsApp = opts.escalateViaWhatsApp ?? false;
     this.debouncer =
       opts.debounce && opts.debounce.windowMs > 0
-        ? createBuyerDebouncer({
+        ? createBuyerDebouncer<BuyerBubble>({
             ...opts.debounce,
-            // WA-d (M7): route a failed coalesced turn to the engine's error sink
-            // so a DB/LLM blip on the hot inbound path is surfaced instead of
-            // becoming an unhandledRejection that crashes the runner when no
-            // Sentry DSN registered a process handler.
+            run: (buyerJid, bubbles) => this.respondInOrder(buyerJid, bubbles),
             onError: (err) => this.opts.onSideEffectError?.(err),
           })
         : null;
+    this.followUps = createBuyerDebouncer<BuyerBubble>({
+      windowMs: opts.followUpWindowMs ?? FOLLOW_UP_WINDOW_MS,
+      run: (buyerJid, bubbles) => this.forwardFollowUp(buyerJid, bubbles),
+      onError: (err) => this.opts.onSideEffectError?.(err),
+    });
+  }
+
+  private now(): Date {
+    return this.opts.clock?.() ?? new Date();
   }
 
   attach(): void {
@@ -601,122 +975,559 @@ export class Engine {
     this.listen(transport);
   }
 
-  /**
-   * WA-e (L46): refresh the agent's IDENTITY on reconnect. `rebind` only
-   * repoints the transport; the routerContext (own JID / personal JID) and the
-   * escalation mode were frozen at the first `buildAgentEngine`. But startSession
-   * re-reads the session on every connect, so the agent can reconnect with a
-   * DIFFERENT business number (a re-pair) or a changed/removed personal WhatsApp
-   * number. Without this refresh, classifyEvent compares inbound against the
-   * STALE own JID — the agent's own messages from the new number are classified
-   * as a buyer (the AI converses with itself) — and escalations route to the
-   * stale personal JID / wrong same-number mode.
-   *
-   * routerContext fields are mutated IN PLACE because classifyEvent and the
-   * escalation send read `this.opts.routerContext` live. `escalateViaWhatsApp`
-   * is updated on the mutable instance field the escalation path reads. Each
-   * field is optional so a caller can update only what changed; `agentUserId` is
-   * intentionally NOT updatable (the same agent owns the engine for its life).
-   */
-  rebindIdentity(identity: {
-    agentWorkOwnJid?: string;
-    agentPersonalJid?: string;
-    escalateViaWhatsApp?: boolean;
-  }): void {
-    if (identity.agentWorkOwnJid !== undefined) {
-      this.opts.routerContext.agentWorkOwnJid = identity.agentWorkOwnJid;
-    }
-    if (identity.agentPersonalJid !== undefined) {
-      this.opts.routerContext.agentPersonalJid = identity.agentPersonalJid;
-    }
-    if (identity.escalateViaWhatsApp !== undefined) {
-      this.escalateViaWhatsApp = identity.escalateViaWhatsApp;
+  /** The agent may have saved a new number, name or language since last time. */
+  private async refreshIdentity(): Promise<void> {
+    try {
+      const saved = await this.opts.loadIdentity?.();
+      if (!saved) return;
+      const { agentWorkOwnJid, agentPersonalJid, sameNumberMode, ...own } = saved;
+      Object.assign(this.opts.routerContext, { agentWorkOwnJid, agentPersonalJid });
+      Object.assign(this.opts, own, { escalateViaWhatsApp: !sameNumberMode });
+    } catch (err) {
+      this.opts.onSideEffectError?.(err);
     }
   }
 
   private listen(transport: WhatsappTransport): void {
-    transport.onMessage(async (event) => {
-      // WA-d (M7): the inbound handler is the hot path that the transport
-      // dispatches fire-and-forget. ANY throw escaping here (the non-debounced
-      // runCoalesced, the command path, or even classifyEvent) would surface as
-      // an unhandledRejection — and with no Sentry DSN registering a process
-      // handler, modern Node terminates the whole runner, taking down WhatsApp
-      // for every managed agent. Route every failure to the engine's error sink
-      // instead. (The DEBOUNCED path has its own try/catch inside the debouncer's
-      // detached IIFE, also wired to onSideEffectError.)
-      try {
-        const classified = classifyEvent(event, this.opts.routerContext);
-        if (classified.kind === "ignore") return;
-        if (classified.kind === "buyer_message") {
-          const runCoalesced = (coalesced: {
-            text: string;
-            providerMessageId: string | null;
-            nonTextKind: string | null;
-            media: InboundMedia | null;
-            providerTranscript: string | null;
-            adReferral: typeof classified.adReferral;
-          }): Promise<void> =>
-            this.buyerMutex.run(classified.buyerJid, () =>
-              this.handleBuyer({
-                buyerJid: classified.buyerJid,
-                buyerName: classified.buyerName,
-                text: coalesced.text,
-                providerMessageId: coalesced.providerMessageId,
-                nonTextKind: coalesced.nonTextKind,
-                media: coalesced.media,
-                providerTranscript: coalesced.providerTranscript,
-                adReferral: coalesced.adReferral,
-                businessScopedUserId: classified.businessScopedUserId,
-                parentBusinessScopedUserId: classified.parentBusinessScopedUserId,
-                username: classified.username,
-              }),
-            );
-          if (this.debouncer) {
-            this.debouncer.push(
-              classified.buyerJid,
-              {
-                text: classified.text,
-                providerMessageId: classified.providerMessageId,
-                nonTextKind: classified.nonTextKind,
-                media: classified.media,
-                providerTranscript: classified.providerTranscript,
-                adReferral: classified.adReferral,
-              },
-              runCoalesced,
-            );
-          } else {
-            await runCoalesced({
-              text: classified.text,
-              providerMessageId: classified.providerMessageId,
-              nonTextKind: classified.nonTextKind,
-              media: classified.media,
-              providerTranscript: classified.providerTranscript,
-              adReferral: classified.adReferral,
-            });
-          }
-          return;
+    transport.onMessage((event) => this.track(this.handleEvent(event)));
+  }
+
+  private track(work: Promise<void>): Promise<void> {
+    const done = work.finally(() => this.inFlight.delete(done));
+    this.inFlight.add(done);
+    return done;
+  }
+
+  /**
+   * The agent gave the thread back from the inbox, which has already stored the
+   * mode. Rejects only when nothing was started, so the caller may retry.
+   */
+  resumeThread(buyerJid: string): Promise<void> {
+    return this.track(
+      (async () => {
+        let open: BuyerBubble[];
+        try {
+          await this.refreshIdentity();
+          if ((await this.opts.storage.getMode(buyerJid)) !== "auto") return;
+          open = await this.takeOpen(buyerJid);
+        } catch (err) {
+          if (await this.passedOn(buyerJid)) return;
+          throw err;
         }
-        await this.handleClassifiedCommand(classified);
-      } catch (err) {
-        this.opts.onSideEffectError?.(err);
+        this.newQuestionFor(buyerJid);
+        await this.answerOpen(buyerJid, open);
+      })(),
+    );
+  }
+
+  private async handleEvent(event: IncomingMessage): Promise<void> {
+    // WA-d (M7): the transport dispatches this fire-and-forget. A throw escaping
+    // here would surface as an unhandledRejection and terminate the runner for
+    // every managed agent, so every failure goes to the engine's error sink.
+    await this.refreshIdentity();
+    const classified = classifyEvent(event, this.opts.routerContext);
+    if (classified.kind === "ignore") return;
+    try {
+      if (classified.kind === "buyer_message") {
+        await this.receive(classified);
+        return;
       }
+      await this.handleClassifiedCommand(classified);
+    } catch (err) {
+      this.opts.onSideEffectError?.(err);
+      await this.reportFailure(
+        classified.kind === "buyer_message" ? classified.buyerJid : null,
+      );
+    }
+  }
+
+  private async inThreadOf<T>(
+    buyer: Pick<BuyerMessage, "buyerJid"> &
+      Partial<BuyerMessage> &
+      Partial<ThreadRef>,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    await this.refreshIdentity();
+    return this.opts.inThreadOf ? this.opts.inThreadOf(buyer, work) : work();
+  }
+
+  /** Decisions a teammate's turn acted upon, until a turn here delivers them. */
+  private readonly inherited = new Map<string, PolicyDecision>();
+
+  private receive(message: BuyerMessage): Promise<void> {
+    const { buyerJid } = message;
+    return this.inThreadOf(message, async () => {
+      const result = await this.ingestMutex.run(buyerJid, async () => {
+        const holding = await this.opts.engineHolding?.(message);
+        if (holding?.engine) return { goesTo: holding.engine };
+        try {
+          return { bubble: await this.ingestBubble(message, holding != null) };
+        } catch (err) {
+          // It went to a teammate while it was being stored.
+          const now = await this.opts.engineHolding?.(message);
+          if (!now?.engine) throw err;
+          return { goesTo: now.engine, interrupted: true };
+        }
+      });
+      if (result.goesTo) {
+        await result.goesTo.receiveFor(
+          {
+            ...message,
+            receivedBy: message.receivedBy ?? {
+              agentUserId: message.agentUserId,
+              downloadMedia: (id) => this.transport.downloadMedia!(id),
+            },
+          },
+          result.interrupted,
+        );
+        return;
+      }
+      const { bubble } = result;
+      if (!bubble) return;
+      if (this.debouncer) this.debouncer.push(buyerJid, bubble);
+      else await this.respondInOrder(buyerJid, [bubble]);
     });
   }
 
-  private async handleBuyer(input: {
-    buyerJid: string;
-    buyerName: string | null;
-    text: string;
-    providerMessageId?: string | null;
-    nonTextKind?: string | null;
-    media?: InboundMedia | null;
-    providerTranscript?: string | null;
-    adReferral?: import('./transport/index').IncomingMessage['adReferral'];
-    businessScopedUserId?: string | null;
-    parentBusinessScopedUserId?: string | null;
-    username?: string | null;
-  }): Promise<void> {
-    const mode = await this.opts.storage.getMode(input.buyerJid);
+  /** A buyer of this agent wrote to a teammate's number. */
+  receiveFor(
+    message: BuyerMessage,
+    /** The teammate may have stored it already, and then it is skipped here. */
+    maybeStored = false,
+  ): Promise<void> {
+    return this.track(
+      this.receive(message)
+        .catch(async (err: unknown) => {
+          this.opts.onSideEffectError?.(err);
+          await this.reportFailure(message.buyerJid);
+        })
+        .then(() =>
+          maybeStored ? this.takeThread(message.buyerJid) : undefined,
+        ),
+    );
+  }
+
+  /**
+   * True when the thread went to a teammate while something was left to do in
+   * it. It is all in the transcript, so their engine carries on from there.
+   */
+  private async passedOn(
+    buyerJid: string,
+    unfinished: Unfinished = { alerts: [] },
+  ): Promise<boolean> {
+    const holding = await this.opts.engineHolding?.({ buyerJid });
+    if (!holding?.engine) return false;
+    unfinished.decided ??= this.inherited.get(buyerJid);
+    this.inherited.delete(buyerJid);
+    // Not awaited: the thread may come back to this engine, which is busy.
+    void holding.engine.takeThread(buyerJid, unfinished);
+    return true;
+  }
+
+  /** Do this in the thread, or leave it to the teammate who has it by then. */
+  private async orPassOn(
+    buyerJid: string,
+    work: (unfinished: Unfinished) => Promise<void>,
+    unfinished: Unfinished = { alerts: [] },
+  ): Promise<void> {
+    try {
+      if (await this.passedOn(buyerJid, unfinished)) return;
+      await work(unfinished);
+    } catch (err) {
+      this.opts.onSideEffectError?.(err);
+      if (await this.passedOn(buyerJid, unfinished).catch(() => false)) return;
+      await this.reportFailure(buyerJid);
+      return;
+    }
+    await this.passedOn(buyerJid, unfinished).catch((err: unknown) =>
+      this.opts.onSideEffectError?.(err),
+    );
+  }
+
+  private takeThread(
+    buyerJid: string,
+    left: Unfinished = { alerts: [] },
+  ): Promise<void> {
+    if (left.decided) this.inherited.set(buyerJid, left.decided);
+    left.decided = undefined;
+    return this.track(
+      this.inThreadOf({ buyerJid }, () =>
+        this.orPassOn(
+          buyerJid,
+          async () => {
+            for (const id of left.alerts) {
+              await this.opts.messages?.discardOutbound?.(id);
+            }
+            left.alerts = [];
+            if (left.event) {
+              const draft = await this.opts.storage.getPendingDraft(buyerJid);
+              if (draft) {
+                await this.opts.storage.claimPendingDraft(buyerJid, draft);
+              }
+              await this.advanceMode(buyerJid, left.event);
+            }
+            left.event = undefined;
+            const mode = await this.opts.storage.getMode(buyerJid);
+            if (left.draft && mode === "reply_pending_approval") {
+              await this.opts.storage.setPendingDraft(buyerJid, left.draft);
+            }
+            left.draft = undefined;
+            if (mode === "auto") {
+              await this.answerOpen(buyerJid, await this.takeOpen(buyerJid));
+              // Nobody needed it. It is about nothing the buyer says later.
+              await this.buyerMutex.run(buyerJid, async () => {
+                this.inherited.delete(buyerJid);
+              });
+            } else {
+              this.inherited.delete(buyerJid);
+              await this.forwardFollowUp(buyerJid, []);
+            }
+          },
+          left,
+        ),
+      ),
+    );
+  }
+
+  /** Nothing it was given is still being handled. */
+  get idle(): boolean {
+    return this.inFlight.size === 0;
+  }
+
+  /** Nobody else would notice: the sender only sees that nothing happened. */
+  private async reportFailure(buyerJid: string | null): Promise<void> {
+    const strings = AGENT_NOTICES[this.opts.agentLocale];
+    try {
+      if (buyerJid) {
+        const text = strings.buyerFailed(jidToE164(buyerJid) ?? buyerJid);
+        await this.deliverToAgent(buyerJid, text, { said: null, note: text });
+      } else {
+        await this.tellAgent(strings.failed);
+      }
+    } catch (err) {
+      this.opts.onSideEffectError?.(err);
+    }
+  }
+
+  private respondInOrder(
+    buyerJid: string,
+    bubbles: BuyerBubble[],
+  ): Promise<void> {
+    return this.inThreadOf({ buyerJid }, () =>
+      this.buyerMutex.run(buyerJid, async () => {
+        let turn = bubbles;
+        try {
+          await this.orPassOn(buyerJid, async (unfinished) => {
+            turn = await this.completeTurn(buyerJid, bubbles);
+            await this.respond(buyerJid, turn, unfinished);
+          });
+        } finally {
+          this.unqueue(turn);
+        }
+      }),
+    );
+  }
+
+  private unqueue(bubbles: BuyerBubble[]): void {
+    for (const { providerMessageId } of bubbles) {
+      if (providerMessageId) this.queued.delete(providerMessageId);
+    }
+  }
+
+  /**
+   * What the buyer wrote while the thread waited for the agent. Call it the
+   * moment the thread goes back to the AI: the reply to a newer message would
+   * count as the answer to these too. After the agent's own answer only what
+   * they had not been sent is left.
+   */
+  private async takeOpen(
+    buyerJid: string,
+    answeredByAgent = false,
+  ): Promise<BuyerBubble[]> {
+    return (await this.claimOpen(buyerJid, answeredByAgent)).claimed;
+  }
+
+  private claimOpen(
+    buyerJid: string,
+    answeredByAgent = false,
+  ): Promise<{ thread: OpenThread | null; claimed: BuyerBubble[] }> {
+    // Under the ingest lock, so a message being stored right now is either in
+    // the result or still gets its own turn, never both.
+    return this.forwardMutex.run(buyerJid, () =>
+      this.ingestMutex.run(buyerJid, async () => {
+        const thread =
+          (await this.opts.messages?.openThread?.(buyerJid)) ?? null;
+        const claimed = (thread?.open ?? [])
+          .filter(
+            (m) =>
+              isOpenQuestion(m) &&
+              // The AI could only send it to the agent a second time.
+              !(m.unreadable && m.forwarded) &&
+              !(answeredByAgent && m.forwarded) &&
+              // Without an id there is no telling it from one already queued.
+              m.providerMessageId &&
+              !this.queued.has(m.providerMessageId),
+          )
+          .map((m) => ({
+            buyerName: null,
+            ownWords: m.ownWords,
+            text: m.text,
+            providerMessageId: m.providerMessageId,
+            unreadable: m.unreadable,
+            underCap: true,
+            acknowledged: answeredByAgent || m.passedOver || m.held,
+          }));
+        for (const m of claimed) this.queued.add(m.providerMessageId!);
+        return { thread, claimed };
+      }),
+    );
+  }
+
+  /**
+   * What the transcript knows about a turn: older messages that must join it,
+   * because this reply would count as the answer to them too (the inbox gives
+   * a thread back before `resumeThread` runs), and what each message is.
+   */
+  private async completeTurn(
+    buyerJid: string,
+    bubbles: BuyerBubble[],
+  ): Promise<BuyerBubble[]> {
+    if ((await this.opts.storage.getMode(buyerJid)) !== "auto") return bubbles;
+    try {
+      const { thread, claimed } = await this.claimOpen(buyerJid);
+      const known = new Map(
+        thread?.open.map((m) => [m.providerMessageId, m] as const),
+      );
+      return [
+        ...claimed,
+        ...bubbles.map((bubble) => {
+          const state = bubble.providerMessageId
+            ? known.get(bubble.providerMessageId)
+            : undefined;
+          return state
+            ? {
+                ...bubble,
+                courtesy: state.courtesy,
+                afterPerson: state.afterPerson,
+                acknowledged: bubble.acknowledged || state.passedOver,
+              }
+            : bubble;
+        }),
+      ];
+    } catch (err) {
+      // The new message still deserves its answer.
+      this.opts.onSideEffectError?.(err);
+      return bubbles;
+    }
+  }
+
+  /** Answer them in one normal turn. */
+  private async answerOpen(
+    buyerJid: string,
+    open: BuyerBubble[],
+  ): Promise<void> {
+    if (open.length === 0) return;
+    const underCap = this.opts.checkBuyerDailyCap
+      ? await this.opts.checkBuyerDailyCap(buyerJid).catch(() => true)
+      : true;
+    await this.respondInOrder(
+      buyerJid,
+      open.map((m) => ({ ...m, underCap })),
+    );
+  }
+
+  /** The AI may not answer these: make sure the agent knows about them. */
+  private leaveToAgent(buyerJid: string, bubbles: BuyerBubble[]): void {
+    for (const bubble of bubbles) this.followUps.push(buyerJid, bubble);
+  }
+
+  /**
+   * Pass on what a buyer wrote while the AI may not answer. Additions to an
+   * open question all go out; in a chat the agent took over or paused, and when
+   * a buyer comes back after opting out, one notice stands until they answer.
+   */
+  private forwardFollowUp(
+    buyerJid: string,
+    received: BuyerBubble[],
+  ): Promise<void> {
+    return this.inThreadOf({ buyerJid }, () =>
+      this.forwardMutex.run(buyerJid, () =>
+        this.orPassOn(buyerJid, (unfinished) =>
+          this.forwardOpen(buyerJid, received, unfinished),
+        ),
+      ),
+    );
+  }
+
+  private async forwardOpen(
+    buyerJid: string,
+    received: BuyerBubble[],
+    unfinished: Unfinished,
+  ): Promise<void> {
+    const mode = await this.opts.storage.getMode(buyerJid);
+    // Back with the AI, which answers them.
+    if (mode === "auto") return;
+    const waiting = mode === "escalated" || mode === "reply_pending_approval";
+    const thread = await this.opts.messages?.openThread?.(buyerJid);
+    // From the transcript, not from what was collected: some of it may have
+    // been asked or answered since.
+    let bubbles: Array<Pick<BuyerBubble, "ownWords" | "text" | "providerMessageId">>;
+    if (mode === "opted_out") {
+      const known = new Map(
+        thread?.open.map((m) => [m.providerMessageId, m] as const),
+      );
+      bubbles = received.filter(
+        (b) =>
+          b.afterOptOut &&
+          !(known.get(b.providerMessageId)?.courtesy ?? isCourtesy(b.ownWords)),
+      );
+    } else if (thread) {
+      // Including a held question whose alert is overdue: it may never come.
+      bubbles = thread.open.filter(
+        (m) => isOpenQuestion(m) && (m.held || !m.forwarded),
+      );
+    } else {
+      bubbles = received.filter((b) => !isCourtesy(b.ownWords));
+    }
+    if (bubbles.length === 0) return;
+    if (
+      !waiting &&
+      this.noticeStands.has(buyerJid) &&
+      thread?.open.some((m) => m.forwarded)
+    ) {
+      return;
+    }
+    // Goes out together with the alert, in the morning.
+    if (waiting && (thread?.heldAlert?.until ?? 0) > this.now().getTime()) {
+      return;
+    }
+    const name = received.find((b) => b.buyerName)?.buyerName?.trim();
+    const who = await this.describeBuyer(buyerJid);
+    const conversationId =
+      (await this.opts.storage.getConversationId(buyerJid)) ?? undefined;
+    const { text, email } = formatFollowUp({
+      buyer: name ? `${name}, ${who}` : who,
+      messages: bubbles,
+      waitingFor:
+        mode === "escalated"
+          ? "answer"
+          : mode === "reply_pending_approval"
+            ? "approval"
+            : mode === "opted_out"
+              ? "optedOut"
+              : "nothing",
+      agentLocale: this.opts.agentLocale,
+      replyToken: await this.ensureReplyToken(buyerJid),
+      conversationId: conversationId ?? null,
+      appUrl: this.opts.appUrl ?? null,
+    });
+    const draft =
+      mode === "reply_pending_approval"
+        ? await this.opts.storage.getPendingDraft(buyerJid)
+        : null;
+    const meta = {
+      followUp: true as const,
+      // An "OK" that quotes this message is about the draft it mentions.
+      proposalId: draft ? (decodePendingDraft(draft).proposalId ?? null) : null,
+      forwardedThrough: bubbles.at(-1)!.providerMessageId,
+      email,
+    };
+    const mayFallBack = !this.fallbackUsed.has(buyerJid);
+
+    const alert = await this.recordToAgent(buyerJid, text, meta, unfinished);
+    const delivery = await this.deliverToAgent(
+      buyerJid,
+      text,
+      email,
+      mayFallBack,
+    );
+    if (!delivery) {
+      if (alert) await this.opts.messages?.discardOutbound?.(alert);
+      unfinished.alerts = [];
+      return;
+    }
+    if (delivery.fallback) this.fallbackUsed.add(buyerJid);
+    if (!waiting) this.noticeStands.add(buyerJid);
+    await this.settleToAgent(buyerJid, alert, delivery.messageId, meta);
+  }
+
+  /**
+   * WhatsApp first, then the approved template, then email. Null when nothing
+   * reached the agent; every failure goes to the error sink.
+   */
+  private async deliverToAgent(
+    buyerJid: string,
+    text: string,
+    email: AlertEmail,
+    mayFallBack = true,
+  ): Promise<{ messageId: string | null; fallback: boolean } | null> {
+    if (this.opts.escalateViaWhatsApp) {
+      const jid = this.opts.routerContext.agentPersonalJid;
+      try {
+        return {
+          messageId: await this.sendTextTracked(jid, text),
+          fallback: false,
+        };
+      } catch (err) {
+        this.opts.onSideEffectError?.(err);
+        const tpl = this.opts.escalationTemplate;
+        if (
+          mayFallBack &&
+          isOutsideWindowError(err) &&
+          tpl &&
+          this.transport.sendTemplate
+        ) {
+          try {
+            const receipt = await this.transport.sendTemplate(jid, {
+              name: tpl.name,
+              language: tpl.language,
+              bodyParameters: [flattenTemplateBodyParam(text)],
+            });
+            return {
+              messageId: receipt?.providerMessageId ?? null,
+              fallback: true,
+            };
+          } catch (tplErr) {
+            this.opts.onSideEffectError?.(tplErr);
+          }
+        }
+      }
+    }
+    if (!mayFallBack || !this.opts.outOfBandEscalate) return null;
+    try {
+      await this.opts.outOfBandEscalate(email, buyerJid);
+      return { messageId: null, fallback: true };
+    } catch (err) {
+      this.opts.onSideEffectError?.(err);
+      return null;
+    }
+  }
+
+  /**
+   * Finish everything already received: wait for messages still being stored,
+   * then answer the turns still inside the debounce window. Call it while the
+   * transport can still send and after inbound delivery has stopped.
+   */
+  async drain(): Promise<void> {
+    while (this.inFlight.size > 0) await Promise.all(this.inFlight);
+    await this.debouncer?.flush();
+    await this.followUps.flush();
+  }
+
+  /**
+   * Store one buyer message the moment it arrives, before any debounce, so a
+   * restart can lose at most the reply. Each bubble keeps its own transcript row,
+   * provider id and media. Returns what the AI should answer, or null when the
+   * message needs no reply (duplicate, opt-out, a human owns the thread).
+   */
+  private async ingestBubble(
+    input: BuyerMessage,
+    /** A teammate has the thread, and no engine to answer in it. */
+    unanswerable: boolean,
+  ): Promise<BuyerBubble | null> {
+    const mode = unanswerable
+      ? "taken_over"
+      : await this.opts.storage.getMode(input.buyerJid);
     // WA-c (L48): a CHEAP dedup probe BEFORE any paid media download/transcription.
     // The authoritative idempotency gate is still `recordInbound` below (its
     // partial-unique (conversation, wa_message_id) index is the source of truth),
@@ -732,7 +1543,7 @@ export class Engine {
         input.buyerJid,
         input.providerMessageId,
       );
-      if (dup) return;
+      if (dup) return null;
     }
     // Persist the inbound regardless of mode — even when the agent has
     // taken over, the transcript should stay complete for the inbox UI.
@@ -765,9 +1576,13 @@ export class Engine {
     // OPEN: a hook error (e.g. Redis down) resolves to "under cap" so a real
     // buyer is never blocked by an infra blip (the .catch here is the single
     // source of that guarantee).
+    // One reply counts once: later bubbles of a turn reuse the first one's answer.
     const underCap =
       mode === "auto" && this.opts.checkBuyerDailyCap
-        ? await this.opts.checkBuyerDailyCap(input.buyerJid).catch(() => true)
+        ? (this.debouncer?.peek(input.buyerJid)?.[0]?.underCap ??
+          (await this.opts
+            .checkBuyerDailyCap(input.buyerJid)
+            .catch(() => true)))
         : true;
 
     // Authorization-aware paid-work preflight. This deliberately runs before
@@ -789,7 +1604,7 @@ export class Engine {
     // it in every mode); whether it TRANSCRIBES audio is now decided HERE and
     // passed via `ctx.transcribe`, so the engine controls the paid spend:
     //   - AI answer path: transcribe when the thread is AI-handled ('auto') AND
-    //     under the daily cap (the transcript becomes the `effectiveText` the AI
+    //     under the daily cap (the transcript becomes the text the AI
     //     answers; an opt-out spoken on an auto thread is caught by the same
     //     transcript via the detectOptOut check below).
     //   - Voice opt-out on a non-terminal thread, whether the human is handling it
@@ -831,7 +1646,6 @@ export class Engine {
     // human, who can open the attachment in the inbox for free.
     const wantDescription =
       isVisual && mode === "auto" && underCap && paidWorkAuthorized;
-    let effectiveText = providerTranscript ?? input.text;
     let persistedMedia: PersistedMedia | null = null;
     let transcript: string | null = providerTranscript;
     let transcriptSource: "provider" | "openrouter" | null = providerTranscript
@@ -849,6 +1663,7 @@ export class Engine {
       try {
         const out = await this.opts.processInboundMedia(input.media, {
           userId: this.opts.routerContext.agentUserId,
+          downloadMedia: input.receivedBy?.downloadMedia,
           mode,
           transcribe: wantTranscript,
           describe: wantDescription,
@@ -860,17 +1675,13 @@ export class Engine {
         if (out.transcript) {
           transcript = out.transcript;
           transcriptSource = "openrouter";
-          effectiveText = out.transcript;
         }
         // A described image becomes the buyer's turn content, so the existing
         // "non-text we could not turn into text" gate below stops firing and the
         // AI answers the screenshot. A null description (budget exhausted,
-        // provider down, unsupported mime) leaves effectiveText === input.text
-        // and the turn escalates exactly as it does today.
-        if (out.description) {
-          effectiveText = out.description;
-          mediaDescription = out.description;
-        }
+        // provider down, unsupported mime) leaves the bubble unreadable and the
+        // turn escalates.
+        if (out.description) mediaDescription = out.description;
       } catch (err) {
         this.opts.onSideEffectError?.(err); // fail-safe: fall through to escalation
       }
@@ -881,14 +1692,23 @@ export class Engine {
       persistedMedia = { ...persistedMedia, transcript };
     }
 
+    // A caption on a photo or document is the buyer talking; only a bare
+    // "[image]"-style placeholder is ours.
+    const typed =
+      input.nonTextKind && isMediaPlaceholder(input.text)
+        ? ""
+        : input.text;
+    const ownWords = [typed, transcript].filter(Boolean).join("\n");
     const complianceOptOut =
-      mode !== "opted_out" && !!this.opts.detectOptOut?.(effectiveText);
+      mode !== "opted_out" &&
+      !!this.opts.detectOptOut?.(ownWords) &&
+      !(await this.opts.cancelsVisit?.(input.buyerJid, ownWords));
 
     // A queued inbound can arrive after Personal cancellation or Team-owner
     // lapse. Preserve the mandatory opt-out exception above, but otherwise
     // drop it before transcript writes, policy work, ordinary provider sends,
     // or escalation notifications.
-    if (!paidWorkAuthorized && !complianceOptOut) return;
+    if (!paidWorkAuthorized && !complianceOptOut) return null;
 
     const stored = await this.opts.messages?.recordInbound(
       input.buyerJid,
@@ -900,8 +1720,11 @@ export class Engine {
         buyerName: input.buyerName,
         // A4: detect the buyer's locale on each inbound and let the recorder's
         // isNull guard persist it on first write only. When no detector is
-        // injected, null preserves the pre-A4 behaviour.
-        buyerLocale: this.opts.detectLocale?.(input.text) ?? null,
+        // injected, null preserves the pre-A4 behaviour. A wordless photo says
+        // nothing about language, so it must not lock one in.
+        buyerLocale: ownWords
+          ? (this.opts.detectLocale?.(ownWords) ?? null)
+          : null,
         // B5: persist the downloaded media row + the transcript (when any) so
         // the inbox renders the blob and the AI history loader sees the text.
         media: persistedMedia
@@ -916,88 +1739,156 @@ export class Engine {
         businessScopedUserId: input.businessScopedUserId ?? null,
         parentBusinessScopedUserId: input.parentBusinessScopedUserId ?? null,
         username: input.username ?? null,
+        receivedBy: input.receivedBy?.agentUserId ?? null,
       },
     );
-    if (stored === false) return;
+    if (stored === false) return null;
     // FIX 1 (CAN-SPAM) / WA-MEDIA-OPTOUT-CAP: honor an opt-out BEFORE the mode
     // early-return. The only other opt-out check lives inside policy.decide()
     // (reached solely from the 'auto' branch below), so without this a STOP/BAJA/
     // "no me contactes" sent while a thread is escalated/taken_over/paused was
-    // silently dropped — no ack, no durable opted_out. Run on `effectiveText`,
+    // silently dropped — no ack, no durable opted_out. Run on `ownWords`,
     // NOT the raw inbound: for a VOICE note `input.text` is the synthetic
-    // placeholder ('[audio message]') while `effectiveText` is the transcript
+    // placeholder ('[audio message]') while `ownWords` is the transcript
     // (transcribed above on the AI path, and — crucially — also on a non-auto
     // thread when an opt-out detector is wired), so a buyer who opts out by voice
     // on an escalated/paused/taken_over thread is honored too. An already
-    // opted_out thread is terminal and skips even this (no double-ack). The state machine maps escalated/taken_over/paused/auto →
-    // BUYER_OPTED_OUT → opted_out, so advanceMode does the right transition from
-    // any of them.
+    // opted_out thread is terminal and skips even this (no double-ack).
     if (complianceOptOut) {
-      // Ack in the buyer's detected language (the inbound may be a terse token
-      // like "STOP" that the generic detector can't localize; the injected
-      // detectLocale hook still gives a best-effort locale, falling back to the
-      // agent's market locale). We deliberately do NOT escalate — the buyer
+      // Ack in the language of the conversation: the inbound may be a terse token
+      // like "STOP" that says nothing about it. We deliberately do NOT escalate — the buyer
       // wants silence, pinging the agent would be noise.
-      const ackChatLocale = this.opts.detectLocale?.(effectiveText);
-      const ackLocale = ackChatLocale
-        ? chatToCatalogLocale(ackChatLocale)
-        : this.opts.agentLocale;
+      const ackLocale = await this.conversationLocale(
+        input.buyerJid,
+        ownWords,
+      );
       const ackText = getMessages(ackLocale).ai.optOutAck;
-      await this.completeOptOut(input.buyerJid, mode, ackText, {
+      await this.completeOptOut(input.buyerJid, ackText, {
         source: "ai_assist",
         optOut: true,
       });
+      return null;
+    }
+    if (unanswerable) {
+      await this.reportFailure(input.buyerJid);
+      return null;
+    }
+    const bubble: BuyerBubble = {
+      buyerName: input.buyerName,
+      ownWords,
+      text:
+        [ownWords, mediaDescription].filter(Boolean).join("\n") || input.text,
+      providerMessageId: input.providerMessageId,
+      unreadable: !!input.nonTextKind && !transcript && !mediaDescription,
+      underCap,
+    };
+    // Read again: storing an attachment takes seconds, and the thread may have
+    // changed hands meanwhile.
+    let owner = await this.opts.storage.getMode(input.buyerJid);
+    if (
+      owner === "reply_pending_approval" &&
+      (await this.dropOutdatedDraft(input.buyerJid, null))
+    ) {
+      owner = await this.opts.storage.getMode(input.buyerJid);
+    }
+    if (owner !== "auto") {
+      const cameBack =
+        mode === "opted_out" &&
+        !this.opts.detectOptOut?.(ownWords);
+      this.leaveToAgent(input.buyerJid, [{ ...bubble, afterOptOut: cameBack }]);
+      return null;
+    }
+    if (bubble.providerMessageId) this.queued.add(bubble.providerMessageId);
+    return bubble;
+  }
+
+  /** Answer one turn: every bubble the buyer sent inside the debounce window. */
+  private async respond(
+    buyerJid: string,
+    bubbles: BuyerBubble[],
+    unfinished: Unfinished,
+  ): Promise<void> {
+    // The thread may have changed hands while the bubbles were waiting. This is
+    // ALSO what guarantees exactly one holding ack per escalation window:
+    // follow-ups on an escalated or awaiting-approval thread never get here.
+    if ((await this.opts.storage.getMode(buyerJid)) !== "auto") {
+      this.leaveToAgent(buyerJid, bubbles);
       return;
     }
-    // A2: 'escalated' in this early-return is ALSO what guarantees the buyer
-    // gets exactly one holding ack per escalation window — follow-ups on an
-    // already-escalated thread never reach the escalation block below.
-    // Removing it would re-send the holding line on every message (spam).
-    // A2: 'reply_pending_approval' is also early-returned — a buyer message
-    // arriving while a draft is parked awaiting agent approval must NOT trigger
-    // a new AI turn (the agent hasn't approved or overridden the existing draft).
-    if (
-      mode === "paused" ||
-      mode === "taken_over" ||
-      mode === "opted_out" ||
-      mode === "escalated" ||
-      mode === "reply_pending_approval"
-    )
-      return;
+    // "Gracias" to something the agent wrote themselves needs no robot.
+    if (bubbles.every((b) => b.courtesy && b.afterPerson)) return;
+    const acknowledged = bubbles.every((b) => b.acknowledged);
+    const input = {
+      buyerJid,
+      buyerName: bubbles.find((b) => b.buyerName)?.buyerName ?? null,
+      ownWords: bubbles
+        .map((b) => b.ownWords)
+        .filter(Boolean)
+        .join("\n"),
+      text: bubbles.map((b) => b.text).join("\n"),
+      // Read receipts cover everything up to the newest bubble.
+      providerMessageId: bubbles.at(-1)!.providerMessageId,
+    };
+    const underCap = bubbles.every((b) => b.underCap);
 
-    // M2: per-buyer daily AI-reply cap was already read ABOVE (before the paid
-    // transcription) and is narrowed to the 'auto' path here (the non-auto modes
-    // early-returned above). It gates BEFORE policy.decide so an over-cap buyer
-    // never triggers an LLM call (and therefore never spends a message credit).
-    // On cap we route into the SAME escalation branch the 0-balance gate uses:
-    // set decision={kind:'escalate'} and skip the policy call entirely, so
-    // self-ID + once-per-window holding-notice all still apply.
+    // M2: the per-buyer daily AI-reply cap was read when the bubble arrived
+    // (before the paid transcription). It gates BEFORE policy.decide so an
+    // over-cap buyer never triggers an LLM call (or spends a message credit).
 
     // AI-11 / B5: a non-text bubble we could NOT turn into text (an image, or a
     // failed/skipped transcription) still escalates — the AI can't answer media,
-    // and silently dropping it loses the lead. But when audio was transcribed
-    // (effectiveText !== input.text), we answer it like ordinary text.
+    // and silently dropping it loses the lead. Transcribed audio is answered like
+    // ordinary text.
     // AI-4: never let an LLM/transport failure (429 / timeout / 5xx) drop the
     // buyer's message. A failed decision fails SAFE — escalate to the human so
     // the lead is preserved — and the error is surfaced for observability.
     let decision: PolicyDecision;
-    if (!underCap || !paidWorkAuthorized) {
+    /** Extra line for the agent when this turn ends up escalating. */
+    let agentNote: string | null = null;
+    unfinished.decided = this.inherited.get(buyerJid);
+    this.inherited.delete(buyerJid);
+    if (unfinished.decided) {
+      decision = unfinished.decided;
+    } else if (!underCap) {
       // M2 cap reached: hand off to the human without paying for an LLM turn,
       // mirroring the 0-balance gate's `decision = { kind: 'escalate' }` and
       // its fall-through to the escalation path below.
       decision = { kind: "escalate" };
-    } else if (input.nonTextKind && effectiveText === input.text) {
+    } else if (bubbles.some((b) => b.unreadable)) {
       decision = { kind: "escalate" };
     } else {
       try {
         decision = await this.opts.policy.decide({
           buyerJid: input.buyerJid,
-          text: effectiveText,
+          text: input.text,
+          ownWords: input.ownWords,
         });
       } catch (err) {
         this.opts.onSideEffectError?.(err);
         decision = { kind: "escalate" };
       }
+      if ("settled" in decision && decision.settled) {
+        unfinished.decided = decision;
+      }
+      // Deciding takes seconds. If a human stepped in or the buyer opted out
+      // meanwhile, do not talk over them.
+      if (
+        decision.kind !== "opt_out" &&
+        (await this.opts.storage.getMode(buyerJid)) !== "auto"
+      ) {
+        this.leaveToAgent(buyerJid, bubbles);
+        return;
+      }
+    }
+
+    // The canned fact sheet does not answer the question, and the buyer has just
+    // heard from the agent in person.
+    if (
+      acknowledged &&
+      decision.kind === "answer" &&
+      decision.aiMeta?.model === "no_model_fallback"
+    ) {
+      decision = { kind: "escalate", buyerLocale: decision.buyerLocale };
     }
 
     if (decision.kind === "answer" || decision.kind === "disambiguate") {
@@ -1050,14 +1941,12 @@ export class Engine {
       }
     }
     if (decision.kind === "send_photos") {
-      const mediaCap = Math.max(
-        1,
-        this.opts.maxBuyerMediaPerTurn ?? DEFAULT_MAX_BUYER_MEDIA_PER_TURN,
-      );
+      const mediaCap = this.maxMediaPerTurn();
       const resolved =
         (await this.opts.resolveListingPhotos?.(
           input.buyerJid,
           Math.min(decision.count, mediaCap),
+          decision.listingId,
         )) ?? [];
       // Belt AND braces: the demo resolver ignores `count`.
       photos = resolved.slice(0, mediaCap);
@@ -1069,29 +1958,31 @@ export class Engine {
     // WA-a (L45): atomic debit BEFORE the send. The cheap `balance() <= 0`
     // pre-gates above only avoid wasted work when the agent is *clearly* empty;
     // they do NOT close the cross-buyer race, because two DIFFERENT buyers run
-    // handleBuyer concurrently (the per-buyer mutex keys on buyerJid) and both
+    // respond concurrently (the per-buyer mutex keys on buyerJid) and both
     // can read balance=1 and pass. Reserve ONE credit here — inside the DB
     // advisory lock (W0.2) — so exactly one of the racers debits; the loser's
     // reserve returns false and falls through to the SAME escalation branch the
     // 0-balance gate uses (one-time holding notice, opt-out + self-ID still
-    // apply). Keyed on the inbound providerMessageId so a redelivered turn
+    // apply). Keyed on the turn's first providerMessageId so a redelivered turn
     // re-reserving the same ref is a no-op (redelivery idempotency). When
     // `reserve` is absent (unit tests / no provider id) we leave `reservedRef`
     // null and `sendMeteredReply` keeps the legacy post-send `spend()` path.
     let reservedRef: string | null = null;
+    const turnRef = bubbles[0]!.providerMessageId;
     // PIPE-09: do NOT reserve/spend on `draft` (suggest mode). Draft delivery
     // is agent-facing only; metering happens when the agent approves and the
     // buyer-facing send runs (see reply_pending_approval approval path).
     if (
       this.opts.billing?.reserve &&
-      input.providerMessageId &&
+      turnRef &&
+      !("requiresApproval" in decision && decision.requiresApproval) &&
       (decision.kind === "answer" ||
         decision.kind === "disambiguate" ||
         decision.kind === "send_photos" ||
         decision.kind === "send_portfolio" ||
         decision.kind === "send_video")
     ) {
-      const baseRef = `wa-turn:${input.providerMessageId}`;
+      const baseRef = `wa-turn:${turnRef}`;
       const ref = this.opts.billing.nextAttemptRef
         ? await this.opts.billing.nextAttemptRef(baseRef)
         : baseRef;
@@ -1142,7 +2033,7 @@ export class Engine {
           this.opts.onSideEffectError?.(err);
         }
       }
-      await this.sendMeteredReply({
+      const outcome = await this.sendMeteredReply({
         buyerJid: input.buyerJid,
         sourceText: input.text,
         providerMessageId: input.providerMessageId,
@@ -1150,54 +2041,19 @@ export class Engine {
         // AI's own history all read the answer as text.
         recordBody: answerText,
         send: voiceUrl
-          ? () => this.transport.sendAudio!(input.buyerJid, voiceUrl!)
-          : () => this.transport.sendText(input.buyerJid, answerText),
+          ? () => this.sendVoiceOrText(input.buyerJid, voiceUrl!, answerText)
+          : () => this.sendTextTracked(input.buyerJid, answerText),
         aiMeta: voiceUrl
           ? { ...(decision.aiMeta ?? {}), voice: true }
           : decision.aiMeta,
         reservedRef,
       });
-      return;
-    }
-
-    // A2: autonomyLevel=suggest — the AI drafted a buyer reply. Send the draft
-    // to the AGENT (not the buyer) with a reply token and approval hint, park the
-    // thread in reply_pending_approval. PIPE-09: no message credit until the
-    // agent approves and the buyer-facing send completes.
-    if (decision.kind === "draft") {
-      const token = generateReplyToken();
-      const hint = APPROVAL_HINT[this.opts.agentLocale];
-      const draftText = decision.text;
-      const agentMsg = `[#${token}] ${draftText}\n\n${hint}`;
-      const send = async () => {
-        await this.transport.sendText(
-          this.opts.routerContext.agentPersonalJid,
-          agentMsg,
-        );
-      };
-      try {
-        await send();
-      } catch (err) {
-        this.opts.onSideEffectError?.(err);
-        decision = { kind: "escalate" };
-      }
-      // Re-narrow: if decision is still 'draft' (send succeeded), park the thread.
-      if (decision.kind === "draft") {
-        await this.opts.storage.setPendingDraft(input.buyerJid, draftText);
-        await this.opts.storage.setReplyToken(input.buyerJid, token);
-        // Record as agent-facing (escalation_out) — not in the buyer-facing history.
-        await this.opts.messages?.recordOutbound(
-          input.buyerJid,
-          agentMsg,
-          "escalation_out",
-        );
-        // Enable the "single pending thread" fallback for command routing (WS-4)
-        // so the agent can reply 'OK' without quoting or including the token.
-        await this.opts.storage.setLastEscalated(input.buyerJid);
-        await this.advanceMode(input.buyerJid, mode, "AI_DRAFTED");
+      if (outcome.status !== "failed") {
+        // Somebody took the thread while the reply was on its way.
+        if (outcome.status === "skipped") this.leaveToAgent(buyerJid, bubbles);
         return;
       }
-      // else: fell through to escalate — the escalation block below handles it.
+      decision = { kind: "escalate", buyerLocale: decision.buyerLocale };
     }
 
     if (decision.kind === "disambiguate") {
@@ -1218,59 +2074,103 @@ export class Engine {
         if (!hasPrior) {
           const prefixLocale = decision.buyerLocale
             ? chatToCatalogLocale(decision.buyerLocale)
-            : this.opts.agentLocale;
+            : await this.conversationLocale(buyerJid, input.ownWords);
           disambigText = `${formatFirstContactPrefix(
             this.opts.agentName ?? "",
             prefixLocale,
             this.opts.aiName ?? null,
+            this.opts.noModel,
           )}\n\n${disambigText}`;
         }
       } catch {
         // disclosure check must never block the disambiguation question
       }
-      // One carousel bubble beats one text list. A carousel is a SINGLE provider
-      // send carrying up to ten cards, so it costs one Meta service message and
-      // never touches the per-turn media budget. Any failure falls back to the
-      // text question, which is always correct.
-      let cards: CarouselCard[] = [];
-      if (this.opts.resolveShortlistCards && this.transport.sendCarousel) {
-        try {
-          cards = await this.opts.resolveShortlistCards(
-            input.buyerJid,
-            CAROUSEL_MAX_CARDS,
-            decision.buyerLocale,
-          );
-        } catch (err) {
-          this.opts.onSideEffectError?.(err);
-          cards = [];
+      if (decision.requiresApproval) {
+        decision = {
+          kind: "draft",
+          text: disambigText,
+          buyerLocale: decision.buyerLocale,
+          aiMeta: decision.aiMeta,
+          listingId: decision.listingId ?? null,
+        };
+      } else {
+        // One carousel bubble beats one text list. A carousel is a SINGLE provider
+        // send carrying up to ten cards, so it costs one Meta service message and
+        // never touches the per-turn media budget. Any failure falls back to the
+        // text question, which is always correct.
+        let cards: CarouselCard[] = [];
+        if (this.opts.resolveShortlistCards && this.transport.sendCarousel) {
+          try {
+            cards = await this.opts.resolveShortlistCards(
+              input.buyerJid,
+              CAROUSEL_MAX_CARDS,
+              decision.buyerLocale,
+            );
+          } catch (err) {
+            this.opts.onSideEffectError?.(err);
+            cards = [];
+          }
         }
-      }
-      const useCarousel = cards.length >= CAROUSEL_MIN_CARDS;
-      await this.sendMeteredReply({
-        buyerJid: input.buyerJid,
-        sourceText: input.text,
-        providerMessageId: input.providerMessageId,
-        recordBody: disambigText,
-        send: useCarousel
-          ? async () => {
-              try {
-                await this.transport.sendCarousel!(
-                  input.buyerJid,
-                  disambigText,
-                  cards,
-                );
-              } catch (err) {
-                // A rejected carousel (WABA without the format, malformed card,
-                // provider 4xx) must never cost the buyer the question.
-                this.opts.onSideEffectError?.(err);
-                await this.transport.sendText(input.buyerJid, disambigText);
+        const useCarousel = cards.length >= CAROUSEL_MIN_CARDS;
+        const outcome = await this.sendMeteredReply({
+          buyerJid: input.buyerJid,
+          sourceText: input.text,
+          providerMessageId: input.providerMessageId,
+          recordBody: disambigText,
+          send: useCarousel
+            ? async () => {
+                try {
+                  return await this.transport.sendCarousel!(
+                    input.buyerJid,
+                    disambigText,
+                    cards,
+                  );
+                } catch (err) {
+                  // A rejected carousel (WABA without the format, malformed card,
+                  // provider 4xx) must never cost the buyer the question.
+                  this.opts.onSideEffectError?.(err);
+                  if (await this.hasOptedOut(buyerJid)) throw err;
+                  return this.sendTextTracked(input.buyerJid, disambigText);
+                }
               }
-            }
-          : () => this.transport.sendText(input.buyerJid, disambigText),
-        aiMeta: useCarousel ? { carousel: cards.length } : undefined,
-        reservedRef,
-      });
-      return;
+            : () => this.sendTextTracked(input.buyerJid, disambigText),
+          aiMeta: {
+            ...decision.aiMeta,
+            ...(useCarousel ? { carousel: cards.length } : {}),
+          },
+          reservedRef,
+        });
+        if (outcome.status !== "failed") {
+          // Somebody took the thread while the reply was on its way.
+          if (outcome.status === "skipped") this.leaveToAgent(buyerJid, bubbles);
+          return;
+        }
+        decision = { kind: "escalate", buyerLocale: decision.buyerLocale };
+      }
+    }
+
+    // A2: autonomyLevel=suggest — the AI drafted a buyer reply. It goes to the
+    // AGENT for approval, not to the buyer. PIPE-09: no message credit until the
+    // agent approves and the buyer-facing send completes.
+    if (decision.kind === "draft") {
+      if (
+        await this.parkForApproval(
+          buyerJid,
+          decision.text,
+          {
+            kind: "text",
+            text: decision.text,
+            sentMeta: sentMeta(decision.aiMeta),
+            // A visit already booked is booked, whatever they ask about next.
+            listingId: decision.settled ? undefined : decision.listingId,
+          },
+          bubbles,
+          unfinished,
+        )
+      )
+        return;
+      agentNote = `${SUGGESTED_REPLY[this.opts.agentLocale]} ${decision.text}`;
+      decision = { kind: "escalate", buyerLocale: decision.buyerLocale };
     }
 
     if (decision.kind === "send_photos") {
@@ -1281,32 +2181,52 @@ export class Engine {
       // the send thunk so a throw on ANY image aborts the batch with no charge.
       // D2b: append a localized AI-photo marker to the caption when any photo
       // in the batch is AI-enhanced.
-      const anyAiEnhanced = photos.some((p) => p.aiEnhanced);
-      const captionLocale = this.opts.detectLocale?.(input.text) ?? undefined;
-      const marker = anyAiEnhanced
-        ? ` ${getMessages(captionLocale ? chatToCatalogLocale(captionLocale) : this.opts.agentLocale).ai.aiPhotoMarker}`
-        : "";
-      const photoCaption = decision.caption
-        ? `${decision.caption}${marker}`
-        : decision.caption;
-      await this.sendMeteredReply({
-        buyerJid: input.buyerJid,
-        sourceText: input.text,
-        providerMessageId: input.providerMessageId,
-        recordBody: photoCaption || "[photos]",
-        send: async () => {
-          for (let i = 0; i < photos.length; i++) {
-            await this.transport.sendImage?.(
-              input.buyerJid,
-              photos[i]!.url,
-              i === 0 ? photoCaption || undefined : undefined,
-            );
-          }
-        },
-        aiMeta: decision.aiMeta,
-        reservedRef,
-      });
-      return;
+      const captionLocale =
+        decision.buyerLocale ?? this.opts.detectLocale?.(input.ownWords);
+      const markerLocale = captionLocale
+        ? chatToCatalogLocale(captionLocale)
+        : this.opts.agentLocale;
+      const photoCaption = withPhotoMarker(
+        decision.caption,
+        photos,
+        markerLocale,
+      );
+      if (decision.requiresApproval) {
+        if (
+          await this.parkForApproval(
+            buyerJid,
+            MEDIA_SEND_STRINGS[this.opts.agentLocale].proposePhotos(
+              photoCaption,
+            ),
+            {
+              kind: "photos",
+              text: decision.caption,
+              photoCount: photos.length,
+              markerLocale,
+              listingId: decision.listingId,
+            },
+            bubbles,
+            unfinished,
+          )
+        )
+          return;
+      } else {
+        const outcome = await this.sendMeteredReply({
+          buyerJid: input.buyerJid,
+          sourceText: input.text,
+          providerMessageId: input.providerMessageId,
+          recordBody: photoCaption || "[photos]",
+          send: () => this.sendPhotoBatch(buyerJid, photos, photoCaption),
+          aiMeta: decision.aiMeta,
+          reservedRef,
+        });
+        if (outcome.status !== "failed") {
+          // Somebody took the thread while the reply was on its way.
+          if (outcome.status === "skipped") this.leaveToAgent(buyerJid, bubbles);
+          return;
+        }
+      }
+      decision = { kind: "escalate", buyerLocale: decision.buyerLocale };
     }
 
     if (decision.kind === "send_portfolio") {
@@ -1314,26 +2234,43 @@ export class Engine {
       // Empty photo set still sends the card text — photos are garnish.
       const cards = decision.text;
       const media =
-        (await this.opts.resolvePortfolioPhotos?.(decision.listingIds)) ?? [];
-      await this.sendMeteredReply({
+        (await this.opts.resolvePortfolioPhotos?.(
+          decision.listingIds,
+          decision.buyerLocale,
+        )) ?? [];
+      const outcome = await this.sendMeteredReply({
         buyerJid: input.buyerJid,
         sourceText: input.text,
         providerMessageId: input.providerMessageId,
         recordBody: cards,
         send: async () => {
-          await this.transport.sendText(input.buyerJid, cards);
-          for (const item of media.slice(0, 3)) {
-            await this.transport.sendImage?.(
-              input.buyerJid,
-              item.url,
-              item.caption || undefined,
-            );
+          const id = await this.sendTextTracked(input.buyerJid, cards);
+          // The answer is out; a photo that fails must not make it look unsent.
+          try {
+            for (const item of media.slice(0, 3)) {
+              if (await this.hasOptedOut(buyerJid)) break;
+              await sendThrough(
+                this.transport,
+                "sendImage",
+                input.buyerJid,
+                item.url,
+                item.caption || undefined,
+              );
+            }
+          } catch (err) {
+            this.opts.onSideEffectError?.(err);
           }
+          return id;
         },
         aiMeta: decision.aiMeta,
         reservedRef,
       });
-      return;
+      if (outcome.status !== "failed") {
+        // Somebody took the thread while the reply was on its way.
+        if (outcome.status === "skipped") this.leaveToAgent(buyerJid, bubbles);
+        return;
+      }
+      decision = { kind: "escalate", buyerLocale: decision.buyerLocale };
     }
 
     if (decision.kind === "send_video") {
@@ -1355,35 +2292,22 @@ export class Engine {
         decision.buyerLocale,
       );
       const canSendInline = Boolean(video?.url && this.transport.sendVideo);
-      await this.sendMeteredReply({
+      const caption = decision.caption;
+      const outcome = await this.sendMeteredReply({
         buyerJid: input.buyerJid,
         sourceText: input.text,
         providerMessageId: input.providerMessageId,
         recordBody: decision.caption || "[video]",
-        send: async () => {
-          if (video?.url && this.transport.sendVideo) {
-            await this.transport.sendVideo(
-              input.buyerJid,
-              video.url,
-              decision.caption || undefined,
-            );
-          } else if (video?.url) {
-            await this.transport.sendText(
-              input.buyerJid,
-              decision.caption
-                ? `${decision.caption}\n\n${video.url}`
-                : video.url,
-            );
-          } else {
-            // No resolvable video — still answer (the caption frames it) rather
-            // than go silent. Rare: the demo seed always attaches a ready video.
-            await this.transport.sendText(input.buyerJid, decision.caption);
-          }
-        },
+        send: () => this.sendVideoOrLink(buyerJid, video?.url, caption),
         aiMeta: { ...(decision.aiMeta ?? {}), videoInline: canSendInline },
         reservedRef,
       });
-      return;
+      if (outcome.status !== "failed") {
+        // Somebody took the thread while the reply was on its way.
+        if (outcome.status === "skipped") this.leaveToAgent(buyerJid, bubbles);
+        return;
+      }
+      decision = { kind: "escalate", buyerLocale: decision.buyerLocale };
     }
 
     if (decision.kind === "propose_video") {
@@ -1394,96 +2318,36 @@ export class Engine {
       // spent only on the agent's OK). If none exists, nudge the agent to
       // generate one and escalate the thread.
       const proposeLocale = this.opts.agentLocale;
+      const strings = MEDIA_SEND_STRINGS[proposeLocale];
       const video = await this.opts.resolveListingVideo?.(
         input.buyerJid,
         decision.buyerLocale,
+        decision.listingId,
       );
       if (video?.url) {
-        const token = generateReplyToken();
-        const agentMsg = `[#${token}] ${MEDIA_SEND_STRINGS[
-          proposeLocale
-        ].proposeVideo(
-          decision.listingLabel,
-        )}\n\n${APPROVAL_HINT[proposeLocale]}`;
-        let sent = true;
-        try {
-          await this.transport.sendText(
-            this.opts.routerContext.agentPersonalJid,
-            agentMsg,
-          );
-        } catch (err) {
-          this.opts.onSideEffectError?.(err);
-          sent = false; // fall through to the nudge/escalation below
-        }
-        if (sent) {
-          // Park a VIDEO approval: sentinel-prefixed pending draft so the OK path
-          // runs a metered send_video, not a text relay. NO credit reserved/spent.
-          await this.opts.storage.setPendingDraft(
-            input.buyerJid,
-            `${VIDEO_PENDING_PREFIX}${decision.caption}`,
-          );
-          await this.opts.storage.setReplyToken(input.buyerJid, token);
-          await this.opts.messages?.recordOutbound(
-            input.buyerJid,
-            agentMsg,
-            "escalation_out",
-          );
-          await this.opts.storage.setLastEscalated(input.buyerJid);
-          await this.advanceMode(input.buyerJid, mode, "AI_DRAFTED"); // → reply_pending_approval
+        if (
+          await this.parkForApproval(
+            buyerJid,
+            strings.proposeVideo(decision.listingLabel),
+            {
+              kind: "video",
+              text: decision.caption,
+              listingId: decision.listingId,
+            },
+            bubbles,
+            unfinished,
+          )
+        )
           return;
-        }
-      }
-      // No ready video (or the proposal couldn't reach the agent): generate-nudge
-      // + escalate so the human takes over and the buyer isn't left in silence.
-      const deepLink = this.opts.appUrl
-        ? `${this.opts.appUrl}/${proposeLocale}/app/listings/${decision.listingId}?tab=video`
-        : "";
-      const nudge = MEDIA_SEND_STRINGS[proposeLocale].noVideoNudge(
-        decision.listingLabel,
-        deepLink,
-      );
-      // Always send the nudge directly to the agent's personal JID via the
-      // transport; fall back to outOfBandEscalate on transport failure.
-      try {
-        await this.transport.sendText(
-          this.opts.routerContext.agentPersonalJid,
-          nudge,
+      } else {
+        agentNote = strings.noVideoNudge(
+          decision.listingLabel,
+          this.opts.appUrl
+            ? `${this.opts.appUrl}/${proposeLocale}/app/listings/${decision.listingId}?tab=video`
+            : "",
         );
-      } catch (err) {
-        this.opts.onSideEffectError?.(err);
-        if (this.opts.outOfBandEscalate)
-          await this.opts
-            .outOfBandEscalate(nudge)
-            .catch((e) => this.opts.onSideEffectError?.(e));
       }
-      try {
-        await this.opts.messages?.recordOutbound(
-          input.buyerJid,
-          nudge,
-          "escalation_out",
-        );
-      } catch (err) {
-        this.opts.onSideEffectError?.(err);
-      }
-      await this.advanceMode(input.buyerJid, mode, "AI_ESCALATED"); // → escalated
-      const holdingChatLocale =
-        decision.buyerLocale ?? this.opts.detectLocale?.(input.text);
-      const holdingLocale = holdingChatLocale
-        ? chatToCatalogLocale(holdingChatLocale)
-        : this.opts.agentLocale;
-      const holdingText = formatHoldingMessage(
-        this.opts.agentName ?? "",
-        holdingLocale,
-      );
-      await this.transport.sendText(input.buyerJid, holdingText);
-      await this.opts.messages?.recordOutbound(
-        input.buyerJid,
-        holdingText,
-        "out",
-        { source: "ai_assist" },
-      );
-      await this.fireSideEffect(input.buyerJid, input.text);
-      return;
+      decision = { kind: "escalate", buyerLocale: decision.buyerLocale };
     }
 
     if (decision.kind === "opt_out") {
@@ -1491,214 +2355,148 @@ export class Engine {
       // thread terminal so future inbounds are dropped. We deliberately do
       // NOT escalate to the agent's personal channel — the buyer wants to
       // be left alone, escalating would be noise.
-      await this.completeOptOut(input.buyerJid, mode, decision.ackText, {
+      await this.completeOptOut(input.buyerJid, decision.ackText, {
         source: "ai_assist",
       });
       return;
     }
 
     // ── Escalation path (ESC-2/3/4 + WS-4) ──────────────────────────────────
-    const now = this.opts.clock?.() ?? new Date();
+    // A failed send took time too; same rule as after the decision.
+    if ((await this.opts.storage.getMode(buyerJid)) !== "auto") {
+      this.leaveToAgent(buyerJid, bubbles);
+      return;
+    }
+    // A failed "you're welcome" is not worth anybody's attention.
+    if (bubbles.every((b) => b.courtesy)) return;
+    const now = this.now();
+    const replyToken = generateReplyToken();
+    this.newQuestionFor(buyerJid);
 
-    // ESC-2: only ping the personal channel (or out-of-band) once per window.
-    const lastAt = await this.opts.storage.getLastEscalatedAt(input.buyerJid);
-    const withinCooldown =
-      lastAt !== null &&
-      now.getTime() - lastAt.getTime() < ESCALATION_COOLDOWN_MS;
-
-    // R4 / WS-4: the reply token MUST stay aligned with the most recent summary
-    // the agent actually received. We only mint + persist a FRESH token when a
-    // summary is genuinely delivered (i.e. NOT suppressed by the cooldown). On a
-    // cooldown-suppressed re-escalation, generating a new token would rotate the
-    // persisted value to something no summary ever carried, so an agent replying
-    // to their last-received summary would mis-resolve (resolveByToken → null or
-    // a different buyer). During cooldown we instead carry the EXISTING token
-    // forward — re-arming it after advanceMode in case setMode('escalated')
-    // rotated it in the Drizzle store.
-    const existingToken = withinCooldown
-      ? await this.opts.storage.getReplyToken(input.buyerJid)
-      : null;
-    const replyToken = withinCooldown ? existingToken : generateReplyToken();
-
-    if (!withinCooldown) {
-      const conversationId =
-        (await this.opts.storage.getConversationId(input.buyerJid)) ??
-        undefined;
-      const escalateReason =
-        decision.kind === "escalate" && decision.aiMeta?.escalateReason
-          ? String(decision.aiMeta.escalateReason)
-          : null;
-      const systemNote =
-        escalateReason === "no_active_listings"
-          ? NO_ACTIVE_LISTING_NOTE[this.opts.agentLocale]
-          : null;
-      // Best effort: the preference line is a bonus, never a gate. A DB blip
-      // must not cost the agent the ping itself.
-      let extractedPrefs = null as Awaited<
-        ReturnType<NonNullable<typeof this.opts.leadPrefsForBuyer>>
-      > | null;
-      if (this.opts.leadPrefsForBuyer) {
-        try {
-          extractedPrefs = await this.opts.leadPrefsForBuyer(input.buyerJid);
-        } catch (err) {
-          this.opts.onSideEffectError?.(err);
-        }
-      }
-      const summary = formatEscalationSummary({
-        buyerName: input.buyerName,
-        contextLabel: await this.opts.contextLabelForBuyer(input.buyerJid),
-        // Quote the RESOLVED text: for a voice note `input.text` is the
-        // synthetic '[audio message]' placeholder, while effectiveText is the
-        // transcript (provider-supplied or paid). formatter.ts still handles a
-        // bare placeholder when neither transcript exists.
-        buyerMessage: effectiveText,
-        agentLocale: this.opts.agentLocale,
-        agentTimezone: this.opts.agentTimezone ?? null,
-        now,
-        replyToken: replyToken ?? undefined,
-        conversationId: conversationId ?? null,
-        appUrl: this.opts.appUrl ?? null,
-        buyerPhone: jidToE164(input.buyerJid),
-        extractedPrefs,
-        systemNote,
-      });
-      // Notify the agent — best effort. A failure here (e.g. the personal number
-      // is outside WhatsApp's 24h window → OutsideWindowError) must NOT abort the
-      // escalation: the buyer still gets the holding message and the thread still
-      // advances to 'escalated' so the agent sees it in the inbox.
-      const notifyAgent = async (): Promise<void> => {
-        if (this.escalateViaWhatsApp) {
-          try {
-            await this.transport.sendText(
-              this.opts.routerContext.agentPersonalJid,
-              summary,
-            );
-            return;
-          } catch (err) {
-            this.opts.onSideEffectError?.(err);
-            const tpl = this.opts.escalationTemplate;
-            if (
-              isOutsideWindowError(err) &&
-              tpl &&
-              this.transport.sendTemplate
-            ) {
-              try {
-                await this.transport.sendTemplate(
-                  this.opts.routerContext.agentPersonalJid,
-                  {
-                    name: tpl.name,
-                    language: tpl.language,
-                    bodyParameters: [flattenTemplateBodyParam(summary)],
-                  },
-                );
-                return;
-              } catch (tplErr) {
-                this.opts.onSideEffectError?.(tplErr);
-              }
-            }
-            // fall through to the email fallback below
-          }
-        }
-        if (this.opts.outOfBandEscalate) {
-          try {
-            await this.opts.outOfBandEscalate(summary);
-          } catch (err) {
-            this.opts.onSideEffectError?.(err);
-          }
-        }
-      };
-      // A2: off-hours deferred escalation. When the decision is tagged
-      // offHoursDeferred AND the enqueueDeferredEscalation hook is wired, hold the
-      // agent summary until the next business-hour start (deferUntil epoch ms).
-      // Best-effort: an enqueue failure falls back to an immediate ping so the
-      // lead is never silently dropped. Non-deferred / unconfigured → immediate.
-      const deferUntil =
-        decision.kind === "escalate" && decision.offHoursDeferred
-          ? decision.deferUntil
-          : undefined;
-      if (deferUntil && this.opts.enqueueDeferredEscalation) {
-        try {
-          await this.opts.enqueueDeferredEscalation(
-            { userId: this.opts.routerContext.agentUserId, summary },
-            deferUntil,
-          );
-        } catch (err) {
-          this.opts.onSideEffectError?.(err);
-          await notifyAgent(); // fail-open: fall back to an immediate ping
-        }
-      } else {
-        await notifyAgent();
-      }
+    const conversationId =
+      (await this.opts.storage.getConversationId(input.buyerJid)) ??
+      undefined;
+    const escalateReason =
+      decision.kind === "escalate" && decision.aiMeta?.escalateReason
+        ? String(decision.aiMeta.escalateReason)
+        : null;
+    const systemNote =
+      escalateReason === "no_active_listings"
+        ? NO_ACTIVE_LISTING_NOTE[this.opts.agentLocale]
+        : agentNote;
+    // Best effort: the preference line is a bonus, never a gate. A DB blip
+    // must not cost the agent the ping itself.
+    let extractedPrefs: EscalationPrefs | null = null;
+    if (this.opts.leadPrefsForBuyer) {
       try {
-        await this.opts.messages?.recordOutbound(
-          input.buyerJid,
-          summary,
-          "escalation_out",
+        extractedPrefs = await this.opts.leadPrefsForBuyer(input.buyerJid);
+      } catch (err) {
+        this.opts.onSideEffectError?.(err);
+      }
+    }
+    const summary = formatEscalationSummary({
+      buyerName: input.buyerName,
+      contextLabel: await this.opts.contextLabelForBuyer(input.buyerJid),
+      // The resolved text: a voice note quotes its transcript. formatter.ts
+      // still handles a bare placeholder when there is none.
+      buyerMessage: input.text,
+      agentLocale: this.opts.agentLocale,
+      agentTimezone: this.opts.agentTimezone ?? null,
+      now,
+      replyToken,
+      conversationId: conversationId ?? null,
+      appUrl: this.opts.appUrl ?? null,
+      buyerPhone: jidToE164(input.buyerJid),
+      extractedPrefs,
+      systemNote,
+    });
+    const email = escalationEmail({
+      messages: bubbles,
+      agentLocale: this.opts.agentLocale,
+      extractedPrefs,
+      systemNote,
+    });
+    // First the thread, while it is this agent's, then the messages about it:
+    // what a hand-over finds must match what people were told.
+    if (!(await this.advanceMode(buyerJid, "AI_ESCALATED", unfinished))) {
+      // A takeover or a STOP just now.
+      this.leaveToAgent(buyerJid, bubbles);
+      return;
+    }
+    // ESC-3 fail-safe: setMode armed a token of its own. If this one is taken by
+    // another escalated thread, that one still routes the agent's reply.
+    try {
+      await this.opts.storage.setReplyToken(buyerJid, replyToken);
+    } catch (err) {
+      if (await this.isTeammates(buyerJid)) throw err;
+      this.opts.onSideEffectError?.(err);
+    }
+    // A2: off-hours deferred escalation. When the decision is tagged
+    // offHoursDeferred AND the enqueueDeferredEscalation hook is wired, hold the
+    // agent summary until the next business-hour start (deferUntil epoch ms).
+    const deferUntil =
+      decision.kind === "escalate" && decision.offHoursDeferred
+        ? decision.deferUntil
+        : undefined;
+    // Lets the delivery hours from now find the row below.
+    let held: { alertId: string; heldUntil: number } | null = null;
+    if (deferUntil && this.opts.enqueueDeferredEscalation) {
+      try {
+        const alertId = randomUUID();
+        await this.opts.enqueueDeferredEscalation(
+          {
+            userId: this.opts.routerContext.agentUserId,
+            summary,
+            email,
+            conversationId,
+            alertId,
+            agentLocale: this.opts.agentLocale,
+          },
+          deferUntil,
         );
-      } catch (err) {
-        this.opts.onSideEffectError?.(err);
-      }
-      try {
-        await this.opts.storage.setLastEscalatedAt(input.buyerJid, now);
+        held = { alertId, heldUntil: deferUntil };
       } catch (err) {
         this.opts.onSideEffectError?.(err);
       }
     }
-
-    // Mode + token written atomically by setMode('escalated') inside the
-    // Drizzle store (R4); for the in-memory store the engine sets the token
-    // explicitly so the two impls behave identically in tests.
-    await this.advanceMode(input.buyerJid, mode, "AI_ESCALATED");
-    // ESC-3 fail-safe: setReplyToken is a SECOND write after setMode already
-    // armed mode='escalated' + its own (collision-retried) token. If this write
-    // throws — e.g. a reply_token_unique collision against another currently
-    // escalated thread in the 46,656-token space — the thread is already
-    // escalated, so we must NOT let it abort the holding message + side effect
-    // below. Isolate it the same way setLastEscalatedAt is isolated; the
-    // setMode-written token remains a valid fallback for routing the agent's
-    // reply.
-    //
-    // Token write. On the NON-cooldown path `replyToken` is the fresh value we
-    // just embedded in the summary. On a cooldown-suppressed re-escalation we
-    // re-arm the EXISTING token (the value the agent's last summary carried) so
-    // it survives a setMode('escalated') rotation in the Drizzle store. When the
-    // cooldown path has NO prior token (e.g. the thread was relayed back to auto,
-    // which cleared it), we explicitly CLEAR the token rather than leave the
-    // random one setMode('escalated') minted in the Drizzle store — an orphan
-    // token no summary references would shadow nothing useful and only risks
-    // mis-routing an agent reply that happened to collide with it.
-    if (replyToken) {
-      try {
-        await this.opts.storage.setReplyToken(input.buyerJid, replyToken);
-      } catch (err) {
-        this.opts.onSideEffectError?.(err);
-      }
-    } else {
-      try {
-        await this.opts.storage.clearReplyToken(input.buyerJid);
-      } catch (err) {
-        this.opts.onSideEffectError?.(err);
-      }
+    const meta = { coversThrough: input.providerMessageId, email, ...held };
+    const alert = await this.recordToAgent(buyerJid, summary, meta, unfinished);
+    if (!held) {
+      // Best effort. A failure (e.g. the personal number is outside WhatsApp's
+      // 24h window) must not abort the escalation: the buyer still gets the
+      // holding message and the agent sees the thread in the inbox.
+      const delivery = await this.deliverToAgent(buyerJid, summary, email);
+      await this.settleToAgent(
+        buyerJid,
+        alert,
+        delivery?.messageId ?? null,
+        meta,
+      );
     }
-    await this.opts.storage.setLastEscalated(input.buyerJid);
+    try {
+      // Reminders count from when the agent gets it.
+      await this.opts.storage.setLastEscalatedAt(
+        input.buyerJid,
+        held ? new Date(held.heldUntil) : now,
+      );
+    } catch (err) {
+      this.opts.onSideEffectError?.(err);
+    }
 
     // ESC-3: always acknowledge the buyer so they aren't left in silence while
-    // the AI is muted — even during the personal-channel cooldown. This send is
+    // the AI is muted. This send is
     // reached ONLY on the TRANSITION into escalation: a buyer message arriving
     // while the thread is ALREADY 'escalated' short-circuits at the early-return
-    // above (mode==='escalated'), so a repeat escalation never re-acks the buyer
+    // of respond() (mode==='escalated'), so a repeat escalation never re-acks the buyer
     // — three identical "I'm passing this to {agent}" bubbles would read as spam
     // (2026-06-06 review, A2). `mode` is narrowed to 'auto' here.
     // ESC-3 (bug #4): the holding message is buyer-facing → use the BUYER's
     // language, not the agent's. Prefer the locale the policy detected for this
-    // escalation (carried on the decision), else detect from the inbound text,
-    // else the agent's market locale.
-    const holdingChatLocale =
-      (decision.kind === "escalate" ? decision.buyerLocale : undefined) ??
-      this.opts.detectLocale?.(input.text);
-    const holdingLocale = holdingChatLocale
-      ? chatToCatalogLocale(holdingChatLocale)
-      : this.opts.agentLocale;
+    // escalation (carried on the decision), else the conversation's.
+    const holdingLocale =
+      decision.kind === "escalate" && decision.buyerLocale
+        ? chatToCatalogLocale(decision.buyerLocale)
+        : await this.conversationLocale(buyerJid, input.ownWords);
     const noInventory =
       decision.kind === "escalate" &&
       decision.aiMeta?.escalateReason === "no_active_listings";
@@ -1715,28 +2513,47 @@ export class Engine {
       const hasPrior =
         (await this.opts.messages?.hasPriorAiOutbound(input.buyerJid)) ?? true;
       if (!hasPrior) {
-        holdingText = `${formatFirstContactPrefix(this.opts.agentName ?? "", holdingLocale, this.opts.aiName ?? null)}\n\n${holdingText}`;
+        holdingText = `${formatFirstContactPrefix(this.opts.agentName ?? "", holdingLocale, this.opts.aiName ?? null, this.opts.noModel)}\n\n${holdingText}`;
       }
     } catch {
       // disclosure check must never block the holding message
     }
-    await this.transport.sendText(input.buyerJid, holdingText);
-    await this.opts.messages?.recordOutbound(
-      input.buyerJid,
-      holdingText,
-      "out",
-      {
-        source: "ai_assist",
-        ...(decision.kind === "escalate" ? (decision.aiMeta ?? {}) : {}),
-      },
-    );
+    // The agent already knows; a holding line that cannot be delivered must not
+    // stop the lead from being captured below.
+    if (!acknowledged) {
+      try {
+        const holding = await this.sendToBuyer(
+          buyerJid,
+          "holding",
+          {
+            text: holdingText,
+            direction: "out",
+            aiMeta: {
+              source: "ai_assist",
+              holding: true,
+              ...(decision.kind === "escalate" ? (decision.aiMeta ?? {}) : {}),
+            },
+          },
+          () => this.sendTextTracked(buyerJid, holdingText),
+        );
+        // From here on the thread waits for a person, whoever that is.
+        if (holding.sent) {
+          unfinished.event = undefined;
+          // The queue sends it to whoever has the thread by then.
+          if (held) unfinished.alerts = [];
+        }
+      } catch (err) {
+        if (await this.isTeammates(buyerJid)) throw err;
+        this.opts.onSideEffectError?.(err);
+      }
+    }
 
     await this.fireSideEffect(input.buyerJid, input.text);
   }
 
   /**
    * The shared metered-send choreography used by both the AI `answer` and the
-   * `send_photos` branches of handleBuyer. It is a PURE extraction of the code
+   * `send_photos` branches of respond. It is a PURE extraction of the code
    * that previously lived inline in each branch — same ordering, same
    * error-handling, same billing idempotency:
    *
@@ -1746,7 +2563,8 @@ export class Engine {
    *       → pre-send mode re-check (TK-1/IS-5): bail on
    *         paused/taken_over/opted_out/escalated — do not talk over the human
    *       → send() (BILL-1: confirmed-send only; on throw →
-   *         onSideEffectError + return WITHOUT record/spend)
+   *         onSideEffectError + return 'failed' WITHOUT record/spend, so the
+   *         caller can hand the thread to a human)
    *       → recordOutbound(buyerJid, recordBody, 'out')
    *       → billing.spend(outboundId) AFTER the send (idempotent on the
    *         outbound row id; never throws post-send — logged, not un-sent)
@@ -1768,7 +2586,8 @@ export class Engine {
     sourceText: string;
     providerMessageId?: string | null;
     recordBody: string;
-    send: () => Promise<void>;
+    /** Resolves to the provider's message id when the transport reports one. */
+    send: () => Promise<string | null | void>;
     aiMeta?: Record<string, unknown>;
     /**
      * WA-a: the per-turn ref already debited by the caller's atomic reserve.
@@ -1777,7 +2596,9 @@ export class Engine {
      * `spend(outboundId)` path.
      */
     reservedRef?: string | null;
-  }): Promise<void> {
+    /** Runs as soon as the buyer has the message, before the slow bookkeeping. */
+    onSent?: () => Promise<void>;
+  }): Promise<SendOutcome> {
     await applyJitter(this.opts.jitter);
 
     // Re-read durable conversation entitlement after jitter. A subscription
@@ -1785,7 +2606,7 @@ export class Engine {
     // that exact reservation once and perform zero provider/recording work.
     if (!(await this.hasFinalSendAccess(input.buyerJid))) {
       await this.refundReserved(input.reservedRef, input.buyerJid);
-      return;
+      return { status: "skipped" };
     }
     try {
       // AI-5: acknowledge receipt only after the final entitlement barrier.
@@ -1814,50 +2635,47 @@ export class Engine {
       // have taken over (web app or /take) or the thread may have escalated
       // (ESC-3). Honour it — do not talk over the human. The inbound is already
       // persisted above, so nothing is lost.
-      const latest = await this.opts.storage.getMode(input.buyerJid);
-      if (
-        latest === "paused" ||
-        latest === "taken_over" ||
-        latest === "opted_out" ||
-        latest === "escalated"
-      ) {
-        // WA-a: we reserved a credit but are NOT sending (the human took over /
-        // the thread escalated in the jitter window) — refund it so the
-        // reserved-but-unsent turn doesn't leak a credit.
-        await this.refundReserved(input.reservedRef, input.buyerJid);
-        return;
-      }
+      //
       // BILL-1: meter on a CONFIRMED send only. If the send throws (429 / closed
       // socket) we never debit and the failure is surfaced — the buyer message
       // is already persisted, so it can be retried/escalated safely. For a photo
       // batch the loop lives inside the send thunk, so a throw on any image
       // aborts the whole batch here WITHOUT record/spend.
+      let outboundId: string | null = null;
       try {
-        await input.send();
+        const reply = await this.sendToBuyer(
+          input.buyerJid,
+          "reply",
+          {
+            text: input.recordBody,
+            direction: "out",
+            aiMeta: {
+              source: "ai_assist",
+              ...(input.providerMessageId
+                ? { coversThrough: input.providerMessageId }
+                : {}),
+              ...(input.aiMeta ?? {}),
+            },
+          },
+          input.send,
+        );
+        if (!reply.sent) {
+          // WA-a: we reserved a credit but are NOT sending — refund it so the
+          // reserved-but-unsent turn doesn't leak a credit.
+          await this.refundReserved(input.reservedRef, input.buyerJid);
+          return { status: "skipped" };
+        }
+        outboundId = reply.messageId;
       } catch (err) {
         this.opts.onSideEffectError?.(err);
         // WA-a: refund the pre-send reservation on a failed send so a closed
         // socket never leaks a credit (legacy path never spent, so no-op there).
         await this.refundReserved(input.reservedRef, input.buyerJid);
-        return;
+        return { status: "failed", error: err };
       }
-      let outboundId: string | null | undefined = null;
       try {
-        outboundId = await this.opts.messages?.recordOutbound(
-          input.buyerJid,
-          input.recordBody,
-          "out",
-          { source: "ai_assist", ...(input.aiMeta ?? {}) },
-        );
+        await input.onSent?.();
       } catch (err) {
-        // WA-a invariant (mirrored from spend() below): NEVER throw post-send.
-        // The reply already reached the buyer, so a failed message-row write is
-        // treated exactly like a null return (recordOutbound's contract is
-        // `string | null`) — logged for observability, not propagated. An
-        // uncaught throw here would bubble past the typing-stop finally into the
-        // inbound handler. The reserved credit STAYS debited: the message WAS
-        // delivered, so it is a legitimate charge (refunds happen only when the
-        // send did NOT occur — the mode-flip and send-failure paths above).
         this.opts.onSideEffectError?.(err);
       }
       // Spend AFTER the send. Idempotent on the outbound row id, so a redelivery
@@ -1880,15 +2698,8 @@ export class Engine {
           this.opts.onSideEffectError?.(err);
         }
       }
-      if (this.opts.onAiReplySent) {
-        try {
-          await this.opts.onAiReplySent();
-        } catch (err) {
-          this.opts.onSideEffectError?.(err);
-        }
-      }
       await this.fireSideEffect(input.buyerJid, input.sourceText);
-      return;
+      return { status: "sent" };
     } finally {
       // AI-5: always clear the typing indicator, even on the early return, so
       // the buyer's chat never gets stuck showing 'typing…'. Never rethrow here
@@ -1931,85 +2742,452 @@ export class Engine {
   }
 
   /**
-   * Lane C: the agent approved sending the listing's existing video. Sending an
-   * already-rendered video costs exactly ONE `message` credit (the video was paid
-   * for at render time) — NEVER a video/Veo credit, and NEVER auto-spent without
-   * this OK. Mirrors the send_photos money choreography: balance pre-gate →
-   * atomic reserve (cross-buyer last-credit race) → sendMeteredReply (reserved
-   * ref ⇒ no double-spend; auto-refund on mode-flip / send failure).
+   * The one door to a buyer: every decision to write is seconds old by the time
+   * it gets here, so who owns the thread is read again. Then the row is stored,
+   * which fails once a teammate has the thread, and only then the message goes
+   * out: whoever gets the thread meanwhile sees the question as answered.
    */
-  private async sendApprovedVideo(
+  private async sendToBuyer(
     buyerJid: string,
-    caption: string,
-    mode: ConversationMode,
+    what: keyof typeof MAY_SEND,
+    row: {
+      text: string;
+      direction: RecordedOutboundDirection;
+      aiMeta: Record<string, unknown>;
+    },
+    /** Resolves to the provider's message id when the transport reports one. */
+    send: () => Promise<string | null | void>,
+  ): Promise<{ sent: true; messageId: string | null } | { sent: false }> {
+    const mode = await this.opts.storage.getMode(buyerJid);
+    const allowed: ConversationMode[] = MAY_SEND[what];
+    if (!allowed.includes(mode)) return { sent: false };
+    const messageId =
+      (await this.opts.messages?.recordOutbound(
+        buyerJid,
+        row.text,
+        row.direction,
+        row.aiMeta,
+      )) ?? null;
+    let providerMessageId: string | null;
+    try {
+      providerMessageId = (await send()) ?? null;
+    } catch (err) {
+      if (messageId) await this.opts.messages?.discardOutbound?.(messageId);
+      throw err;
+    }
+    if (messageId && providerMessageId) {
+      // It is out; a missing id must not make it look unsent.
+      await this.opts.messages
+        ?.settleOutbound?.(messageId, providerMessageId)
+        .catch((err: unknown) => this.opts.onSideEffectError?.(err));
+    }
+    return { sent: true, messageId };
+  }
+
+  /** For the later parts of a message that goes out in several sends. */
+  private hasOptedOut(buyerJid: string): Promise<boolean> {
+    return this.opts.storage.isOptedOut(buyerJid);
+  }
+
+  private async isTeammates(buyerJid: string): Promise<boolean> {
+    return (await this.opts.engineHolding?.({ buyerJid })) != null;
+  }
+
+  /**
+   * Ask the agent to approve something before the buyer sees it. Parks `draft`
+   * on the thread and returns true. Returns false when the agent cannot answer
+   * here (no separate personal number) or the message did not go out: the caller
+   * then escalates, because a draft nobody saw would silence the thread.
+   */
+  private async parkForApproval(
+    buyerJid: string,
+    question: string,
+    draft: PendingDraft,
+    about: BuyerBubble[],
+    unfinished: Unfinished,
+  ): Promise<boolean> {
+    if (!this.opts.escalateViaWhatsApp) return false;
+    const token = generateReplyToken();
+    const agentMsg = `[#${token}] ${question}\n\n${APPROVAL_HINT[this.opts.agentLocale]}`;
+    const { storage } = this.opts;
+    if (!(await this.advanceMode(buyerJid, "AI_DRAFTED", unfinished))) {
+      return false;
+    }
+    await storage.setReplyToken(buyerJid, token);
+    const parked = encodePendingDraft(draft);
+    await storage.setPendingDraft(buyerJid, parked);
+    this.newQuestionFor(buyerJid);
+    const { agentLocale } = this.opts;
+    const meta = {
+      proposal: true as const,
+      coversThrough: about.at(-1)!.providerMessageId,
+      email: escalationEmail({
+        messages: about,
+        agentLocale,
+        systemNote:
+          draft.kind === "text" ? `${SUGGESTED_REPLY[agentLocale]} ${question}` : null,
+      }),
+    };
+    const alert = await this.recordToAgent(buyerJid, agentMsg, meta, unfinished);
+    let messageId: string | null;
+    try {
+      messageId = await this.sendTextTracked(
+        this.opts.routerContext.agentPersonalJid,
+        agentMsg,
+      );
+    } catch (err) {
+      this.opts.onSideEffectError?.(err);
+      if (alert) await this.opts.messages?.discardOutbound?.(alert);
+      unfinished.alerts = [];
+      await storage.claimPendingDraft(buyerJid, parked);
+      if ((await storage.getMode(buyerJid)) === "reply_pending_approval") {
+        await storage.setMode(buyerJid, "auto");
+      }
+      unfinished.event = undefined;
+      return false;
+    }
+    await this.settleToAgent(buyerJid, alert, messageId, meta);
+    // An "OK" that quotes an older proposal must not send this one.
+    if (await storage.claimPendingDraft(buyerJid, parked)) {
+      await storage.setPendingDraft(
+        buyerJid,
+        encodePendingDraft({ ...draft, proposalId: messageId }),
+      );
+    }
+    // The lead exists from the buyer's message on, not from the agent's OK.
+    await this.fireSideEffect(buyerJid, question);
+    return true;
+  }
+
+  /**
+   * The agent said OK: send the parked text, photos or video to the buyer,
+   * metered as ONE message credit (a video was paid for at render time). The
+   * draft is taken off the thread first, so a second OK finds nothing to send,
+   * and put back when the buyer did not get it, so the agent can retry.
+   */
+  private async sendApproved(
+    target: CommandTarget,
+    stored: string,
+    unfinished: Unfinished,
   ): Promise<void> {
-    // Re-resolve at OK time (undefined locale → any ready video). The caption was
-    // already localized at propose time.
-    const video = await this.opts.resolveListingVideo?.(buyerJid, undefined);
-    if (this.opts.billing) {
-      const balance = await this.opts.billing.balance(buyerJid);
-      if (balance <= 0) {
-        await this.notifyAgentNoCredits();
-        await this.opts.storage.clearPendingDraft(buyerJid);
-        await this.advanceMode(buyerJid, mode, "AGENT_APPROVED");
-        return;
-      }
+    const { buyerJid } = target.thread;
+    if (await this.dropOutdatedDraft(buyerJid, target)) return;
+    if (!(await this.opts.storage.claimPendingDraft(buyerJid, stored))) {
+      await this.sendNoPendingNote();
+      return;
     }
+    unfinished.draft = stored;
+    let sent = false;
+    let open: BuyerBubble[] = [];
+    try {
+      sent = await this.sendClaimedDraft(
+        buyerJid,
+        decodePendingDraft(stored),
+        async () => {
+          open = await this.takeOpen(buyerJid);
+        },
+        unfinished,
+      );
+    } finally {
+      if (!sent) await this.restoreDraft(buyerJid, stored);
+    }
+    if (!sent) return;
+    await this.confirmRecipient(target);
+    this.noteHandled(target.thread);
+    await this.answerOpen(buyerJid, open);
+  }
+
+  /**
+   * A draft about one listing says nothing true in a chat about another, so it is
+   * dropped and the agent told. When the buyer moves on, the AI goes on with what
+   * they ask now; when only the OK finds out, the agent answers. True if dropped.
+   */
+  private async dropOutdatedDraft(
+    buyerJid: string,
+    approved: CommandTarget | null,
+  ): Promise<boolean> {
+    const { storage } = this.opts;
+    const stored = await storage.getPendingDraft(buyerJid);
+    if (!stored || !this.opts.threadListing) return false;
+    const { listingId } = decodePendingDraft(stored);
+    if (
+      listingId === undefined ||
+      listingId === (await this.opts.threadListing(buyerJid)) ||
+      !(await storage.claimPendingDraft(buyerJid, stored))
+    ) {
+      return false;
+    }
+    const strings = AGENT_NOTICES[this.opts.agentLocale];
+    const who = this.callBuyer(buyerJid);
+    if (approved) {
+      await storage.setMode(buyerJid, "escalated");
+      const code = `[#${await this.ensureReplyToken(buyerJid)}]`;
+      await this.tellAgent(strings.draftOutdated(who, code));
+    } else {
+      await this.advanceMode(buyerJid, "AGENT_APPROVED");
+      await this.tellAgent(strings.draftDropped(who)).catch((err: unknown) =>
+        this.opts.onSideEffectError?.(err),
+      );
+    }
+    return true;
+  }
+
+  /** Put a claimed draft back, unless the thread has moved on meanwhile. */
+  private async restoreDraft(buyerJid: string, stored: string): Promise<void> {
+    const mode = await this.opts.storage.getMode(buyerJid);
+    if (mode === "reply_pending_approval") {
+      await this.opts.storage.setPendingDraft(buyerJid, stored);
+    }
+  }
+
+  /** True when the buyer received it. Tells the agent when it did not go out. */
+  private async sendClaimedDraft(
+    buyerJid: string,
+    draft: PendingDraft,
+    onBackToAi: () => Promise<void>,
+    unfinished: Unfinished,
+  ): Promise<boolean> {
+    let recordBody = draft.text;
+    let send: () => Promise<string | null | void> = () =>
+      this.sendTextTracked(buyerJid, draft.text);
+    let aiMeta: Record<string, unknown> = {
+      approvedDraft: true,
+      afterAlert: true,
+      ...draft.sentMeta,
+    };
+    if (draft.kind === "video") {
+      // Re-resolve at OK time (undefined locale → any ready video). The caption
+      // was already localized at propose time.
+      const video = await this.opts.resolveListingVideo?.(
+        buyerJid,
+        undefined,
+        draft.listingId,
+      );
+      recordBody = draft.text || "[video]";
+      send = () => this.sendVideoOrLink(buyerJid, video?.url, draft.text);
+      aiMeta = {
+        videoApproved: true,
+        afterAlert: true,
+        videoInline: Boolean(video?.url && this.transport.sendVideo),
+      };
+    } else if (draft.kind === "photos") {
+      const count = Math.min(
+        draft.photoCount ?? this.maxMediaPerTurn(),
+        this.maxMediaPerTurn(),
+      );
+      const photos = (
+        (await this.opts.resolveListingPhotos?.(
+          buyerJid,
+          count,
+          draft.listingId,
+        )) ?? []
+      ).slice(0, count);
+      // Decided again: the photos may have changed since the agent was asked.
+      const caption = withPhotoMarker(draft.text, photos, draft.markerLocale);
+      recordBody = caption || "[photos]";
+      send = async () => {
+        if (photos.length === 0) throw new Error("listing has no public photos");
+        return this.sendPhotoBatch(buyerJid, photos, caption);
+      };
+    }
+
     let reservedRef: string | null = null;
-    if (this.opts.billing?.reserve) {
-      const token = await this.opts.storage.getReplyToken(buyerJid);
-      const baseRef = `wa-video:${this.opts.routerContext.agentUserId}:${buyerJid}:${token ?? "na"}`;
-      const ref = this.opts.billing.nextAttemptRef
-        ? await this.opts.billing.nextAttemptRef(baseRef)
-        : baseRef;
-      let reserved = false;
-      try {
-        reserved = await this.opts.billing.reserve(ref, buyerJid);
-      } catch (err) {
-        this.opts.onSideEffectError?.(err);
-        reserved = false;
-      }
-      if (reserved) {
-        reservedRef = ref;
-      } else {
-        // Lost the last-credit race (another buyer's OK debited it first).
+    if (this.opts.billing) {
+      if ((await this.opts.billing.balance(buyerJid)) <= 0) {
         await this.notifyAgentNoCredits();
-        await this.opts.storage.clearPendingDraft(buyerJid);
-        await this.advanceMode(buyerJid, mode, "AGENT_APPROVED");
-        return;
+        return false;
+      }
+      if (this.opts.billing.reserve) {
+        const token = await this.opts.storage.getReplyToken(buyerJid);
+        const baseRef = `wa-approved:${this.opts.routerContext.agentUserId}:${buyerJid}:${token ?? "na"}`;
+        const ref = this.opts.billing.nextAttemptRef
+          ? await this.opts.billing.nextAttemptRef(baseRef)
+          : baseRef;
+        let reserved = false;
+        try {
+          reserved = await this.opts.billing.reserve(ref, buyerJid);
+        } catch (err) {
+          this.opts.onSideEffectError?.(err);
+        }
+        if (!reserved) {
+          // Lost the last-credit race (another buyer's OK debited it first).
+          await this.notifyAgentNoCredits();
+          return false;
+        }
+        reservedRef = ref;
       }
     }
-    await this.sendMeteredReply({
+
+    const outcome = await this.sendMeteredReply({
       buyerJid,
-      sourceText: caption,
-      providerMessageId: null,
-      recordBody: caption || "[video]",
-      send: async () => {
-        if (video?.url && this.transport.sendVideo) {
-          await this.transport.sendVideo(
-            buyerJid,
-            video.url,
-            caption || undefined,
-          );
-        } else if (video?.url) {
-          await this.transport.sendText(
-            buyerJid,
-            caption ? `${caption}\n\n${video.url}` : video.url,
-          );
-        } else {
-          // Edge: the video vanished between propose and OK — never silent, send
-          // the (already localized) caption as text. Still one message credit.
-          await this.transport.sendText(buyerJid, caption);
+      sourceText: recordBody,
+      recordBody,
+      send,
+      aiMeta,
+      reservedRef,
+      // Before anything slow: the buyer may answer right away, and that answer
+      // must find the AI on duty.
+      onSent: async () => {
+        unfinished.draft = undefined;
+        unfinished.event = "AGENT_APPROVED";
+        if (await this.advanceMode(buyerJid, "AGENT_APPROVED")) {
+          await onBackToAi();
         }
       },
-      aiMeta: {
-        videoApproved: true,
-        videoInline: Boolean(video?.url && this.transport.sendVideo),
-      },
-      reservedRef,
     });
-    await this.opts.storage.clearPendingDraft(buyerJid);
-    await this.advanceMode(buyerJid, mode, "AGENT_APPROVED");
+    if (outcome.status === "failed") {
+      await this.notifyAgentNotDelivered(outcome.error);
+    } else if (outcome.status === "skipped") {
+      const strings = AGENT_NOTICES[this.opts.agentLocale];
+      await this.tellAgent(
+        (await this.hasOptedOut(buyerJid))
+          ? strings.optedOut
+          : strings.notDelivered,
+      );
+    }
+    return outcome.status === "sent";
+  }
+
+  private maxMediaPerTurn(): number {
+    return Math.max(
+      1,
+      this.opts.maxBuyerMediaPerTurn ?? DEFAULT_MAX_BUYER_MEDIA_PER_TURN,
+    );
+  }
+
+  /** Send text and return the provider's message id, when it reports one. */
+  private async sendTextTracked(
+    jid: string,
+    text: string,
+  ): Promise<string | null> {
+    return (await sendThrough(this.transport, "sendTextTracked", jid, text))
+      .providerMessageId;
+  }
+
+  /** As a voice note, or as text on a channel without them. */
+  private async sendVoiceOrText(
+    jid: string,
+    url: string,
+    text: string,
+  ): Promise<string | null> {
+    try {
+      return (await sendThrough(this.transport, "sendAudioTracked", jid, url))
+        .providerMessageId;
+    } catch (err) {
+      if (!(err instanceof UnsupportedSendError)) throw err;
+      return this.sendTextTracked(jid, text);
+    }
+  }
+
+  /** The caption rides on the first image. Returns that image's provider id. */
+  private async sendPhotoBatch(
+    buyerJid: string,
+    photos: Array<{ url: string }>,
+    caption: string,
+  ): Promise<string | null> {
+    let firstId: string | null = null;
+    for (const [i, photo] of photos.entries()) {
+      if (i > 0 && (await this.hasOptedOut(buyerJid))) break;
+      const text = i === 0 ? caption || undefined : undefined;
+      try {
+        const receipt = await sendThrough(
+          this.transport,
+          "sendImageTracked",
+          buyerJid,
+          photo.url,
+          text,
+        );
+        if (i === 0) firstId = receipt.providerMessageId;
+      } catch (err) {
+        if (i === 0) throw err;
+        // They have the caption and a photo. Failing now would send them twice.
+        this.opts.onSideEffectError?.(err);
+        break;
+      }
+    }
+    return firstId;
+  }
+
+  /** Inline when the transport can, else the link, else the caption alone:
+   *  the buyer is never left with a silent dead end. */
+  private async sendVideoOrLink(
+    buyerJid: string,
+    url: string | undefined,
+    caption: string,
+  ): Promise<string | null> {
+    if (url) {
+      try {
+        await sendThrough(
+          this.transport,
+          "sendVideo",
+          buyerJid,
+          url,
+          caption || undefined,
+        );
+        return null;
+      } catch (err) {
+        if (!(err instanceof UnsupportedSendError)) throw err;
+      }
+    }
+    return this.sendTextTracked(
+      buyerJid,
+      [caption, url].filter(Boolean).join("\n\n"),
+    );
+  }
+
+  /**
+   * Keep what the agent is about to be sent about a buyer. Fails once a teammate
+   * has the thread. Returns the row, for `settleToAgent`.
+   */
+  private async recordToAgent(
+    buyerJid: string,
+    text: string,
+    meta: AgentAlertMeta,
+    unfinished: Unfinished,
+  ): Promise<string | null> {
+    try {
+      const id =
+        (await this.opts.messages?.recordOutbound(
+          buyerJid,
+          text,
+          "escalation_out",
+          { ...meta },
+        )) ?? null;
+      if (id) unfinished.alerts = [id];
+      return id;
+    } catch (err) {
+      if (await this.isTeammates(buyerJid)) throw err;
+      this.opts.onSideEffectError?.(err);
+      return null;
+    }
+  }
+
+  /**
+   * It went out, with this provider id: quoting that message is one of the ways
+   * the agent picks the thread to answer.
+   */
+  private async settleToAgent(
+    buyerJid: string,
+    messageId: string | null,
+    providerMessageId: string | null,
+    meta: AgentAlertMeta,
+  ): Promise<void> {
+    try {
+      const thread =
+        (await this.opts.storage.getConversationId(buyerJid)) ?? buyerJid;
+      this.recentThreads.set(thread, this.now().getTime());
+      if (!providerMessageId) return;
+      if (messageId) {
+        await this.opts.messages?.settleOutbound?.(messageId, providerMessageId);
+      }
+      await this.opts.storage.recordEscalationMessageId(
+        buyerJid,
+        providerMessageId,
+        meta.proposal ? providerMessageId : (meta.proposalId ?? null),
+      );
+    } catch (err) {
+      this.opts.onSideEffectError?.(err);
+    }
   }
 
   /** Tell the agent (command channel) auto-replies are paused for lack of
@@ -2068,7 +3246,13 @@ export class Engine {
     providerTranscript: string | null;
   }): Promise<void> {
     if (classified.nonTextKind !== "audio") {
-      await this.handleCommand(classified.text, classified.quotedMessageId, false);
+      const attachment = classified.nonTextKind !== null;
+      if (!attachment || !isMediaPlaceholder(classified.text)) {
+        await this.handleCommand(classified.text, classified.quotedMessageId, false);
+      }
+      if (attachment) {
+        await this.tellAgent(AGENT_NOTICES[this.opts.agentLocale].fileNotSent);
+      }
       return;
     }
     // The agent dictated. Prefer the transcript the provider already shipped;
@@ -2097,18 +3281,30 @@ export class Engine {
   }
 
   private async handleCommand(
-    text: string,
+    rawText: string,
     quotedMessageId: string | null = null,
     dictated = false,
   ): Promise<void> {
-    if (this.opts.interceptCommand) {
-      let consumed = false;
-      try {
-        consumed = await this.opts.interceptCommand(text);
-      } catch (err) {
-        this.opts.onSideEffectError?.(err);
+    const { text, code, thread: coded } = await this.readCode(rawText);
+    const quoted = quotedMessageId
+      ? await this.opts.storage.resolveByMessageId(quotedMessageId)
+      : null;
+    // What quotes a buyer's alert or carries its token is about that buyer,
+    // never about how a viewing went.
+    if (this.opts.interceptCommand && quoted === null && code === null) {
+      const answer = await this.opts.interceptCommand({
+        text,
+        quotedMessageId,
+        locale: this.opts.agentLocale,
+        isBuyerWaiting: async () =>
+          (await this.opts.storage.listByMode("reply_pending_approval"))
+            .length > 0 ||
+          (await this.opts.storage.listByMode("escalated")).length > 0,
+      });
+      if (answer !== null) {
+        await this.tellAgent(answer);
+        return;
       }
-      if (consumed) return;
     }
     const parsed = parseAgentReply(text);
     // Speech is how agents take notes, not how they compose a message to a
@@ -2133,57 +3329,141 @@ export class Engine {
       return;
     }
 
-    const buyerJid = await this.resolveCommandTarget(
-      text,
-      quotedMessageId,
-      intent.kind === "relay" || intent.kind === "note",
-    );
-    if (!buyerJid) return; // nudge already sent (or no escalation at all)
+    if (intent.kind in THREAD_COMMANDS) {
+      await this.handleThreadCommand(
+        intent.kind as ThreadCommand,
+        coded ?? quoted,
+        // A code or a quote we cannot place is never a guess.
+        code !== null || quotedMessageId !== null,
+      );
+      return;
+    }
 
+    if (intent.kind === "relay" && intent.text.length === 0) {
+      await this.sendClarifyingNudge();
+      return;
+    }
+    const target = await this.resolveCommandTarget(
+      code ? coded : quoted,
+      code !== null || quotedMessageId !== null,
+      intent.kind === "relay" && isApprovalReply(intent.text),
+    );
+    if (!target) return; // the agent was already told why
+    await this.inCommandThread(target.thread, (unfinished) =>
+      this.handleBuyerCommand(intent, quoted, target, unfinished),
+    );
+  }
+
+  /**
+   * The thread the agent names by its code, and their message without it. A code
+   * that is nobody's still counts as one: the message was meant for somebody.
+   */
+  private async readCode(
+    rawText: string,
+  ): Promise<{ text: string; code: string | null; thread: ThreadRef | null }> {
+    const text = normalizeCommandCode(rawText);
+    const codes = await Promise.all(
+      findCodes(text).map(async (found) => ({
+        ...found,
+        thread: await this.opts.storage.resolveByToken(found.code),
+      })),
+    );
+    const known = codes.filter((c) => c.thread);
+    const named =
+      known[0] ??
+      codes.find((c) => c.explicit) ??
+      codes.find((c) => {
+        // "OK #A3F", "yo me encargo #A3F"
+        const intent = parseAgentReply(withoutCodes(text, [c]));
+        return intent.kind === "relay"
+          ? isApprovalReply(intent.text)
+          : intent.kind !== "note";
+      });
+    if (!named) return { text, code: null, thread: null };
+    const several = known.some(
+      (c) => c.thread!.conversationId !== named.thread!.conversationId,
+    );
+    return {
+      text: withoutCodes(
+        text,
+        codes.filter((c) => c === named || c.thread || text[c.start] === "["),
+      ),
+      code: named.code,
+      thread: several ? null : named.thread,
+    };
+  }
+
+  /**
+   * What the agent asks for about one buyer. If the thread goes to a teammate on
+   * the way, the teammate's engine closes what was left open.
+   */
+  private inCommandThread(
+    thread: ThreadRef,
+    work: (unfinished: Unfinished) => Promise<void>,
+  ): Promise<void> {
+    return this.inThreadOf(thread, async () => {
+      const unfinished: Unfinished = { alerts: [] };
+      try {
+        await work(unfinished);
+      } finally {
+        await this.passedOn(thread.buyerJid, unfinished).catch((err: unknown) =>
+          this.opts.onSideEffectError?.(err),
+        );
+      }
+    });
+  }
+
+  private async handleBuyerCommand(
+    intent: ReturnType<typeof parseAgentReply>,
+    quoted: QuotedAlert | null,
+    target: CommandTarget,
+    unfinished: Unfinished,
+  ): Promise<void> {
+    const { buyerJid } = target.thread;
     const mode = await this.opts.storage.getMode(buyerJid);
 
     switch (intent.kind) {
       case "relay": {
-        if (intent.text.length === 0) return;
         // A2: draft-to-approve intercept. If the thread is parked awaiting
         // agent approval and the agent sent a bare approval word (OK / dale /
-        // sí / yes / listo / etc.), relay the stored AI draft to the buyer
-        // (already metered at draft time — relay is free) and advance to 'auto'.
-        // Any other text = manual override: clear the draft and fall through to
-        // the normal relay path below, which records 'agent_reply_in' and
-        // advances to 'auto' via AGENT_RELAYED.
-        if (mode === "reply_pending_approval") {
-          const draft = await this.opts.storage.getPendingDraft(buyerJid);
-          // Lane C money-path: a sentinel-prefixed pending draft is a parked VIDEO
-          // send proposal. A bare OK runs the metered send_video; any other text
-          // drops the proposal and falls through to the manual-override relay.
-          const videoCaption =
-            draft && draft.startsWith(VIDEO_PENDING_PREFIX)
-              ? draft.slice(VIDEO_PENDING_PREFIX.length)
-              : null;
-          if (isApprovalReply(intent.text) && videoCaption !== null) {
-            await this.sendApprovedVideo(buyerJid, videoCaption, mode);
+        // sí / yes / listo / etc.), send the stored AI draft to the buyer and
+        // advance to 'auto'. Any other text = manual override: the normal relay
+        // path below replaces the draft, records 'agent_reply_in' and advances
+        // to 'auto' via AGENT_RELAYED.
+        const draft =
+          mode === "reply_pending_approval"
+            ? await this.opts.storage.getPendingDraft(buyerJid)
+            : null;
+        const strings = AGENT_NOTICES[this.opts.agentLocale];
+        if (isWebPeerJid(buyerJid)) {
+          await this.tellAgent(strings.webOnly(await this.describeBuyer(buyerJid)));
+          return;
+        }
+        if (mode === "opted_out") {
+          await this.tellAgent(strings.optedOut);
+          return;
+        }
+        if (isApprovalReply(intent.text)) {
+          if (draft) {
+            // Quoting an older proposal approves that one, which is gone, and
+            // not whatever is waiting now.
+            const proposalId = decodePendingDraft(draft).proposalId;
+            if (!quoted || !proposalId || proposalId === quoted.proposalId) {
+              await this.sendApproved(target, draft, unfinished);
+              return;
+            }
+          }
+          // The buyer only ever gets a bare "OK" as the answer to a question
+          // passed on to the agent. Anywhere else it is about a draft that was
+          // already handled.
+          if (
+            draft ||
+            quoted?.proposalId ||
+            (mode !== "escalated" && isBareApproval(intent.text))
+          ) {
+            await this.sendNoPendingNote();
             return;
           }
-          if (isApprovalReply(intent.text) && draft) {
-            await applyJitter(this.opts.jitter);
-            // PIPE-09: meter on buyer-facing approve send (draft-to-agent was free).
-            // sendMeteredReply spends after a successful buyer send (outbound id).
-            await this.sendMeteredReply({
-              buyerJid,
-              sourceText: intent.text,
-              providerMessageId: undefined,
-              recordBody: draft,
-              send: () => this.transport.sendText(buyerJid, draft),
-              aiMeta: { source: "ai_assist", approvedDraft: true },
-              reservedRef: null,
-            });
-            await this.opts.storage.clearPendingDraft(buyerJid);
-            await this.advanceMode(buyerJid, mode, "AGENT_APPROVED");
-            return;
-          }
-          // Manual override: drop the parked draft, relay the agent's own words.
-          await this.opts.storage.clearPendingDraft(buyerJid);
         }
         // Phase 7 (Gap B): translate the agent's plain-language reply into the
         // buyer's detected locale before relaying. The translator is fail-safe
@@ -2193,6 +3473,12 @@ export class Engine {
         // relayed verbatim.
         let relayText = intent.text;
         let translationFailed = false;
+        // The agent's own words replace the draft: from here on an "OK" must
+        // not send it too.
+        const replaced =
+          draft !== null &&
+          (await this.opts.storage.claimPendingDraft(buyerJid, draft));
+        if (replaced) unfinished.draft = draft;
         if (this.opts.translateRelay) {
           try {
             const translated = normalizeRelayResult(
@@ -2217,28 +3503,64 @@ export class Engine {
         // Apply the SAME human-cadence jitter AI replies use so a relayed
         // message doesn't land suspiciously instantly after the buyer's note.
         await applyJitter(this.opts.jitter);
-        if (!(await this.hasFinalSendAccess(buyerJid))) return;
-        await this.transport.sendText(buyerJid, relayText);
-        // TK-8: an agent relay from their personal phone is NOT an AI answer.
-        // Record it as 'agent_reply_in' so the history loader
-        // (conversation-lookup-drizzle.ts) excludes it from the AI's view of
-        // the chat instead of replaying it as the bot's own line. We record the
-        // TRANSLATED text — that's what the buyer actually received. H8/5.2:
-        // when translation failed we flag the row so the inbox can surface it.
-        await this.opts.messages?.recordOutbound(
-          buyerJid,
-          relayText,
-          "agent_reply_in",
-          translationFailed ? { translationFailed: true } : null,
-        );
+        let sent = false;
+        try {
+          if (!(await this.hasFinalSendAccess(buyerJid))) {
+            await this.tellAgent(strings.notDelivered);
+            return;
+          }
+          // TK-8: an agent relay from their personal phone is NOT an AI answer.
+          // Record it as 'agent_reply_in' so the history loader
+          // (conversation-lookup-drizzle.ts) shows it to the AI as the agent's,
+          // instead of replaying it as the bot's own line. We record the
+          // TRANSLATED text — that's what the buyer actually received. H8/5.2:
+          // when translation failed we flag the row so the inbox can surface it.
+          const relay = await this.sendToBuyer(
+            buyerJid,
+            "relay",
+            {
+              text: relayText,
+              direction: "agent_reply_in",
+              aiMeta: {
+                ...(translationFailed ? { translationFailed: true } : {}),
+                afterAlert: true,
+              },
+            },
+            () => this.sendTextTracked(buyerJid, relayText),
+          );
+          if (!relay.sent) {
+            await this.tellAgent(strings.optedOut);
+            return;
+          }
+          sent = true;
+          unfinished.draft = undefined;
+          unfinished.event = "AGENT_RELAYED";
+        } catch (err) {
+          this.opts.onSideEffectError?.(err);
+          await this.notifyAgentNotDelivered(err);
+          return;
+        } finally {
+          // The thread stays as it was (draft included) so the agent can retry.
+          if (!sent && replaced) await this.restoreDraft(buyerJid, draft!);
+        }
+        // Before the bookkeeping: the buyer may answer right away.
+        const backToAi = await this.advanceMode(buyerJid, "AGENT_RELAYED");
+        const open = backToAi ? await this.takeOpen(buyerJid, true) : [];
         if (translationFailed) {
           await this.notifyAgentTranslationFailed();
         }
-        await this.advanceMode(buyerJid, mode, "AGENT_RELAYED");
+        await this.confirmRecipient(target);
+        this.noteHandled(target.thread);
+        if (backToAi) {
+          await this.answerOpen(buyerJid, open);
+        } else {
+          // Their notice is settled; whatever it did not mention needs another.
+          this.newQuestionFor(buyerJid);
+          await this.forwardFollowUp(buyerJid, []);
+        }
         return;
       }
       case "note": {
-        if (intent.text.length === 0) return;
         const saved =
           (await this.opts.appendAgentNote?.(buyerJid, intent.text)) ?? false;
         const strings = MEDIA_SEND_STRINGS[this.opts.agentLocale];
@@ -2246,22 +3568,127 @@ export class Engine {
           this.opts.routerContext.agentPersonalJid,
           saved ? strings.noteSaved(intent.text) : strings.noteNoLead,
         );
+        if (saved) await this.confirmRecipient(target);
         return;
       }
-      case "takeover":
-        await this.advanceMode(buyerJid, mode, "AGENT_TOOK_OVER");
-        return;
-      case "handback":
-        await this.advanceMode(buyerJid, mode, "AGENT_HANDED_BACK");
-        return;
-      case "pause":
-        await this.advanceMode(buyerJid, mode, "AGENT_PAUSED");
-        return;
-      case "resume":
-        await this.advanceMode(buyerJid, mode, "AGENT_RESUMED");
-        return;
-      // "help" / "available" / "unavailable" are handled above (before buyer resolution).
+      // Every other command is handled above (before buyer resolution).
     }
+  }
+
+  /** /take, /handback, /pause, /resume: always answered, whatever happened. */
+  private async handleThreadCommand(
+    kind: ThreadCommand,
+    named: ThreadRef | null,
+    /** The agent said which one, even if we cannot place it. */
+    pointed: boolean,
+  ): Promise<void> {
+    const command = THREAD_COMMANDS[kind];
+    const replies = THREAD_COMMAND_REPLIES[this.opts.agentLocale];
+    let thread = named;
+    if (!thread) {
+      const candidates: ThreadRef[] = [];
+      for (const mode of command.appliesTo) {
+        candidates.push(...(await this.opts.storage.listByMode(mode)));
+      }
+      if (candidates.length === 0) {
+        await this.tellAgent(
+          command.appliesTo.includes("escalated")
+            ? replies.noneWaiting
+            : replies.noneOff,
+        );
+        return;
+      }
+      // Right after another buyer the command may still be about that one.
+      const justHandled = this.justHandledOther(candidates);
+      if (justHandled) candidates.unshift(justHandled);
+      if (candidates.length > 1 || pointed) {
+        await this.askWhichBuyer(
+          replies.pickOne,
+          candidates,
+          `${command.slash} `,
+        );
+        return;
+      }
+      thread = candidates[0]!;
+    }
+
+    const target = thread;
+    await this.inCommandThread(target, () =>
+      this.applyThreadCommand(command, target),
+    );
+  }
+
+  private async applyThreadCommand(
+    command: (typeof THREAD_COMMANDS)[ThreadCommand],
+    thread: ThreadRef,
+  ): Promise<void> {
+    const { buyerJid } = thread;
+    const replies = THREAD_COMMAND_REPLIES[this.opts.agentLocale];
+    const open = (await this.advanceMode(buyerJid, command.event))
+      ? await this.takeOpen(buyerJid)
+      : [];
+    this.noteHandled(thread);
+    const buyer = await this.describeBuyer(buyerJid);
+    switch (await this.opts.storage.getMode(buyerJid)) {
+      case "taken_over":
+      case "paused":
+        await this.tellAgent(replies.aiOff(buyer));
+        return;
+      case "auto":
+        try {
+          await this.tellAgent(replies.aiOn(buyer));
+        } finally {
+          await this.answerOpen(buyerJid, open);
+        }
+        return;
+      case "escalated":
+      case "reply_pending_approval":
+        await this.tellAgent(replies.awaitingYou(buyer));
+        return;
+      case "opted_out":
+        await this.tellAgent(AGENT_NOTICES[this.opts.agentLocale].optedOut);
+    }
+  }
+
+  /** One line per thread, each starting with what the agent has to send. */
+  private async askWhichBuyer(
+    question: string,
+    threads: ThreadRef[],
+    prefix = "",
+  ): Promise<void> {
+    const options = await Promise.all(
+      threads.map((thread) =>
+        this.inThreadOf(thread, async () => {
+          const code = await this.ensureReplyToken(thread.buyerJid);
+          return code
+            ? `${prefix}[#${code}] — ${await this.describeBuyer(thread.buyerJid)}`
+            : null;
+        }),
+      ),
+    );
+    await this.tellAgent([question, ...options.filter(Boolean)].join("\n"));
+  }
+
+  /** The thread's code, minted when it has none (a takeover from the inbox). */
+  private async ensureReplyToken(buyerJid: string): Promise<string | null> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const token = await this.opts.storage.getReplyToken(buyerJid);
+      if (token) return token;
+      await this.opts.storage.setReplyToken(buyerJid, generateReplyToken());
+    }
+    return this.opts.storage.getReplyToken(buyerJid);
+  }
+
+  private callBuyer(buyerJid: string): string {
+    return isWebPeerJid(buyerJid)
+      ? AGENT_NOTICES[this.opts.agentLocale].webVisitor
+      : (jidToE164(buyerJid) ?? buyerJid);
+  }
+
+  private async describeBuyer(buyerJid: string): Promise<string> {
+    const who = this.callBuyer(buyerJid);
+    const label = await this.opts.contextLabelForBuyer(buyerJid);
+    return label ? `${who} (${label})` : who;
   }
 
   /**
@@ -2320,17 +3747,41 @@ export class Engine {
    */
   private async completeOptOut(
     buyerJid: string,
-    mode: ConversationMode,
     ackText: string,
     aiMeta: Record<string, unknown>,
   ): Promise<void> {
-    await this.advanceMode(buyerJid, mode, "BUYER_OPTED_OUT");
+    await this.opts.storage.setMode(buyerJid, "opted_out");
     try {
       await this.transport.sendText(buyerJid, ackText);
-      await this.opts.messages?.recordOutbound(buyerJid, ackText, "out", aiMeta);
+      await this.opts.messages?.recordOutbound(
+        buyerJid,
+        ackText,
+        "out",
+        aiMeta,
+        true,
+      );
     } catch (err) {
       this.opts.onSideEffectError?.(err);
     }
+  }
+
+  private async tellAgent(text: string): Promise<void> {
+    await this.transport.sendText(
+      this.opts.routerContext.agentPersonalJid,
+      text,
+    );
+  }
+
+  /** The agent believes the buyer was answered unless we say otherwise. */
+  private async notifyAgentNotDelivered(error: unknown): Promise<void> {
+    const strings = AGENT_NOTICES[this.opts.agentLocale];
+    await this.tellAgent(
+      isOutsideWindowError(error)
+        ? strings.outsideWindow
+        : classifySendFailure(error) === "unknown"
+          ? strings.notConfirmed
+          : strings.notDelivered,
+    );
   }
 
   /**
@@ -2361,16 +3812,16 @@ export class Engine {
     const locale = this.opts.agentLocale;
     const OK: Record<Locale, { on: string; off: string }> = {
       en: {
-        on: "You are back in the lead rotation.",
-        off: "You are paused. New buyers will skip you until you say you are available again.",
+        on: "You are available again. New buyers who write to you stay with you.",
+        off: "You are paused. New buyers who write to you are passed to a teammate, or to the team owner, until you say you are available again.",
       },
       "es-AR": {
-        on: "Volviste a la rotación de contactos.",
-        off: "Estás en pausa. Los compradores nuevos te saltean hasta que digas que estás disponible.",
+        on: "Estás disponible de nuevo. Los compradores nuevos que te escriban quedan con vos.",
+        off: "Estás en pausa. Los compradores nuevos que te escriban pasan a un compañero, o al dueño del equipo, hasta que digas que estás disponible.",
       },
       "pt-BR": {
-        on: "Você voltou para a rotação de contatos.",
-        off: "Você está em pausa. Novos compradores vão pular você até você dizer que está disponível de novo.",
+        on: "Você está disponível de novo. Novos compradores que escreverem para você ficam com você.",
+        off: "Você está em pausa. Novos compradores que escreverem para você passam para um colega, ou para o dono da equipe, até você dizer que está disponível de novo.",
       },
     };
     const NOT_TEAM: Record<Locale, string> = {
@@ -2397,73 +3848,136 @@ export class Engine {
       );
     } catch (err) {
       this.opts.onSideEffectError?.(err);
+      await this.tellAgent(AGENT_NOTICES[locale].failed);
     }
   }
 
   /**
    * WS-4 resolution order, never a guess:
-   *  1. explicit reply token in the message
-   *  2. Baileys quoted-message id
-   *  3. exactly one escalated thread → safe single-thread fallback
-   *  4. >1 escalated, ambiguous → clarifying nudge + no-op
-   *  5. zero escalated + a free-text relay → "no pending buyer" note (Gap B)
-   *
-   * Phase 7 (Gap B): `isFreeTextRelay` lets the resolver distinguish a plain
-   * note the agent typed ("ok thanks") from a slash command. When there is
-   * NOTHING pending and the agent typed a free-text note, we reply on the
-   * command channel that there's no buyer waiting instead of silently
-   * swallowing it — so the agent isn't left wondering whether it routed.
+   *  1. the code in the message
+   *  2. the quoted message; neither is a guess when we cannot place it
+   *  3. a bare approval ("OK") with exactly one parked draft → that draft
+   *  4. exactly one thread waiting for the agent → that thread, unless the
+   *     agent just dealt with another buyer: it may be the rest of that message
+   *  5. several waiting, ambiguous → ask which one + no-op
+   *  6. none waiting → offer the chats the agent holds or just dealt with, or
+   *     say that no buyer is waiting (Gap B)
    */
   private async resolveCommandTarget(
-    text: string,
-    quotedMessageId: string | null,
-    isFreeTextRelay = false,
-  ): Promise<string | null> {
-    const token = extractReplyToken(text);
-    if (token) {
-      const byToken = await this.opts.storage.resolveByToken(token);
-      if (byToken) return byToken;
+    named: ThreadRef | null,
+    pointed: boolean,
+    isApproval: boolean,
+  ): Promise<CommandTarget | null> {
+    if (named) return { thread: named, guessed: false };
+    if (pointed) {
       await this.sendClarifyingNudge();
       return null;
     }
 
-    if (quotedMessageId) {
-      const byQuote =
-        await this.opts.storage.resolveByMessageId(quotedMessageId);
-      if (byQuote) return byQuote;
+    // What is typed here goes out by WhatsApp, which no website visitor has.
+    const reachable = async (mode: ConversationMode) =>
+      (await this.opts.storage.listByMode(mode)).filter(
+        (t) => !isWebPeerJid(t.buyerJid),
+      );
+    const parked = await reachable("reply_pending_approval");
+    // "OK" is about a draft whenever one is parked, even if another buyer is
+    // waiting for an answer in the agent's own words.
+    const approvesDraft = isApproval && parked.length > 0;
+    const candidates = approvesDraft
+      ? parked
+      : [...parked, ...(await reachable("escalated"))];
+    const handled = this.justHandledOther(candidates);
+    const justHandled = handled && !isWebPeerJid(handled.buyerJid) ? handled : null;
+    if (candidates.length === 1 && (approvesDraft || !justHandled)) {
+      return { thread: candidates[0]!, guessed: true };
     }
-
-    const escalatedCount = await this.opts.storage.getActiveEscalatedCount();
-    if (escalatedCount <= 1) {
-      // Exactly one (or zero) escalated thread → unambiguous. getLastEscalated
-      // returns null when nothing is escalated, so the command no-ops safely.
-      const target = await this.opts.storage.getLastEscalated();
-      if (!target) {
-        if (isFreeTextRelay) {
-          // Nothing is pending and the agent typed a free-text note — let them
-          // know it didn't route anywhere rather than dropping it in silence.
-          await this.sendNoPendingNote();
+    const options = [...(justHandled ? [justHandled] : []), ...candidates];
+    if (candidates.length === 0) {
+      for (const mode of ["taken_over", "paused"] as const) {
+        for (const held of await reachable(mode)) {
+          if (held.conversationId !== justHandled?.conversationId) {
+            options.push(held);
+          }
         }
-        return null;
       }
-      // WS-4 / TOCTOU (WA-b): getActiveEscalatedCount() and getLastEscalated()
-      // are two independent reads. If a SECOND buyer escalated in the gap
-      // between them, the count we observed (<=1) is stale and getLastEscalated()
-      // now points at the most-recently-escalated thread — which may NOT be the
-      // buyer the agent meant, so relaying their (buyer-specific) reply there
-      // would leak it to the wrong buyer. Re-read the count AFTER resolving the
-      // target; if it is no longer unambiguous, drop the auto-target and nudge
-      // the agent to tag their reply instead of mis-routing it.
-      const recount = await this.opts.storage.getActiveEscalatedCount();
-      if (recount > 1) {
-        await this.sendClarifyingNudge();
-        return null;
-      }
-      return target;
     }
-
-    await this.sendClarifyingNudge();
+    // A stray "OK" with nothing to approve is not worth a list of chats.
+    if (options.length > 0 && (candidates.length > 0 || !isApproval)) {
+      await this.askWhichBuyer(
+        AGENT_NOTICES[this.opts.agentLocale].whichBuyer,
+        options,
+      );
+    } else {
+      // Nothing is pending: tell the agent it didn't route anywhere rather
+      // than dropping their message in silence.
+      await this.sendNoPendingNote();
+    }
     return null;
+  }
+
+  private isRecent(at: number): boolean {
+    return this.now().getTime() - at < RECENT_BUYER_MS;
+  }
+
+  /** The thread the agent dealt with last, unless it is one of these. */
+  private justHandledOther(threads: ThreadRef[]): ThreadRef | null {
+    const last = this.lastHandled;
+    return last &&
+      this.isRecent(last.at) &&
+      !threads.some((t) => t.conversationId === last.thread.conversationId)
+      ? last.thread
+      : null;
+  }
+
+  private noteHandled(thread: ThreadRef): void {
+    const at = this.now().getTime();
+    this.lastHandled = { thread, at };
+    this.recentThreads.set(thread.conversationId, at);
+  }
+
+  /** With several threads around, say who got a message that named nobody. */
+  private async confirmRecipient({
+    thread,
+    guessed,
+  }: CommandTarget): Promise<void> {
+    if (!guessed) return;
+    for (const [id, at] of this.recentThreads) {
+      if (!this.isRecent(at)) this.recentThreads.delete(id);
+    }
+    const waiting = [
+      ...(await this.opts.storage.listByMode("reply_pending_approval")),
+      ...(await this.opts.storage.listByMode("escalated")),
+    ].map((t) => t.conversationId);
+    const others = [...this.recentThreads.keys(), ...waiting].filter(
+      (id) => id !== thread.conversationId,
+    );
+    if (others.length === 0) return;
+    await this.tellAgent(
+      AGENT_NOTICES[this.opts.agentLocale].sentTo(
+        await this.describeBuyer(thread.buyerJid),
+      ),
+    );
+  }
+
+  /** For our fixed texts. A bare "STOP" or a photo keeps the thread's language. */
+  private async conversationLocale(
+    buyerJid: string,
+    text: string,
+  ): Promise<Locale> {
+    let stored: "es" | "en" | "pt" | undefined;
+    try {
+      stored = (await this.opts.storedLocale?.(buyerJid)) ?? undefined;
+    } catch (err) {
+      this.opts.onSideEffectError?.(err);
+    }
+    const locale = this.opts.detectLocale?.(text, stored) ?? stored;
+    return locale ? chatToCatalogLocale(locale) : this.opts.agentLocale;
+  }
+
+  /** A new alert, or the thread is back with the AI: additions start over. */
+  private newQuestionFor(buyerJid: string): void {
+    this.fallbackUsed.delete(buyerJid);
+    this.noticeStands.delete(buyerJid);
   }
 
   private async sendClarifyingNudge(): Promise<void> {
@@ -2474,12 +3988,6 @@ export class Engine {
     );
   }
 
-  /**
-   * Phase 7 (Gap B): tells the agent on the command channel that there is no
-   * buyer currently waiting for a reply, so a free-text note routes nowhere.
-   * Localized inline (NOT via the i18n catalog) to keep this change confined
-   * to wa-runner — the web i18n catalogs are owned by a parallel worker.
-   */
   /**
    * Gap J (WhatsApp half): append the agent's display name as a signature to a
    * buyer-facing relay when enabled. No-op when disabled, when no agent name is
@@ -2494,6 +4002,7 @@ export class Engine {
     return `${text}\n${signature}`;
   }
 
+  /** No buyer is waiting for a reply, so a free-text note routes nowhere. */
   private async sendNoPendingNote(): Promise<void> {
     const NOTES: Record<Locale, string> = {
       "es-AR":
@@ -2508,49 +4017,45 @@ export class Engine {
     );
   }
 
+  /** True when this gave the thread back to the AI, or opened it for the agent. */
   private async advanceMode(
     buyerJid: string,
-    from: ConversationMode,
     event: Parameters<typeof transition>[1],
-  ): Promise<void> {
-    // TK-3: a takeover keeps the thread addressable by its existing reply token
-    // so the agent can /handback or /pause that SAME thread by token while >1
-    // is in flight. setMode(non-escalated) nulls the token in both stores, so we
-    // capture it first and re-arm it after the write. Every other transition
-    // returns the thread to auto / a terminal state, where the token must be
-    // freed (see below).
-    const carryToken =
-      event === "AGENT_TOOK_OVER"
-        ? await this.opts.storage.getReplyToken(buyerJid)
-        : null;
-
+    /** Opens something for the agent, which a hand-over must close again. */
+    unfinished?: Unfinished,
+  ): Promise<boolean> {
+    // Always from the stored mode: the one read when the turn began is seconds
+    // old, and applying an event to it could undo an opt-out or a takeover.
+    const from = await this.opts.storage.getMode(buyerJid);
     const next = transition(from, event);
+    // TK-3: a thread the agent holds stays addressable by its reply token, so
+    // they can /handback that SAME thread while several are open. setMode nulls
+    // the token in both stores, so capture it first and re-arm it after.
+    const heldByAgent = next === "taken_over" || next === "paused";
+    const carryToken = heldByAgent
+      ? await this.opts.storage.getReplyToken(buyerJid)
+      : null;
     if (next !== from) {
       await this.opts.storage.setMode(buyerJid, next);
-    }
-
-    if (event === "AGENT_TOOK_OVER") {
       if (carryToken) {
         await this.opts.storage.setReplyToken(buyerJid, carryToken);
       }
-      return;
     }
 
-    // Free the token slot whenever the thread leaves escalated so a future
+    // Free the token slot once nobody is waiting for the agent so a future
     // escalation for the same buyer can claim a fresh token (the partial-unique
     // constraint would otherwise block it).
-    if (
-      event === "AGENT_RELAYED" ||
-      event === "AGENT_HANDED_BACK" ||
-      event === "AGENT_PAUSED" ||
-      event === "AGENT_RESUMED" ||
-      event === "BUYER_OPTED_OUT"
-    ) {
+    if (next !== from && (next === "auto" || next === "opted_out")) {
       await this.opts.storage.clearReplyToken(buyerJid);
     }
-  }
-
-  dispose(): void {
-    this.debouncer?.dispose();
+    if (unfinished) {
+      if (next === from) return false;
+      unfinished.event = "AGENT_RELAYED";
+      // A STOP or a takeover in the same instant wins.
+      return (await this.opts.storage.getMode(buyerJid)) === next;
+    }
+    const backToAi = next !== from && next === "auto";
+    if (backToAi) this.newQuestionFor(buyerJid);
+    return backToAi;
   }
 }

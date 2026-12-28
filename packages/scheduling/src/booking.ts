@@ -5,6 +5,8 @@ import {
   conversations,
   db,
   listings,
+  lockBuyers,
+  lockUsers,
   lockWorkspaceTransition,
   resolveWorkspaceScope,
   viewings,
@@ -105,8 +107,12 @@ export async function requestViewing(
   // matches the database exclusion constraint and computeOpenSlots; orgId is
   // still stamped from the authoritative listing/conversation parent.
   const viewingScope = eq(viewings.userId, input.userId);
+  // A hold that outlived the visit could still be approved after it.
   const holdExpiresAt = new Date(
-    Date.now() + input.holdExpiryHours * 60 * 60 * 1000,
+    Math.min(
+      Date.now() + input.holdExpiryHours * 60 * 60 * 1000,
+      input.startAt.getTime(),
+    ),
   );
   const bufferMin = Math.max(0, input.bufferMin ?? 0);
   const bufferMs = bufferMin * 60_000;
@@ -146,8 +152,10 @@ export async function requestViewing(
       if (
         listingScope[0] &&
         conversationScope[0] &&
+        // In a team the thread may belong to a teammate of the listing's agent.
         (listingScope[0].orgId !== conversationScope[0].orgId ||
-          listingScope[0].userId !== conversationScope[0].userId)
+          (listingScope[0].orgId === null &&
+            listingScope[0].userId !== conversationScope[0].userId))
       ) {
         throw new Error('viewing parents have different workspace scopes');
       }
@@ -155,12 +163,22 @@ export async function requestViewing(
         ? parent.orgId
         : workspaceOrgId(await resolveWorkspaceScope(input.userId, tx));
 
+      await lockBuyers(tx, { orgId, userId: input.userId });
+      // The visit and the buyer's lead can belong to two agents.
+      const [thread] = input.conversationId
+        ? await tx
+            .select({ userId: conversations.userId })
+            .from(conversations)
+            .where(eq(conversations.id, input.conversationId))
+        : [];
+
       // L33: serialize per-agent so the buffer pre-check below sees a committed
       // view and a concurrent booker can't slip a within-buffer hold past it.
       // The advisory lock is transaction-scoped (released on commit/rollback).
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(${VIEWING_BOOK_LOCK_NS}, hashtext(${input.userId})::int)`,
       );
+      await lockUsers(tx, [input.userId, thread?.userId ?? input.userId]);
 
       // SEC-02: global pending-hold ceiling (any buyer) under the same lock so
       // concurrent bookers can't all pass a pre-check and overshoot.
@@ -343,6 +361,7 @@ async function transition(
   fromStatuses: ViewingRow['status'][],
   executor: WorkspaceScopeExecutor = db,
   extra: { buyerToken?: SQL } = {},
+  condition?: SQL,
 ): Promise<ViewingRow | null> {
   if (scope.kind === 'organization' && scope.role === 'viewer') return null;
   const [row] = await executor
@@ -359,6 +378,7 @@ async function transition(
         eq(viewings.id, id),
         actorRecordPredicate(scope, viewings),
         inArray(viewings.status, fromStatuses),
+        condition,
       ),
     )
     .returning();
@@ -369,30 +389,50 @@ async function transition(
  * The buyer gets their manage link with the request: without WhatsApp or email
  * that page is the only place they can see the agent's decision. Approval keeps
  * it, and only mints one for a viewing requested before links were issued early.
+ * A visit whose time has passed cannot be confirmed: the buyer would be told to
+ * come yesterday.
  */
 export const approveViewing = (
   id: string,
   scope: WorkspaceScope,
   executor: WorkspaceScopeExecutor = db,
 ) =>
-  transition(id, scope, 'confirmed', ['pending'], executor, {
-    buyerToken: sql`coalesce(${viewings.buyerToken}, ${randomBytes(16).toString('hex')})`,
-  });
+  transition(
+    id,
+    scope,
+    'confirmed',
+    ['pending'],
+    executor,
+    {
+      buyerToken: sql`coalesce(${viewings.buyerToken}, ${randomBytes(16).toString('hex')})`,
+    },
+    gt(viewings.startAt, new Date()),
+  );
 export const declineViewing = (
   id: string,
   scope: WorkspaceScope,
   executor: WorkspaceScopeExecutor = db,
 ) => transition(id, scope, 'declined', ['pending'], executor);
+/** A visit that took place gets an outcome instead: its buyer would be told it is off. */
 export const cancelViewing = (
   id: string,
   scope: WorkspaceScope,
   executor: WorkspaceScopeExecutor = db,
-) => transition(id, scope, 'cancelled', ['pending', 'confirmed'], executor);
+) =>
+  transition(
+    id,
+    scope,
+    'cancelled',
+    ['pending', 'confirmed'],
+    executor,
+    {},
+    gt(viewings.startAt, new Date()),
+  );
 
 /**
- * Cancel an agent's future pending/confirmed viewings for one listing (used when
- * the listing is deleted). Returns the cancelled rows so the caller can notify
- * the buyers. Only future viewings (endAt >= now) are touched — past history is
+ * Cancel the future pending/confirmed viewings of an agent's listing (used when
+ * it is deleted), also those on a teammate's calendar from before the listing
+ * changed hands. Returns the cancelled rows so the caller can notify the buyers. Only future viewings (endAt >= now) are touched — past history is
  * preserved as-is.
  */
 export async function cancelViewingsForListing(
@@ -410,7 +450,7 @@ export async function cancelViewingsForListing(
   const identity =
     listing.orgId === null
       ? and(eq(viewings.userId, userId), sql`${viewings.orgId} IS NULL`)
-      : and(eq(viewings.userId, userId), eq(viewings.orgId, listing.orgId));
+      : eq(viewings.orgId, listing.orgId);
   return executor
     .update(viewings)
     .set({
@@ -435,10 +475,16 @@ export async function expireHolds(
   now: Date,
   executor: WorkspaceScopeExecutor = db,
 ): Promise<ViewingRow[]> {
+  // One being decided or cancelled right now is left for the next run.
+  const due = executor
+    .select({ id: viewings.id })
+    .from(viewings)
+    .where(and(eq(viewings.status, 'pending'), lt(viewings.holdExpiresAt, now)))
+    .for('update', { skipLocked: true });
   return executor
     .update(viewings)
     .set({ status: 'expired', updatedAt: new Date() })
-    .where(and(eq(viewings.status, 'pending'), lt(viewings.holdExpiresAt, now)))
+    .where(inArray(viewings.id, due))
     .returning();
 }
 
@@ -481,4 +527,29 @@ export async function cancelViewingByBuyerToken(args: {
   if (!row) return null;
   await args.onCancelled?.(row, executor as JobOutboxTransaction);
   return { ok: true, viewingId: row.id };
+}
+
+/** The next visit booked or requested in this thread that is not over yet. */
+export async function upcomingVisit(
+  conversationId: string,
+  listingId?: string | null,
+): Promise<Pick<ViewingRow, 'startAt' | 'buyerToken' | 'status'> | null> {
+  const [row] = await db
+    .select({
+      startAt: viewings.startAt,
+      buyerToken: viewings.buyerToken,
+      status: viewings.status,
+    })
+    .from(viewings)
+    .where(
+      and(
+        eq(viewings.conversationId, conversationId),
+        listingId ? eq(viewings.listingId, listingId) : undefined,
+        inArray(viewings.status, ['pending', 'confirmed']),
+        gt(viewings.endAt, new Date()),
+      ),
+    )
+    .orderBy(viewings.startAt)
+    .limit(1);
+  return row ?? null;
 }

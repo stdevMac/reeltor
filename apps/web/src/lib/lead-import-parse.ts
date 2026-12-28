@@ -1,3 +1,6 @@
+import type { MarketCode } from '@reeltor/listings';
+import { normalizePhoneE164 } from './normalize-phone';
+
 /** Max contacts accepted from one upload. Beyond this, rows are skipped. */
 export const LEAD_IMPORT_MAX = 500;
 
@@ -60,60 +63,75 @@ function normalizeHeader(h: string): string {
 }
 
 /**
- * Keep a leading + and digits only. Requires 8 to 15 digits (E.164 bounds).
- * Never invents a country code.
+ * A number without "+" is read as local to the agent's market first. A long one
+ * that is not local already carries some other country's code.
  */
-export function normalizePhoneE164(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const hasPlus = trimmed.startsWith('+');
-  const digits = trimmed.replace(/\D/g, '');
-  if (digits.length < 8 || digits.length > 15) return null;
-  return hasPlus || digits.length >= 10 ? `+${digits}` : `+${digits}`;
+function importedPhoneE164(raw: string, market: MarketCode): string | null {
+  // Excel turned the number into 5.49E+12; the digits are gone.
+  if (/\dE\+?\d+$/i.test(raw.trim())) return null;
+  const local = normalizePhoneE164(raw, market);
+  if (local) return local;
+  const digits = raw.replace(/\D/g, '');
+  return digits.length >= 11 ? normalizePhoneE164(`+${digits}`) : null;
 }
 
-function parseCsvLine(line: string, delimiter: string): string[] {
-  const out: string[] = [];
+/** Excel on Windows saves "CSV" in Windows-1252, not UTF-8. */
+export function decodeImportFile(bytes: ArrayBuffer): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
+/** Split CSV text into rows of cells. Quoted cells may hold line breaks. */
+function parseCsvRows(text: string, delimiter: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
   let cur = '';
   let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]!;
+  const endRow = () => {
+    row.push(cur.trim());
+    if (row.some(Boolean)) rows.push(row);
+    row = [];
+    cur = '';
+  };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
     if (inQuotes) {
-      if (ch === '"') {
-        if (line[i + 1] === '"') {
-          cur += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        cur += ch;
-      }
-    } else if (ch === '"') {
+      if (ch !== '"') cur += ch;
+      else if (text[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else inQuotes = false;
+    } else if (ch === '"' && cur.trim() === '') {
+      // Only at the start of a cell: a stray 5" mid-cell must not swallow rows.
       inQuotes = true;
     } else if (ch === delimiter) {
-      out.push(cur);
+      row.push(cur.trim());
       cur = '';
+    } else if (ch === '\n') {
+      endRow();
     } else {
       cur += ch;
     }
   }
-  out.push(cur);
-  return out.map((c) => c.trim());
+  endRow();
+  return rows;
 }
 
-function parseCsv(text: string): ParseResult {
-  const lines = text
+function parseCsv(raw: string, market: MarketCode): ParseResult {
+  const text = raw
     .replace(/^\uFEFF/, '')
-    .split(/\r?\n/)
-    .filter((l) => l.trim().length > 0);
-  if (lines.length === 0) return { contacts: [], skipped: [] };
-
+    .replace(/\r\n?/g, '\n')
+    .trimStart();
   // Excel in es-AR and pt-BR exports "CSV" with semicolons.
-  const header = lines[0]!;
+  const headerLine = text.split('\n', 1)[0]!;
   const delimiter =
-    header.split(';').length > header.split(',').length ? ';' : ',';
-  const headers = parseCsvLine(header, delimiter).map(normalizeHeader);
+    headerLine.split(';').length > headerLine.split(',').length ? ';' : ',';
+  const rows = parseCsvRows(text, delimiter);
+  if (rows.length === 0) return { contacts: [], skipped: [] };
+  const headers = rows[0]!.map(normalizeHeader);
   const phoneIdx = headers.findIndex((h) => PHONE_HEADERS.has(h));
   const nameIdx = headers.findIndex((h) => NAME_HEADERS.has(h));
   const notesIdx = headers.findIndex((h) => NOTES_HEADERS.has(h));
@@ -122,7 +140,7 @@ function parseCsv(text: string): ParseResult {
   const skipped: ParseResult['skipped'] = [];
   const seenPhones = new Set<string>();
 
-  for (let i = 1; i < lines.length; i++) {
+  for (let i = 1; i < rows.length; i++) {
     const rowNum = i + 1; // 1-indexed including header
     if (contacts.length >= LEAD_IMPORT_MAX) {
       skipped.push({ row: rowNum, reason: 'batch_limit' });
@@ -130,13 +148,13 @@ function parseCsv(text: string): ParseResult {
       // for 600 data rows + header. Continue skipping the rest.
       continue;
     }
-    const cells = parseCsvLine(lines[i]!, delimiter);
+    const cells = rows[i]!;
     const phoneRaw = phoneIdx >= 0 ? (cells[phoneIdx] ?? '') : '';
     if (!phoneRaw.trim()) {
       skipped.push({ row: rowNum, reason: 'missing_phone' });
       continue;
     }
-    const phoneE164 = normalizePhoneE164(phoneRaw);
+    const phoneE164 = importedPhoneE164(phoneRaw, market);
     if (!phoneE164) {
       skipped.push({ row: rowNum, reason: 'invalid_phone' });
       continue;
@@ -161,7 +179,13 @@ function unfoldVcard(text: string): string[] {
   const raw = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
   const lines: string[] = [];
   for (const line of raw) {
-    if ((line.startsWith(' ') || line.startsWith('\t')) && lines.length > 0) {
+    if (
+      // Quoted-printable wraps with a trailing "=". Base64 photos also end in
+      // "=", so only a line that says it is quoted-printable goes on.
+      /^[^:]*ENCODING=QUOTED-PRINTABLE[^:]*:.*=$/i.test(lines.at(-1) ?? '')
+    ) {
+      lines[lines.length - 1] = lines[lines.length - 1]!.slice(0, -1) + line;
+    } else if ((line.startsWith(' ') || line.startsWith('\t')) && lines.length > 0) {
       lines[lines.length - 1] += line.slice(1);
     } else {
       lines.push(line);
@@ -170,7 +194,23 @@ function unfoldVcard(text: string): string[] {
   return lines;
 }
 
-function parseVcard(text: string): ParseResult {
+/** Property value with vCard 3 escapes and Android's quoted-printable undone. */
+function vcardValue(line: string): string {
+  const colon = line.indexOf(':');
+  const value = line.slice(colon + 1);
+  if (/ENCODING=QUOTED-PRINTABLE/i.test(line.slice(0, colon))) {
+    try {
+      return decodeURIComponent(
+        value.replace(/%/g, '%25').replace(/=([0-9A-F]{2})/gi, '%$1'),
+      );
+    } catch {
+      return value;
+    }
+  }
+  return value.replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1');
+}
+
+function parseVcard(text: string, market: MarketCode): ParseResult {
   const lines = unfoldVcard(text);
   const contacts: ParsedContact[] = [];
   const skipped: ParseResult['skipped'] = [];
@@ -193,7 +233,7 @@ function parseVcard(text: string): ParseResult {
     if (!phone) {
       skipped.push({ row: cardIndex, reason: 'missing_phone' });
     } else {
-      const phoneE164 = normalizePhoneE164(phone);
+      const phoneE164 = importedPhoneE164(phone, market);
       if (!phoneE164) {
         skipped.push({ row: cardIndex, reason: 'invalid_phone' });
       } else if (seenPhones.has(phoneE164)) {
@@ -227,11 +267,11 @@ function parseVcard(text: string): ParseResult {
       continue;
     }
     if (upper.startsWith('FN:') || upper.startsWith('FN;')) {
-      name = line.slice(line.indexOf(':') + 1);
+      name = vcardValue(line);
     } else if (upper.startsWith('TEL') && phone === null) {
       phone = line.slice(line.indexOf(':') + 1);
     } else if (upper.startsWith('NOTE:') || upper.startsWith('NOTE;')) {
-      notes = line.slice(line.indexOf(':') + 1);
+      notes = vcardValue(line);
     }
   }
 
@@ -239,12 +279,14 @@ function parseVcard(text: string): ParseResult {
 }
 
 /**
- * Parse a lead import payload. Market-agnostic: no country-code inventing.
+ * Parse a lead import payload; `market` is where numbers without a country code
+ * are read.
  * `mime` may be a filename extension hint or a Content-Type.
  */
 export function parseLeadImport(
   text: string,
   mime: string,
+  market: MarketCode,
 ): ParseResult {
   const hint = mime.toLowerCase();
   if (
@@ -252,7 +294,7 @@ export function parseLeadImport(
     hint.includes('vcf') ||
     /^\s*BEGIN:VCARD/im.test(text)
   ) {
-    return parseVcard(text);
+    return parseVcard(text, market);
   }
-  return parseCsv(text);
+  return parseCsv(text, market);
 }

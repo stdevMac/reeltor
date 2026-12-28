@@ -16,26 +16,30 @@
 import { revalidatePath } from "next/cache";
 import { notifyIndexNowPaths } from "@/lib/indexnow";
 import { redirect } from "next/navigation";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { locales } from "@reeltor/i18n";
 import {
   AssignedRecordCollisionError,
   agentProfile,
   actorRecordPredicate,
-  createNotification,
+  buyerOptedOut,
   conversations,
   db,
   insertOutbox,
+  jobOutbox,
   leads,
-  listingPhotos,
   listings,
+  lockBuyers,
   lockWorkspaceTransition,
+  workspaceOrgId,
+  messages,
   resolveWorkspaceScope,
-  users,
   videos,
-  whatsappSessions,
+  loadWhatsappPairing,
   type Conversation,
+  type JobOutboxTransaction,
 } from "@reeltor/db";
+import { messageDeliveredSql } from "@reeltor/db/message-kind";
 import {
   cancelViewingsForListing,
 } from "@reeltor/scheduling";
@@ -46,15 +50,14 @@ import {
   collectListingMediaKeys,
   enqueueMediaKeyCleanup,
 } from "@/lib/media-cleanup";
+import { notifyViewingsCancelled } from "@/lib/cancel-listing-viewings";
 import { marketingPageHref } from "@/lib/marketing/share";
+import { isWhatsappPeerJid } from "@reeltor/messaging";
 import { parseRentalRequirements } from "@reeltor/conversation";
 import type { RentalRequirements } from "@reeltor/db";
-import { rankLeadsForListing } from "@reeltor/listings";
-import {
-  buildLeadMatchAlert,
-  leadMatchDedupeKey,
-} from "@/lib/lead-match-alert";
-import { isWhatsappPaired } from "./_pairing";
+import { refreshListingMatches } from "@/lib/lead-match-refresh";
+import { renewPublicSlug } from "@reeltor/listings";
+import { publishListing } from "@/lib/listing-publish";
 import {
   runBeforeDeleteListingIntentForTests,
   runBeforeFirstTouchIntentForTests,
@@ -104,7 +107,11 @@ export type FirstTouchResult =
         | "unauthorized"
         | "empty_text"
         // Buyer previously replied STOP; never re-contact via first-touch.
-        | "opted_out";
+        | "opted_out"
+        // This buyer already got a first message about this listing.
+        | "already_contacted"
+        // The buyer only ever wrote through web chat or Telegram.
+        | "unsupported_peer";
     };
 
 /**
@@ -180,46 +187,15 @@ export async function firstTouchAction(
     return { ok: false, error: "unauthorized_lead" };
   }
 
-  // Never first-touch a buyer who already opted out (STOP). Match the
-  // /api/whatsapp/send gate so Pro matching cannot re-message STOP buyers.
-  if (lead.buyerJid) {
-    const [optedOut] = await db
-      .select({ id: conversations.id })
-      .from(conversations)
-      .where(
-        and(
-          actorRecordPredicate(scope, conversations),
-          eq(conversations.buyerJid, lead.buyerJid),
-          eq(conversations.mode, "opted_out"),
-        ),
-      )
-      .limit(1);
-    if (optedOut) return { ok: false, error: "opted_out" };
-  }
-  if (lead.conversationId) {
-    const [conv] = await db
-      .select({ mode: conversations.mode })
-      .from(conversations)
-      .where(
-        and(
-          eq(conversations.id, lead.conversationId),
-          actorRecordPredicate(scope, conversations),
-        ),
-      )
-      .limit(1);
-    if (conv?.mode === "opted_out") return { ok: false, error: "opted_out" };
-  }
+  // Never first-touch a buyer who already opted out (STOP), on any number or
+  // thread of theirs. The worker asks again right before it sends.
+  if (await buyerOptedOut(db, lead)) return { ok: false, error: "opted_out" };
 
-  // 3. Agent's WhatsApp must be paired. We use whatsappSessions as the
-  //    source of truth (it's persisted by markWaConnected / markWaDisconnected
-  //    in apps/wa-runner/main.ts). The button on the matching panel is
-  //    disabled in this same state — this is a belt-and-suspenders check.
-  const [session] = await db
-    .select()
-    .from(whatsappSessions)
-    .where(eq(whatsappSessions.userId, user.id))
-    .limit(1);
-  if (!isWhatsappPaired(session)) return { ok: false, error: "not_paired" };
+  // 3. The agent's WhatsApp must work. The button on the matching panel is
+  //    disabled otherwise — this is a belt-and-suspenders check.
+  if (!(await loadWhatsappPairing(user.id)).usable) {
+    return { ok: false, error: "not_paired" };
+  }
 
   // 4. Open or update the conversations row.
   let conversationId: string;
@@ -233,6 +209,12 @@ export async function firstTouchAction(
   } catch (err) {
     if (err instanceof ViewerReadOnlyError) {
       return { ok: false, error: "viewer_read_only" };
+    }
+    if (err instanceof UnsupportedPeerError) {
+      return { ok: false, error: "unsupported_peer" };
+    }
+    if (err instanceof AlreadyContactedError) {
+      return { ok: false, error: "already_contacted" };
     }
     if (err instanceof FirstTouchAuthorityError) {
       return {
@@ -252,11 +234,79 @@ export async function firstTouchAction(
   return { ok: true, conversationId };
 }
 
+class AlreadyContactedError extends Error {}
+
+class UnsupportedPeerError extends Error {}
+
 class FirstTouchAuthorityError extends Error {
   constructor(readonly kind: "listing" | "lead") {
     super(`unauthorized ${kind}`);
     this.name = "FirstTouchAuthorityError";
   }
+}
+
+/**
+ * Queue the one first message a buyer gets per listing. Asking again is refused
+ * unless the earlier attempt is known to have failed.
+ */
+async function queueFirstTouch(
+  tx: JobOutboxTransaction,
+  args: {
+    userId: string;
+    orgId: string | null;
+    buyerJid: string;
+    text: string;
+    conversationId: string;
+    listingId: string;
+  },
+): Promise<void> {
+  const { userId, orgId, buyerJid, text, conversationId, listingId } = args;
+  const enqueue = (dedupeKey: string) =>
+    insertOutbox(tx, {
+      topic: "wa-outbound",
+      dedupeKey,
+      payload: {
+        userId,
+        orgId,
+        command: { kind: "first_touch", buyerJid, text, conversationId, listingId },
+      },
+    });
+
+  // Up to v1.4 the keys had no listing, so read it from what was queued.
+  const [sentByOldRelease] = await tx
+    .select({ id: jobOutbox.id })
+    .from(jobOutbox)
+    .where(
+      and(
+        eq(jobOutbox.dedupeKey, `wa-first-touch_${conversationId}`),
+        sql`${jobOutbox.payload}->'command'->>'listingId' = ${listingId}`,
+      ),
+    )
+    .limit(1);
+  const key = `wa-first-touch_${conversationId}_${listingId}`;
+  if (!sentByOldRelease && (await enqueue(key))) return;
+
+  // Release the failed message's marker, so the worker accepts one more try. A
+  // second click finds no marker left and is refused.
+  const markers = [`wa-first-touch:${conversationId}:${listingId}`];
+  if (sentByOldRelease) markers.push(`wa-first-touch:${conversationId}`);
+  const [failed] = await tx
+    .update(messages)
+    .set({
+      waMessageId: null,
+      // Without its key this is all that tells what the row was.
+      aiMeta: sql`${messages.aiMeta} || '{"firstTouch":true}'::jsonb`,
+    })
+    .where(
+      and(
+        eq(messages.conversationId, conversationId),
+        inArray(messages.waMessageId, markers),
+        sql`NOT ${messageDeliveredSql()}`,
+      ),
+    )
+    .returning({ id: messages.id });
+  if (failed && (await enqueue(`${key}_${failed.id}`))) return;
+  throw new AlreadyContactedError();
 }
 
 async function ensureConversationAndFirstTouchIntent(args: {
@@ -284,8 +334,13 @@ async function ensureConversationAndFirstTouchIntent(args: {
       .limit(1);
     if (!listing) throw new FirstTouchAuthorityError("listing");
     const orgId = listing.orgId;
+    await lockBuyers(tx, { orgId, userId: args.userId });
     const [lead] = await tx
-      .select({ buyerJid: leads.buyerJid, orgId: leads.orgId })
+      .select({
+        buyerJid: leads.buyerJid,
+        orgId: leads.orgId,
+        name: sql<string | null>`NULLIF(TRIM(${leads.preferences}->>'name'), '')`,
+      })
       .from(leads)
       .where(
         and(eq(leads.id, args.leadId), actorRecordPredicate(scope, leads)),
@@ -295,6 +350,8 @@ async function ensureConversationAndFirstTouchIntent(args: {
       throw new FirstTouchAuthorityError("lead");
     }
     const buyerJid = lead.buyerJid;
+    // Web-chat and Telegram buyers have no WhatsApp address to write to.
+    if (!isWhatsappPeerJid(buyerJid)) throw new UnsupportedPeerError();
     const assignedIdentity =
       orgId === null
         ? and(
@@ -309,6 +366,7 @@ async function ensureConversationAndFirstTouchIntent(args: {
       .select({
         id: conversations.id,
         listingId: conversations.listingId,
+        buyerName: conversations.buyerName,
       })
       .from(conversations)
       .where(and(assignedIdentity, eq(conversations.buyerJid, buyerJid)))
@@ -317,28 +375,23 @@ async function ensureConversationAndFirstTouchIntent(args: {
     const now = new Date();
     if (existing) {
       // If the conversation already exists without a listingId, attach
-      // this listing so the inbox shows the right context. Don't overwrite
-      // a pre-existing listing pointer — that's data the AI policy uses.
+      // this listing so the inbox shows the right context. Another listing
+      // stays until the message is delivered: only then is the chat about this
+      // one (succeedFirstTouchCredit in the worker).
       const patch: Partial<Conversation> = { lastMessageAt: now };
       if (!existing.listingId) patch.listingId = args.listingId;
+      if (!existing.buyerName?.trim() && lead.name) patch.buyerName = lead.name;
       await tx
         .update(conversations)
         .set(patch)
         .where(and(eq(conversations.id, existing.id), assignedIdentity));
-      await insertOutbox(tx, {
-        topic: "wa-outbound",
-        dedupeKey: `wa-first-touch_${existing.id}`,
-        payload: {
-          userId: args.userId,
-          orgId,
-          command: {
-            kind: "first_touch",
-            buyerJid,
-            text: args.text,
-            conversationId: existing.id,
-            listingId: args.listingId,
-          },
-        },
+      await queueFirstTouch(tx, {
+        userId: args.userId,
+        orgId,
+        buyerJid,
+        text: args.text,
+        conversationId: existing.id,
+        listingId: args.listingId,
       });
       return existing.id;
     }
@@ -365,6 +418,7 @@ async function ensureConversationAndFirstTouchIntent(args: {
         orgId,
         listingId: args.listingId,
         buyerJid,
+        buyerName: lead.name,
         mode: "auto",
         lastMessageAt: now,
       })
@@ -382,20 +436,13 @@ async function ensureConversationAndFirstTouchIntent(args: {
       })
       .returning({ id: conversations.id });
     if (created) {
-      await insertOutbox(tx, {
-        topic: "wa-outbound",
-        dedupeKey: `wa-first-touch_${created.id}`,
-        payload: {
-          userId: args.userId,
-          orgId,
-          command: {
-            kind: "first_touch",
-            buyerJid,
-            text: args.text,
-            conversationId: created.id,
-            listingId: args.listingId,
-          },
-        },
+      await queueFirstTouch(tx, {
+        userId: args.userId,
+        orgId,
+        buyerJid,
+        text: args.text,
+        conversationId: created.id,
+        listingId: args.listingId,
       });
       return created.id;
     }
@@ -410,20 +457,13 @@ async function ensureConversationAndFirstTouchIntent(args: {
       }
       throw new Error("failed to create conversation");
     }
-    await insertOutbox(tx, {
-      topic: "wa-outbound",
-      dedupeKey: `wa-first-touch_${winner.id}`,
-      payload: {
-        userId: args.userId,
-        orgId,
-        command: {
-          kind: "first_touch",
-          buyerJid,
-          text: args.text,
-          conversationId: winner.id,
-          listingId: args.listingId,
-        },
-      },
+    await queueFirstTouch(tx, {
+      userId: args.userId,
+      orgId,
+      buyerJid,
+      text: args.text,
+      conversationId: winner.id,
+      listingId: args.listingId,
     });
     return winner.id;
   });
@@ -523,17 +563,16 @@ export async function togglePublishAction(
 
   const nextPublished = !listing.isPublished;
 
-  // DATA-04: refuse to publish a listing with zero photos (thin public pages).
   if (nextPublished) {
-    const [photo] = await db
-      .select({ id: listingPhotos.id })
-      .from(listingPhotos)
-      .where(eq(listingPhotos.listingId, listingId))
-      .limit(1);
-    if (!photo) {
+    if (!(await publishListing(listing.id))) {
       revalidatePath(`/${locale}/app/listings/${listingId}`);
       return;
     }
+  } else {
+    await db
+      .update(listings)
+      .set({ isPublished: false, publishedAt: null, updatedAt: new Date() })
+      .where(eq(listings.id, listing.id));
   }
 
   const [profile] = await db
@@ -550,15 +589,6 @@ export async function togglePublishAction(
     .map((v) => v.publicSlug)
     .filter((s): s is string => !!s);
 
-  await db
-    .update(listings)
-    .set({
-      isPublished: nextPublished,
-      publishedAt: nextPublished ? new Date() : null,
-      updatedAt: new Date(),
-    })
-    .where(eq(listings.id, listing.id));
-
   revalidatePath(`/${locale}/app/listings`);
   revalidatePath(`/${locale}/app/listings/${listingId}`);
   await revalidatePublicListingPaths({
@@ -568,43 +598,8 @@ export async function togglePublishAction(
     videoPublicSlugs,
   });
 
-  // CRM-07: when a listing goes live, alert the agent if their lead bank has
-  // strong matches. Never fail the publish because the alert failed.
   if (nextPublished) {
-    try {
-      const [full] = await db
-        .select()
-        .from(listings)
-        .where(eq(listings.id, listingId))
-        .limit(1);
-      if (full) {
-        const ranked = await rankLeadsForListing(user.id, full, {
-          limit: 25,
-          persist: true,
-        });
-        const alert = buildLeadMatchAlert({
-          matches: ranked.map((r) => ({
-            leadId: r.lead.id,
-            score: r.score,
-          })),
-          listingId,
-          matchingEnabled: true,
-        });
-        if (alert) {
-          await createNotification({
-            userId: user.id,
-            kind: alert.kind,
-            data: alert.data,
-            dedupeKey: leadMatchDedupeKey(listingId, new Date()),
-          });
-        }
-      }
-    } catch (err) {
-      console.error(
-        "[togglePublishAction] lead match alert failed",
-        err instanceof Error ? err.message : err,
-      );
-    }
+    await refreshListingMatches(user.id, listingId, { alert: true });
 
     redirect(
       marketingPageHref(locale, {
@@ -612,6 +607,46 @@ export async function togglePublishAction(
         template: "just_listed",
       }),
     );
+  }
+}
+
+/** Replaces a public link that tells an address the agent hides. */
+export async function renewPublicLinkAction(
+  locale: string,
+  listingId: string,
+): Promise<void> {
+  const user = await ensureUserOrRedirect(locale);
+  await requireListingMutationAccess(locale, user.id);
+  const scope = await resolveWorkspaceScope(user.id);
+
+  const [listing] = await db
+    .select({ id: listings.id, isSample: listings.isSample })
+    .from(listings)
+    .where(
+      and(eq(listings.id, listingId), actorRecordPredicate(scope, listings)),
+    )
+    .limit(1);
+  if (!listing) return;
+  if (listing.isSample) {
+    redirect(`/${locale}/app/listings/${listingId}?error=sample_read_only`);
+  }
+
+  const { before, after, videoSlugs } = await renewPublicSlug(user.id, listing.id);
+
+  const [profile] = await db
+    .select({ slug: agentProfile.slug })
+    .from(agentProfile)
+    .where(eq(agentProfile.userId, before.userId))
+    .limit(1);
+  revalidatePath(`/${locale}/app/listings`);
+  revalidatePath(`/${locale}/app/listings/${listingId}`);
+  for (const version of [before, after]) {
+    await revalidatePublicListingPaths({
+      publicSlug: version.publicSlug,
+      listingSlug: version.slug,
+      agentSlug: profile?.slug ?? null,
+      videoPublicSlugs: videoSlugs,
+    });
   }
 }
 
@@ -745,16 +780,12 @@ export async function deleteListingAction(
       .limit(1);
     if (!listing) return { kind: "not-found" as const };
     if (listing.isSample) return { kind: "sample" as const };
+    await lockBuyers(tx, { orgId: workspaceOrgId(scope), userId: user.id });
 
     const [profile] = await tx
-      .select({ slug: agentProfile.slug, timezone: agentProfile.timezone })
+      .select({ slug: agentProfile.slug })
       .from(agentProfile)
       .where(eq(agentProfile.userId, user.id))
-      .limit(1);
-    const [owner] = await tx
-      .select({ locale: users.locale })
-      .from(users)
-      .where(eq(users.id, user.id))
       .limit(1);
     const videoRows = await tx
       .select({ publicSlug: videos.publicSlug })
@@ -770,46 +801,7 @@ export async function deleteListingAction(
       new Date(),
       tx,
     );
-    for (const viewing of cancelled) {
-      const [convo] = viewing.conversationId
-        ? await tx
-            .select({ buyerLocale: conversations.buyerLocale })
-            .from(conversations)
-            .where(eq(conversations.id, viewing.conversationId))
-            .limit(1)
-        : [{ buyerLocale: null as string | null }];
-      await insertOutbox(tx, {
-        topic: "viewing-notification",
-        dedupeKey: `viewing-decision_${viewing.id}_cancelled`,
-        payload: {
-          notification: {
-            kind: "buyer_decision",
-            userId: user.id,
-            viewingId: viewing.id,
-            buyerJid: viewing.buyerJid,
-            conversationId: viewing.conversationId,
-            listingId: null,
-            decision: "cancelled",
-            cancelReason: "listing_unavailable",
-            startAtIso: viewing.startAt.toISOString(),
-            listingLabel: null,
-            agentTimezone: profile?.timezone ?? null,
-            locale: owner?.locale ?? null,
-            buyerLocale: convo?.buyerLocale ?? null,
-          },
-        },
-      });
-      await insertOutbox(tx, {
-        topic: "viewing-reminder-cancel",
-        dedupeKey: `viewing-reminder-cancel_${viewing.id}`,
-        payload: { viewingId: viewing.id },
-      });
-      await insertOutbox(tx, {
-        topic: "calendar-event-sync",
-        dedupeKey: `calendar-event-sync_${viewing.id}_cancelled`,
-        payload: { viewingId: viewing.id },
-      });
-    }
+    await notifyViewingsCancelled(tx, cancelled, "listing_unavailable");
     await tx.delete(listings).where(eq(listings.id, listing.id));
     await enqueueMediaKeyCleanup(tx, user.id, mediaKeys);
     return {

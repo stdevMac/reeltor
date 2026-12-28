@@ -5,6 +5,7 @@ const listing = {
   addressPublicPart: 'Zilker, Austin',
   neighborhood: 'Zilker',
   propertyType: 'house' as const,
+  operationType: 'rent' as const,
   slug: 'zilker',
   priceCents: 74_500_000,
   currency: 'USD',
@@ -17,9 +18,10 @@ const listing = {
 
 describe('listingVideoMeta', () => {
   it('uses the market price format and area unit', () => {
-    expect(listingVideoMeta(listing)).toEqual({
+    expect(listingVideoMeta(listing, 'en')).toEqual({
       address: 'Zilker, Austin',
       price: 'USD 745,000',
+      operationType: 'rent',
       beds: 3,
       baths: 2,
       sqft: 1647,
@@ -34,10 +36,19 @@ describe('listingVideoMeta', () => {
         addressPublicPart: 'private',
         neighborhood: 'private',
         m2: 'private',
+        operationType: 'private',
       },
-    });
+    }, 'en');
     expect(meta.price).toBe('');
     expect(meta.address).not.toMatch(/zilker, austin/i);
     expect(meta).not.toHaveProperty('sqft');
+    expect(meta.operationType).toBeUndefined();
+  });
+
+  it('names a listing without a public address in the language of the video', () => {
+    const place = { ...listing, addressPublicPart: null, propertyType: 'apartment' as const };
+    expect(listingVideoMeta(place, 'es').address).toBe('Departamento en Zilker');
+    expect(listingVideoMeta(place, 'pt').address).toBe('Apartamento em Zilker');
+    expect(listingVideoMeta(place, 'en').address).toBe('Apartment in Zilker');
   });
 });

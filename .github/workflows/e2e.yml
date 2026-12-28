@@ -71,6 +71,9 @@ jobs:
           # 2. Take a verified backup set.
           docker compose --profile backup run --rm -T backup once
           docker compose --profile backup run --rm -T backup health
+          echo "SELECT value_encrypted FROM instance_settings WHERE key = 'system.backup_heartbeat'" |
+            docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' |
+            grep -q '"at"'
 
           # 3. Stop app containers and destructively mutate DB + storage.
           docker compose stop web worker

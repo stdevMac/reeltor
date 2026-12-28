@@ -72,7 +72,7 @@ export const bayutMapper: PortalFeedMapper = {
       Title_EN: listing.title,
       Description_EN: listing.descriptionLong,
       Bedrooms: listing.beds,
-      Bathrooms: listing.baths,
+      Bathrooms: listing.baths === null ? null : Math.floor(listing.baths),
       Size: Math.round(listing.m2! * M2_TO_SQFT),
       Latitude: listing.lat,
       Longitude: listing.lng,

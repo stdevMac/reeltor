@@ -27,6 +27,7 @@ vi.mock('@/lib/instance-config', () => ({
 }));
 
 import {
+  accounts,
   createOrganization,
   createRegistrationInvite,
   db,
@@ -38,7 +39,7 @@ import {
 } from '@reeltor/db';
 import {
   authorizeCredentials,
-  discardUnverifiedPassword,
+  discardUnverifiedLogins,
   LOGIN_LOCKOUT_MS,
   MAX_FAILED_LOGIN_ATTEMPTS,
   verifyMagicLinkSignIn,
@@ -119,10 +120,18 @@ describe('authorizeCredentials lockout', () => {
   });
 });
 
-describe('discardUnverifiedPassword', () => {
+describe('discardUnverifiedLogins', () => {
   it('drops a password set before the mailbox was proven, and revokes its sessions', async () => {
     const squatted = await seedUser({ emailVerified: null });
-    await discardUnverifiedPassword(squatted.email.toUpperCase());
+    // Linked by whoever registered the address, while signed in to it.
+    await db.insert(accounts).values({
+      userId: squatted.id,
+      type: 'oauth',
+      provider: 'google',
+      providerAccountId: 'squatter',
+    });
+    await discardUnverifiedLogins(squatted.email.toUpperCase());
+    expect(await db.select().from(accounts)).toHaveLength(0);
     expect(await reload(squatted.id)).toMatchObject({
       passwordHash: null,
       sessionVersion: squatted.sessionVersion + 1,
@@ -134,7 +143,7 @@ describe('discardUnverifiedPassword', () => {
 
   it('leaves verified accounts alone', async () => {
     const verified = await seedUser({ emailVerified: new Date() });
-    await discardUnverifiedPassword(verified.email);
+    await discardUnverifiedLogins(verified.email);
     expect(await reload(verified.id)).toMatchObject({
       passwordHash: verified.passwordHash,
       sessionVersion: verified.sessionVersion,

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
+import { getInstanceConfig } from '@/lib/instance-config';
 import { ForgotPasswordForm } from '../_components/credentials-auth-form';
 
 export const dynamic = 'force-dynamic';
@@ -21,10 +22,13 @@ export default async function ForgotPasswordPage({
 }) {
   const { locale } = await params;
   setRequestLocale(locale);
-  const [t, tAuth] = await Promise.all([
+  const [t, tAuth, instance] = await Promise.all([
     getTranslations({ locale, namespace: 'auth.forgotPassword' }),
     getTranslations({ locale, namespace: 'auth' }),
+    getInstanceConfig().catch(() => null),
   ]);
+
+  const emailOn = instance?.authProviders.email ?? true;
 
   return (
     <div className="fade-up flex w-full max-w-[400px] flex-col gap-6">
@@ -33,11 +37,11 @@ export default async function ForgotPasswordPage({
           {t('title')}
         </h1>
         <p className="text-base leading-relaxed text-neutral-400">
-          {t('subtitle')}
+          {t(emailOn ? 'subtitle' : 'subtitleNoEmail')}
         </p>
       </header>
 
-      <ForgotPasswordForm locale={locale} />
+      <ForgotPasswordForm locale={locale} emailOn={emailOn} />
 
       <p className="border-t border-white/[0.06] pt-5 text-sm text-neutral-400">
         <Link

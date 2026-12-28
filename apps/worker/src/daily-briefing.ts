@@ -12,7 +12,7 @@
  * helpers below carry zero side effects.
  */
 
-import {
+import { needsAgentSql,
   db,
   agentProfile,
   users,
@@ -22,10 +22,11 @@ import {
   conversations,
   listings,
   briefingSends,
-  aggregateRecordPredicate,
   resolveWorkspaceScope,
+  visibleConversationsPredicate,
+  visibleLeadsPredicate,
 } from '@reeltor/db';
-import { and, eq, gte, lt, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, gte, lt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { getMessages, isLocale, type Locale } from '@reeltor/i18n';
 import { publishAgentMessage, type RedisPublisher } from '@reeltor/scheduling';
 
@@ -153,7 +154,7 @@ const BRIEFING_COPY: Record<
     viewingsHeading: (n) => `${n} visita${n === 1 ? '' : 's'} hoje:`,
     viewingLine: (when, who, where) => `  • ${when} · ${who}${where ? ` (${where})` : ''}`,
     leadsLine: (n) => `${n} lead${n === 1 ? '' : 's'} novo${n === 1 ? '' : 's'} durante a noite.`,
-    messagesLine: (n) => `${n} mensagem${n === 1 ? '' : 'ns'} nova${n === 1 ? '' : 's'} de compradores.`,
+    messagesLine: (n) => `${n} mensage${n === 1 ? 'm' : 'ns'} nova${n === 1 ? '' : 's'} de compradores.`,
   },
 };
 
@@ -376,7 +377,7 @@ async function getContent(
     .leftJoin(listings, eq(listings.id, viewings.listingId))
     .where(
       and(
-        aggregateRecordPredicate(scope, viewings),
+        await visibleConversationsPredicate(scope, viewings),
         inArray(viewings.status, ['pending', 'confirmed'] as ('pending' | 'confirmed')[]),
         gte(viewings.startAt, window.dayStart),
         lt(viewings.startAt, window.dayEnd),
@@ -389,7 +390,8 @@ async function getContent(
     .from(leads)
     .where(
       and(
-        aggregateRecordPredicate(scope, leads),
+        await visibleLeadsPredicate(scope),
+        isNull(leads.mergedIntoLeadId),
         gte(leads.createdAt, window.since),
       ),
     );
@@ -401,8 +403,11 @@ async function getContent(
     .innerJoin(conversations, eq(conversations.id, messages.conversationId))
     .where(
       and(
-        aggregateRecordPredicate(scope, conversations),
+        await visibleConversationsPredicate(scope),
         eq(messages.direction, 'in'), // inbound buyer messages
+        // As in the inbox: visitors without a contact are not shown there.
+        eq(conversations.pendingContact, false),
+        eq(conversations.isDemo, false),
         gte(messages.createdAt, window.since),
       ),
     );
@@ -413,12 +418,17 @@ async function getContent(
     .from(conversations)
     .where(
       and(
-        aggregateRecordPredicate(scope, conversations),
+        await visibleConversationsPredicate(scope),
         eq(conversations.pendingContact, false),
         eq(conversations.isDemo, false),
-        inArray(conversations.mode, ['escalated', 'awaiting_agent'] as ('escalated' | 'awaiting_agent')[]),
-        isNotNull(conversations.lastEscalatedAt),
-        lt(conversations.lastEscalatedAt, new Date(Date.now() - WAITING_THRESHOLD_MS)),
+        needsAgentSql(),
+        // A thread in the agent's hands, or with a draft for them, waits since the buyer last wrote.
+        lt(
+          sql`CASE WHEN ${conversations.mode} IN ('taken_over', 'paused', 'reply_pending_approval')
+            THEN ${conversations.lastMessageAt}
+            ELSE COALESCE(${conversations.lastEscalatedAt}, ${conversations.lastMessageAt}) END`,
+          sql`${new Date(Date.now() - WAITING_THRESHOLD_MS).toISOString()}::timestamptz`,
+        ),
       ),
     );
 

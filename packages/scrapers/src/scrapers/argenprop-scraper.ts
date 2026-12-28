@@ -1,4 +1,9 @@
-import type { ListingScraper, ScrapedListing } from './types';
+import { parseAreaM2 } from './area';
+import type { ListingScraper, NormalizedListing, ScrapedListing } from './types';
+import { blockAfter, jsonLdBlocks, tagAttributes } from './html';
+import { normalizeListing } from './normalize-listing';
+import { inferOperationType } from './operation-type';
+import { readPortalPrice } from './pasted-amounts';
 import { pinPhotoHosts, PHOTO_CDN_DOMAINS } from './pin-photo-host';
 import { fetchUnlockedHtml } from './web-unlocker';
 import { usableListingOrThrow } from './challenge';
@@ -17,31 +22,6 @@ function asNumber(s: string | undefined): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-// Decimal-aware parse for AR area values ("40,5 m²"): Spanish notation uses '.'
-// for thousands and ',' for the decimal. asNumber strips non-digits and would
-// turn "40,5" into 405; this drops thousands dots, treats ',' as the decimal
-// point, then rounds. Use ONLY for area — beds/baths/ambientes are integers.
-function asDecimal(s: string | undefined): number | undefined {
-  if (!s) return undefined;
-  const cleaned = s.replace(/[^\d.,]/g, '');
-  if (!cleaned) return undefined;
-  const n = Number(cleaned.replace(/\./g, '').replace(',', '.'));
-  return Number.isFinite(n) && n > 0 ? Math.round(n) : undefined;
-}
-
-function parsePriceParts(raw: string): { priceCents?: number; currency?: string } {
-  const cleaned = raw.replace(/\s+/g, ' ').trim();
-  let currency: string | undefined;
-  if (/USD|U\$S/i.test(cleaned)) currency = 'USD';
-  else if (/ARS|\$/i.test(cleaned)) currency = 'ARS';
-
-  const numStr = cleaned.replace(/[^\d.,]/g, '');
-  const normalized = numStr.replace(/\./g, '').replace(',', '.');
-  const num = Number(normalized);
-  const priceCents = Number.isFinite(num) && num > 0 ? Math.round(num * 100) : undefined;
-  return { priceCents, currency };
-}
-
 function parseExpensasCents(raw: string): number | undefined {
   const match = raw.match(/\$\s*([\d.]+)/);
   if (!match?.[1]) return undefined;
@@ -52,12 +32,12 @@ function parseExpensasCents(raw: string): number | undefined {
 
 // Photo extraction: Argenprop photos live as `background: url(...)` inline
 // styles on gallery divs, `og:image` meta, and `<link rel="preload" as="image">`.
-const PHOTO_URL_BG_RE = /url\((https:\/\/www\.argenprop\.com\/static-content\/[^)]+\.(?:jpg|jpeg|png|webp)[^)]*)\)/gi;
+const PHOTO_URL_BG_RE = /url\((https:\/\/www\.argenprop\.com\/static-content\/[^()]{1,1000})\)/gi;
 const PHOTO_URL_OG_RE = /property="og:image"\s+content="([^"]+)"/i;
-const PHOTO_URL_PRELOAD_RE = /<link[^>]+rel="preload"[^>]+as="image"[^>]+href="([^"]+)"/gi;
+const PHOTO_EXTENSION = /\.(?:jpg|jpeg|png|webp)/i;
 
 // Feature list sections: "Características", "Datos básicos", "Superficie"
-const FEATURE_ITEM_RE = /<h3>\s*([^:]+):\s*<strong[^>]*>([^<]+)<\/strong>\s*<\/h3>/gi;
+const FEATURE_ITEM_RE = /<h3>\s*([^:<]{1,200}):\s*<strong[^<>]*>([^<]+)<\/strong>\s*<\/h3>/gi;
 
 export class ArgenpropScraper implements ListingScraper {
   readonly source = 'argenprop';
@@ -66,20 +46,18 @@ export class ArgenpropScraper implements ListingScraper {
     return urlHostInAllowlist(url, ARGENPROP_HOSTS);
   }
 
-  static parseHtml(html: string): ScrapedListing {
+  static parseHtml(html: string): NormalizedListing {
     const fromJson = ArgenpropScraper.parseFromJson(html);
     const listing = fromJson ?? ArgenpropScraper.parseFromDom(html);
     listing.photos = pinPhotoHosts(listing.photos, PHOTO_CDN_DOMAINS.argenprop);
-    return listing;
+    return normalizeListing(listing);
   }
 
   private static parseFromJson(html: string): ScrapedListing | null {
     let realty: Record<string, unknown> | null = null;
-    for (const m of html.matchAll(
-      /<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g,
-    )) {
+    for (const block of jsonLdBlocks(html)) {
       try {
-        const j = JSON.parse(m[1]!.trim()) as Record<string, unknown>;
+        const j = JSON.parse(block.trim()) as Record<string, unknown>;
         const t = String(j['@type'] ?? '');
         if (t === 'Apartment' || t === 'House' || t === 'SingleFamilyResidence') {
           realty = j;
@@ -97,7 +75,7 @@ export class ArgenpropScraper implements ListingScraper {
     const floorSize = realty.floorSize as { value?: unknown } | undefined;
 
     // Extract price and expensas from the DOM (not in JSON-LD)
-    const { priceCents, currency } = ArgenpropScraper.extractPrice(html);
+    const { priceCents, currency, pricePeriod } = ArgenpropScraper.extractPrice(html);
     const expensasCents = ArgenpropScraper.extractExpensas(html);
 
     // Extract bathrooms from features section (not in JSON-LD)
@@ -119,9 +97,10 @@ export class ArgenpropScraper implements ListingScraper {
       address: strip(addr.streetAddress as string | undefined) ?? strip(realty.name as string | undefined),
       neighborhood: strip(addr.addressRegion as string | undefined),
       propertyType: String(realty['@type'] ?? '') === 'House' ? 'house' : 'apartment',
-      operationType: /alquiler/i.test(String(realty.name ?? '')) ? 'rent' : undefined,
+      operationType: inferOperationType(String(realty.name ?? '')),
       priceCents,
       currency,
+      pricePeriod,
       beds: num(realty.numberOfBedrooms),
       baths,
       m2: num(floorSize?.value),
@@ -134,7 +113,7 @@ export class ArgenpropScraper implements ListingScraper {
   }
 
   private static parseFromDom(html: string): ScrapedListing {
-    const { priceCents, currency } = ArgenpropScraper.extractPrice(html);
+    const { priceCents, currency, pricePeriod } = ArgenpropScraper.extractPrice(html);
     const expensasCents = ArgenpropScraper.extractExpensas(html);
     const beds = ArgenpropScraper.extractFeatureNumber(html, /dormitorios/i);
     const baths = ArgenpropScraper.extractFeatureNumber(html, /baños/i);
@@ -153,6 +132,7 @@ export class ArgenpropScraper implements ListingScraper {
       address: 'Unknown address',
       priceCents,
       currency,
+      pricePeriod,
       beds,
       baths,
       m2,
@@ -162,16 +142,13 @@ export class ArgenpropScraper implements ListingScraper {
     };
   }
 
-  private static extractPrice(html: string): { priceCents?: number; currency?: string } {
-    const m = html.match(/class="titlebar__price"[^>]*>([\s\S]*?)<\/p>/i);
-    if (m?.[1]) return parsePriceParts(m[1]);
-    return {};
+  private static extractPrice(html: string): ReturnType<typeof readPortalPrice> {
+    return readPortalPrice(blockAfter(html, /class="titlebar__price"[^<>]{0,500}>/i, '</p>'), 'ARS');
   }
 
   private static extractExpensas(html: string): number | undefined {
-    const m = html.match(/class="titlebar__expenses[^"]*"[^>]*>([\s\S]*?)<\/p>/i);
-    if (m?.[1]) return parseExpensasCents(m[1]);
-    return undefined;
+    const raw = blockAfter(html, /class="titlebar__expenses[^"<>]{0,200}"[^<>]{0,500}>/i, '</p>');
+    return raw ? parseExpensasCents(raw) : undefined;
   }
 
   private static extractFeatureNumber(html: string, labelRe: RegExp): number | undefined {
@@ -185,13 +162,13 @@ export class ArgenpropScraper implements ListingScraper {
     return undefined;
   }
 
-  // Like extractFeatureNumber but decimal-aware (for area: "40,5 m²" → 41).
+  // Like extractFeatureNumber but decimal-aware (for area: "40,5 m²").
   private static extractFeatureDecimal(html: string, labelRe: RegExp): number | undefined {
     for (const m of html.matchAll(FEATURE_ITEM_RE)) {
       const label = m[1]!;
       const value = m[2]!;
       if (labelRe.test(label)) {
-        return asDecimal(value);
+        return parseAreaM2(value.match(/\d[\d.,]*/)?.[0]);
       }
     }
     return undefined;
@@ -201,14 +178,15 @@ export class ArgenpropScraper implements ListingScraper {
     const urls = new Set<string>();
     // Background URLs on gallery divs
     for (const m of html.matchAll(PHOTO_URL_BG_RE)) {
-      urls.add(m[1]!);
+      if (PHOTO_EXTENSION.test(m[1]!)) urls.add(m[1]!);
     }
     // og:image meta
     const og = html.match(PHOTO_URL_OG_RE);
     if (og?.[1]) urls.add(og[1]!);
     // Preload link tags
-    for (const m of html.matchAll(PHOTO_URL_PRELOAD_RE)) {
-      urls.add(m[1]!);
+    for (const link of tagAttributes(html, 'link')) {
+      const href = link.get('href');
+      if (href && link.get('rel') === 'preload' && link.get('as') === 'image') urls.add(href);
     }
     // Keep only real listing photos: Argenprop serves these under
     // /static-content/. og:image and preload also point at the site logo / UI
@@ -217,7 +195,7 @@ export class ArgenpropScraper implements ListingScraper {
     return Array.from(urls).filter((u) => /\/static-content\//i.test(u));
   }
 
-  async scrape(url: string): Promise<ScrapedListing> {
+  async scrape(url: string): Promise<NormalizedListing> {
     const html = await fetchUnlockedHtml(url, {
       country: 'AR',
       languages: ['es-AR', 'es'],

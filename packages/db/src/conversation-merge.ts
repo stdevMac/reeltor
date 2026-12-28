@@ -4,9 +4,9 @@
  * thread as survivor; remap children; delete the loser. See
  * docs/superpowers/specs/2026-09-08-bsuid-phone-conversation-merge.md.
  */
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from './client';
-import { mergeLeads } from './lead-merge';
+import { followMergedLead, mergeLeads } from './lead-merge';
 import {
   conversationReads,
   conversations,
@@ -15,7 +15,9 @@ import {
   viewingFlowSessions,
   viewings,
   type Conversation,
+  type Lead,
 } from './schema';
+import { lockBuyers } from './workspace-scope';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -89,10 +91,16 @@ export async function mergeConversations(input: {
   }
 
   const run = async (tx: Tx): Promise<MergeConversationsResult> => {
+    const [owner] = await tx
+      .select({ orgId: conversations.orgId, userId: conversations.userId })
+      .from(conversations)
+      .where(eq(conversations.id, input.survivorId));
+    if (owner) await lockBuyers(tx, owner);
     const rows = await tx
       .select()
       .from(conversations)
       .where(inArray(conversations.id, [input.survivorId, input.mergedId]))
+      .orderBy(conversations.id)
       .for('update');
 
     const survivor = rows.find((r) => r.id === input.survivorId);
@@ -222,7 +230,12 @@ export async function mergeConversations(input: {
           .where(
             and(
               eq(viewings.buyerJid, merged.buyerJid),
-              eq(viewings.userId, survivor.userId),
+              survivor.orgId === null
+                ? and(
+                    eq(viewings.userId, survivor.userId),
+                    isNull(viewings.orgId),
+                  )
+                : eq(viewings.orgId, survivor.orgId),
             ),
           );
         await tx
@@ -237,111 +250,129 @@ export async function mergeConversations(input: {
       }
     }
 
-    // Leads attached to either conversation (or matching buyer JIDs).
-    const leadRows = await tx
+    const leadScope = and(
+      eq(leads.userId, survivor.userId),
+      survivor.orgId === null
+        ? sql`${leads.orgId} IS NULL`
+        : eq(leads.orgId, survivor.orgId),
+    );
+    // The leads behind either conversation. Merged ones count: they keep their
+    // address, and the uniques include them.
+    const nextLeadJid = input.identity?.buyerJid ?? survivor.buyerJid;
+    const nextLeadBsuid =
+      input.identity?.buyerBsuid !== undefined
+        ? input.identity.buyerBsuid
+        : (merged.buyerBsuid ?? survivor.buyerBsuid);
+    const related = await tx
       .select()
       .from(leads)
       .where(
         and(
-          eq(leads.userId, survivor.userId),
-          survivor.orgId === null
-            ? sql`${leads.orgId} IS NULL`
-            : eq(leads.orgId, survivor.orgId),
-          sql`${leads.mergedIntoLeadId} IS NULL`,
+          survivor.orgId === null ? leadScope : eq(leads.orgId, survivor.orgId),
           or(
             inArray(leads.conversationId, [input.survivorId, input.mergedId]),
-            inArray(leads.buyerJid, [survivor.buyerJid, merged.buyerJid]),
+            inArray(leads.buyerJid, [
+              survivor.buyerJid,
+              merged.buyerJid,
+              nextLeadJid,
+            ]),
+            nextLeadBsuid ? eq(leads.buyerBsuid, nextLeadBsuid) : undefined,
           ),
         ),
       )
-      .for('update');
+      .orderBy(leads.id)
+      .for('no key update');
 
+    // A teammate's lead is theirs, so only this agent's leads become one.
+    const openLeads: Lead[] = [];
+    const openIdByRow = new Map<string, string>();
+    for (const row of related) {
+      const open = await followMergedLead(tx, row);
+      if (row.userId !== survivor.userId || open.userId !== survivor.userId) {
+        continue;
+      }
+      openIdByRow.set(row.id, open.id);
+      if (!openLeads.some((l) => l.id === open.id)) openLeads.push(open);
+    }
+    const holder = related.find((l) => l.buyerJid === nextLeadJid);
     const survivorLead =
-      // Prefer a live phone-keyed lead so we can stamp BSUID onto it without
-      // fighting leads_user_buyer_unique against a phone tombstone.
-      leadRows.find((l) => isPhoneBuyerJid(l.buyerJid)) ??
-      leadRows.find((l) => l.conversationId === input.survivorId) ??
-      leadRows.find((l) => l.buyerJid === survivor.buyerJid);
-    const mergedLead =
-      leadRows.find(
-        (l) =>
-          l.id !== survivorLead?.id &&
-          (l.conversationId === input.mergedId ||
-            l.buyerJid === merged.buyerJid ||
-            isBsuidBuyerJid(l.buyerJid)),
-      ) ?? null;
+      // The lead that answers for the phone, then any other phone lead.
+      (holder && isPhoneBuyerJid(nextLeadJid)
+        ? openLeads.find((l) => l.id === openIdByRow.get(holder.id))
+        : undefined) ??
+      openLeads.find((l) => isPhoneBuyerJid(l.buyerJid)) ??
+      openLeads.find((l) => l.conversationId === input.survivorId) ??
+      openLeads.find((l) => l.buyerJid === survivor.buyerJid) ??
+      openLeads[0];
 
-    if (survivorLead && mergedLead && survivorLead.id !== mergedLead.id) {
-      await mergeLeads({
-        survivorId: survivorLead.id,
-        mergedId: mergedLead.id,
-        actorUserId: input.actorUserId,
-        executor: tx,
-      });
-      // Free BSUID + buyer_jid uniques on the tombstone before stamping the
-      // survivor (indexes are not partial on merged_into_lead_id).
-      await tx
-        .update(leads)
-        .set({
-          buyerBsuid: null,
-          buyerParentBsuid: null,
-          buyerJid: `${mergedLead.buyerJid}#merged:${mergedLead.id}`,
-        })
-        .where(eq(leads.id, mergedLead.id));
+    if (survivorLead) {
+      for (const lead of openLeads) {
+        if (lead.id === survivorLead.id) continue;
+        await mergeLeads({
+          survivorId: survivorLead.id,
+          mergedId: lead.id,
+          actorUserId: input.actorUserId,
+          executor: tx,
+        });
+      }
+
+      // Every address must keep leading to this lead. It takes the thread's
+      // address, unless it has a number of its own: then a merged row holds it.
+      const setJid = (id: string, buyerJid: string) =>
+        tx.update(leads).set({ buyerJid }).where(eq(leads.id, id));
+      const hasOwnNumber =
+        isPhoneBuyerJid(survivorLead.buyerJid) &&
+        survivorLead.buyerJid !== nextLeadJid;
+      if (!holder) {
+        const alias = hasOwnNumber
+          ? related.find(
+              (l) =>
+                l.id !== survivorLead.id &&
+                openIdByRow.has(l.id) &&
+                !isPhoneBuyerJid(l.buyerJid),
+            )
+          : undefined;
+        await setJid((alias ?? survivorLead).id, nextLeadJid);
+      } else if (
+        holder.id !== survivorLead.id &&
+        openIdByRow.has(holder.id) &&
+        !hasOwnNumber
+      ) {
+        await setJid(holder.id, `${nextLeadJid}#merged:${holder.id}`);
+        await setJid(survivorLead.id, nextLeadJid);
+      }
+
+      const bsuidIsTeammates = related.some(
+        (l) =>
+          nextLeadBsuid !== null &&
+          l.buyerBsuid === nextLeadBsuid &&
+          l.userId !== survivor.userId,
+      );
+      if (nextLeadBsuid && !bsuidIsTeammates) {
+        await tx
+          .update(leads)
+          .set({ buyerBsuid: null, buyerParentBsuid: null })
+          .where(and(leadScope, eq(leads.buyerBsuid, nextLeadBsuid)));
+      }
       await tx
         .update(leads)
         .set({
           conversationId: input.survivorId,
-          buyerJid: input.identity?.buyerJid ?? survivor.buyerJid,
-          buyerBsuid:
-            input.identity?.buyerBsuid !== undefined
-              ? input.identity.buyerBsuid
-              : (merged.buyerBsuid ?? survivor.buyerBsuid),
-          buyerParentBsuid:
-            input.identity?.buyerParentBsuid !== undefined
-              ? input.identity.buyerParentBsuid
-              : (merged.buyerParentBsuid ?? survivor.buyerParentBsuid),
+          ...(bsuidIsTeammates
+            ? {}
+            : {
+                buyerBsuid: nextLeadBsuid,
+                buyerParentBsuid:
+                  input.identity?.buyerParentBsuid !== undefined
+                    ? input.identity.buyerParentBsuid
+                    : (merged.buyerParentBsuid ?? survivor.buyerParentBsuid),
+              }),
           buyerWaUsername:
             input.identity?.buyerWaUsername !== undefined
               ? input.identity.buyerWaUsername
               : (merged.buyerWaUsername ?? survivor.buyerWaUsername),
         })
         .where(eq(leads.id, survivorLead.id));
-    } else {
-      const primaryLeadId = survivorLead?.id ?? leadRows[0]?.id ?? null;
-      for (const lead of leadRows) {
-        if (primaryLeadId && lead.id === primaryLeadId) continue;
-        await tx
-          .update(leads)
-          .set({
-            conversationId: input.survivorId,
-            buyerBsuid: null,
-            buyerParentBsuid: null,
-            buyerJid: `${lead.buyerJid}#merged:${lead.id}`,
-          })
-          .where(eq(leads.id, lead.id));
-      }
-      if (primaryLeadId) {
-        await tx
-          .update(leads)
-          .set({
-            conversationId: input.survivorId,
-            buyerJid: input.identity?.buyerJid ?? survivor.buyerJid,
-            buyerBsuid:
-              input.identity?.buyerBsuid !== undefined
-                ? input.identity.buyerBsuid
-                : (merged.buyerBsuid ?? survivor.buyerBsuid),
-            buyerParentBsuid:
-              input.identity?.buyerParentBsuid !== undefined
-                ? input.identity.buyerParentBsuid
-                : (merged.buyerParentBsuid ?? survivor.buyerParentBsuid),
-            buyerWaUsername:
-              input.identity?.buyerWaUsername !== undefined
-                ? input.identity.buyerWaUsername
-                : (merged.buyerWaUsername ?? survivor.buyerWaUsername),
-          })
-          .where(eq(leads.id, primaryLeadId));
-      }
     }
 
     const listingId = survivor.listingId ?? merged.listingId;
@@ -362,6 +393,12 @@ export async function mergeConversations(input: {
     const pendingViewingOffer =
       survivor.pendingViewingOffer ?? merged.pendingViewingOffer;
     const adReferral = survivor.adReferral ?? merged.adReferral;
+
+    // A teammate's lead keeps its agent, and leads to the thread that is left.
+    await tx
+      .update(leads)
+      .set({ conversationId: input.survivorId })
+      .where(eq(leads.conversationId, input.mergedId));
 
     // Free unique slots, then stamp survivor.
     await tx.delete(conversations).where(eq(conversations.id, input.mergedId));

@@ -56,6 +56,8 @@ const labels = {
   closingCardPreview: "Closing card",
   profileNudge: "Complete your profile",
   errNoPhotos: "No photos",
+  errNoPublicPhotos: "No public photos",
+  errInProgress: "Video in progress",
   errInsufficient: "Not enough credits",
   errGeneric: "Could not generate",
   errCap: "Monthly cap of __CAP__ reached",
@@ -204,8 +206,9 @@ describe("VideoPanel modal polish", () => {
       if (url.endsWith("/photos")) {
         return Response.json({
           photos: [
-            { id: "p1", url: "https://img.test/1.jpg", touchedUrl: null },
-            { id: "p2", url: "https://img.test/2.jpg", touchedUrl: null },
+            { id: "hidden", url: "https://img.test/0.jpg", touchedUrl: null, isPublic: false },
+            { id: "p1", url: "https://img.test/1.jpg", touchedUrl: null, isPublic: true },
+            { id: "p2", url: "https://img.test/2.jpg", touchedUrl: null, isPublic: true },
           ],
         });
       }
@@ -243,5 +246,6 @@ describe("VideoPanel modal polish", () => {
         .getByRole("button", { name: "Photo 2" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
+    expect(screen.queryByRole("button", { name: "Photo 3" })).toBeNull();
   });
 });

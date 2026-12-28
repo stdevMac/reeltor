@@ -1,18 +1,25 @@
-import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
+import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import {
-  AssignedRecordCollisionError,
   actorRecordPredicate,
   conversations,
   db,
+  inThreadWorkspace,
   lockWorkspaceTransition,
   messages,
   resolveWorkspaceScope,
   workspaceOrgId,
 } from '@reeltor/db';
 import { isTelegramPeerJid } from './transport';
-import type { ConversationStorage } from './storage';
+import {
+  LIST_LIMIT,
+  type ConversationStorage,
+  type QuotedAlert,
+  type ThreadRef,
+} from './storage';
 import type { ConversationMode } from './state-machine';
 import { generateReplyToken } from './reply-token';
+import { ownThreadId } from './thread-holder';
 
 const ACTIVE_ESCALATION_MODES = ['escalated', 'awaiting_agent'] as const;
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -50,66 +57,101 @@ function isReplyTokenCollision(err: unknown): boolean {
   return false;
 }
 
+const THREAD_REF = {
+  conversationId: conversations.id,
+  buyerJid: conversations.buyerJid,
+};
+
+/** Each escalation gets its own reminders; the last one may have used them up. */
+const FRESH_REMINDERS = { escalationPingCount: 0, escalationLastPingAt: null };
+
 export class DrizzleConversationStorage implements ConversationStorage {
   constructor(private readonly userId: string) {}
 
-  private async scopePredicate() {
-    return actorRecordPredicate(
-      await resolveWorkspaceScope(this.userId),
-      conversations,
-    );
+  /** The agent's thread with this buyer. Matches nothing while there is none. */
+  private async thread(buyerJid: string, tx?: Transaction): Promise<SQL> {
+    const { conversationId } = await ownThreadId(this.userId, buyerJid, tx);
+    return conversationId ? eq(conversations.id, conversationId) : sql`false`;
   }
 
-  private async findMutationTarget(
+  /** Change the thread only while it is this agent's; throws otherwise. */
+  private async updateThread(
     buyerJid: string,
-    tx: Transaction,
-  ): Promise<{
-    scope: Awaited<ReturnType<typeof resolveWorkspaceScope>>;
-    conversationId: string | null;
-  }> {
-    const scope = await resolveWorkspaceScope(this.userId, tx);
-    const [assigned] = await tx
-      .select({ id: conversations.id })
-      .from(conversations)
-      .where(
-        and(
-          actorRecordPredicate(scope, conversations),
-          eq(conversations.buyerJid, buyerJid),
-        ),
-      )
-      .limit(1);
-    if (assigned) return { scope, conversationId: assigned.id };
-    if (scope.kind === 'organization') {
-      const [sameTeam] = await tx
-        .select({ id: conversations.id })
-        .from(conversations)
-        .where(
-          and(
-            eq(conversations.orgId, scope.orgId),
-            eq(conversations.buyerJid, buyerJid),
-          ),
+    set: PgUpdateSetSource<typeof conversations>,
+    where?: SQL,
+  ): Promise<boolean> {
+    return db.transaction(async (tx) => {
+      await lockWorkspaceTransition(tx, this.userId);
+      const rows = await tx
+        .update(conversations)
+        .set(set)
+        .where(and(await this.thread(buyerJid, tx), where))
+        .returning({ id: conversations.id });
+      return rows.length > 0;
+    });
+  }
+
+  /**
+   * Every thread of the agent, whatever workspace they have open: they answer
+   * from their phone, which knows no workspaces.
+   */
+  private async ownThreads(): Promise<SQL> {
+    return inThreadWorkspace()
+      ? actorRecordPredicate(
+          await resolveWorkspaceScope(this.userId),
+          conversations,
         )
-        .limit(1);
-      if (sameTeam) {
-        throw new AssignedRecordCollisionError('conversation', buyerJid);
-      }
-    }
-    return { scope, conversationId: null };
+      : eq(conversations.userId, this.userId);
   }
 
   async getMode(buyerJid: string): Promise<ConversationMode> {
     const [row] = await db
       .select({ mode: conversations.mode })
       .from(conversations)
-      .where(
-        and(await this.scopePredicate(), eq(conversations.buyerJid, buyerJid)),
-      )
+      .where(await this.thread(buyerJid))
       .limit(1);
     if (!row) return 'auto';
     return toStateMachineMode(row.mode);
   }
 
+  async isOptedOut(buyerJid: string): Promise<boolean> {
+    const [row] = await db
+      .select({ mode: conversations.mode })
+      .from(conversations)
+      .where(await this.anyThread(buyerJid))
+      .limit(1);
+    return row?.mode === 'opted_out';
+  }
+
+  /** The thread with this buyer, a teammate's included. */
+  private async anyThread(
+    buyerJid: string,
+    tx?: Transaction,
+  ): Promise<SQL | undefined> {
+    const scope = await resolveWorkspaceScope(this.userId, tx);
+    return and(
+      scope.kind === 'organization'
+        ? eq(conversations.orgId, scope.orgId)
+        : actorRecordPredicate(scope, conversations),
+      eq(conversations.buyerJid, buyerJid),
+    );
+  }
+
+  /** A STOP counts whoever has the thread. */
+  private async optOut(buyerJid: string): Promise<boolean> {
+    const rows = await db.transaction(async (tx) => {
+      await lockWorkspaceTransition(tx, this.userId);
+      return tx
+        .update(conversations)
+        .set({ mode: 'opted_out', replyToken: null, lastMessageAt: new Date() })
+        .where(await this.anyThread(buyerJid, tx))
+        .returning({ id: conversations.id });
+    });
+    return rows.length > 0;
+  }
+
   async setMode(buyerJid: string, mode: ConversationMode): Promise<void> {
+    if (mode === 'opted_out' && (await this.optOut(buyerJid))) return;
     const dbMode = toDbMode(mode);
     // R4: entering escalated writes mode AND a fresh token in ONE write;
     // any other mode nulls the token in the same write.
@@ -118,18 +160,24 @@ export class DrizzleConversationStorage implements ConversationStorage {
     const isEscalating = mode === 'escalated';
     const shouldPreserveToken = mode === 'reply_pending_approval';
     const now = new Date();
+    // Checked in the write itself: a STOP that lands between our read and this
+    // write must win.
+    const writable = (id: string) =>
+      mode === 'taken_over'
+        ? eq(conversations.id, id)
+        : and(eq(conversations.id, id), ne(conversations.mode, 'opted_out'));
     for (let attempt = 0; attempt < TOKEN_RETRY_ATTEMPTS; attempt++) {
       const token = isEscalating ? generateReplyToken() : null;
       try {
         await db.transaction(async (tx) => {
           await lockWorkspaceTransition(tx, this.userId);
-          const target = await this.findMutationTarget(buyerJid, tx);
+          const target = await ownThreadId(this.userId, buyerJid, tx);
           const tokenField = shouldPreserveToken ? {} : { replyToken: token };
           if (target.conversationId) {
             await tx
               .update(conversations)
               .set({ mode: dbMode, lastMessageAt: now, ...tokenField })
-              .where(eq(conversations.id, target.conversationId));
+              .where(writable(target.conversationId));
           } else {
             const [created] = await tx
               .insert(conversations)
@@ -154,14 +202,14 @@ export class DrizzleConversationStorage implements ConversationStorage {
               })
               .returning({ id: conversations.id });
             if (!created) {
-              const winner = await this.findMutationTarget(buyerJid, tx);
+              const winner = await ownThreadId(this.userId, buyerJid, tx);
               if (!winner.conversationId) {
                 throw new Error('conversation upsert returned no row');
               }
               await tx
                 .update(conversations)
                 .set({ mode: dbMode, lastMessageAt: now, ...tokenField })
-                .where(eq(conversations.id, winner.conversationId));
+                .where(writable(winner.conversationId));
             }
           }
         });
@@ -175,15 +223,15 @@ export class DrizzleConversationStorage implements ConversationStorage {
     }
   }
 
-  async resolveByToken(token: string): Promise<string | null> {
+  async resolveByToken(token: string): Promise<ThreadRef | null> {
     const [row] = await db
-      .select({ buyerJid: conversations.buyerJid })
+      .select(THREAD_REF)
       .from(conversations)
       .where(
-        and(await this.scopePredicate(), eq(conversations.replyToken, token)),
+        and(await this.ownThreads(), eq(conversations.replyToken, token)),
       )
       .limit(1);
-    return row?.buyerJid ?? null;
+    return row ?? null;
   }
 
   async setReplyToken(buyerJid: string, token: string): Promise<void> {
@@ -198,15 +246,7 @@ export class DrizzleConversationStorage implements ConversationStorage {
     // escalation_out message id / last-escalated fallback. Any non-unique error
     // still propagates.
     try {
-      await db
-        .update(conversations)
-        .set({ replyToken: token })
-        .where(
-          and(
-            await this.scopePredicate(),
-            eq(conversations.buyerJid, buyerJid),
-          ),
-        );
+      await this.updateThread(buyerJid, { replyToken: token });
     } catch (err) {
       if (!isReplyTokenCollision(err)) throw err;
     }
@@ -216,95 +256,83 @@ export class DrizzleConversationStorage implements ConversationStorage {
     const [row] = await db
       .select({ replyToken: conversations.replyToken })
       .from(conversations)
-      .where(
-        and(await this.scopePredicate(), eq(conversations.buyerJid, buyerJid)),
-      )
+      .where(await this.thread(buyerJid))
       .limit(1);
     return row?.replyToken ?? null;
   }
 
   async clearReplyToken(buyerJid: string): Promise<void> {
-    await db
-      .update(conversations)
-      .set({ replyToken: null })
-      .where(
-        and(await this.scopePredicate(), eq(conversations.buyerJid, buyerJid)),
-      );
+    await this.updateThread(buyerJid, { replyToken: null });
   }
 
   async setPendingDraft(buyerJid: string, draft: string): Promise<void> {
-    await db
-      .update(conversations)
-      .set({ pendingDraft: draft })
-      .where(
-        and(await this.scopePredicate(), eq(conversations.buyerJid, buyerJid)),
-      );
+    await this.updateThread(buyerJid, { pendingDraft: draft });
   }
 
   async getPendingDraft(buyerJid: string): Promise<string | null> {
     const [row] = await db
       .select({ pendingDraft: conversations.pendingDraft })
       .from(conversations)
-      .where(
-        and(await this.scopePredicate(), eq(conversations.buyerJid, buyerJid)),
-      )
+      .where(await this.thread(buyerJid))
       .limit(1);
     return row?.pendingDraft ?? null;
   }
 
-  async clearPendingDraft(buyerJid: string): Promise<void> {
-    await db
-      .update(conversations)
-      .set({ pendingDraft: null })
-      .where(
-        and(await this.scopePredicate(), eq(conversations.buyerJid, buyerJid)),
-      );
+  async claimPendingDraft(buyerJid: string, draft: string): Promise<boolean> {
+    return this.updateThread(
+      buyerJid,
+      { pendingDraft: null },
+      eq(conversations.pendingDraft, draft),
+    );
   }
 
-  async getActiveEscalatedCount(): Promise<number> {
-    const [row] = await db
-      .select({ n: count() })
+  async listByMode(mode: ConversationMode): Promise<ThreadRef[]> {
+    return db
+      .select(THREAD_REF)
       .from(conversations)
       .where(
         and(
-          await this.scopePredicate(),
-          inArray(conversations.mode, [...ACTIVE_ESCALATION_MODES]),
+          await this.ownThreads(),
+          mode === 'escalated'
+            ? inArray(conversations.mode, [...ACTIVE_ESCALATION_MODES])
+            : eq(conversations.mode, toDbMode(mode)),
         ),
-      );
-    return Number(row?.n ?? 0);
+      )
+      .orderBy(desc(conversations.lastMessageAt))
+      .limit(LIST_LIMIT);
   }
 
-  async resolveByMessageId(waMessageId: string): Promise<string | null> {
+  async resolveByMessageId(waMessageId: string): Promise<QuotedAlert | null> {
     const [row] = await db
-      .select({ buyerJid: conversations.buyerJid })
+      .select({ ...THREAD_REF, aiMeta: messages.aiMeta })
       .from(messages)
       .innerJoin(conversations, eq(messages.conversationId, conversations.id))
       .where(
         and(
-          await this.scopePredicate(),
-          eq(messages.waMessageId, waMessageId),
+          await this.ownThreads(),
+          sql`${messages.aiMeta}->>'providerMessageId' = ${waMessageId}`,
           eq(messages.direction, 'escalation_out'),
         ),
       )
       .limit(1);
-    return row?.buyerJid ?? null;
+    if (!row) return null;
+    const { proposal, proposalId } = row.aiMeta ?? {};
+    return {
+      conversationId: row.conversationId,
+      buyerJid: row.buyerJid,
+      proposalId:
+        proposal === true
+          ? waMessageId
+          : typeof proposalId === 'string'
+            ? proposalId
+            : null,
+    };
   }
 
   async recordEscalationMessageId(): Promise<void> {
     // No-op for the Drizzle store — the escalation_out message row carries the
     // provider id (recorded by the MessageRecorder), and resolveByMessageId
     // queries it directly. Kept to satisfy the interface.
-  }
-
-  async getLastEscalatedAt(buyerJid: string): Promise<Date | null> {
-    const [row] = await db
-      .select({ lastEscalatedAt: conversations.lastEscalatedAt })
-      .from(conversations)
-      .where(
-        and(await this.scopePredicate(), eq(conversations.buyerJid, buyerJid)),
-      )
-      .limit(1);
-    return row?.lastEscalatedAt ?? null;
   }
 
   async setLastEscalatedAt(buyerJid: string, at: Date): Promise<void> {
@@ -316,11 +344,11 @@ export class DrizzleConversationStorage implements ConversationStorage {
     // collision rather than using ON CONFLICT as mutation permission.
     await db.transaction(async (tx) => {
       await lockWorkspaceTransition(tx, this.userId);
-      const target = await this.findMutationTarget(buyerJid, tx);
+      const target = await ownThreadId(this.userId, buyerJid, tx);
       if (target.conversationId) {
         await tx
           .update(conversations)
-          .set({ lastEscalatedAt: at })
+          .set({ lastEscalatedAt: at, ...FRESH_REMINDERS })
           .where(eq(conversations.id, target.conversationId));
         return;
       }
@@ -345,13 +373,13 @@ export class DrizzleConversationStorage implements ConversationStorage {
         })
         .returning({ id: conversations.id });
       if (created) return;
-      const winner = await this.findMutationTarget(buyerJid, tx);
+      const winner = await ownThreadId(this.userId, buyerJid, tx);
       if (!winner.conversationId) {
         throw new Error('conversation upsert returned no row');
       }
       await tx
         .update(conversations)
-        .set({ lastEscalatedAt: at })
+        .set({ lastEscalatedAt: at, ...FRESH_REMINDERS })
         .where(eq(conversations.id, winner.conversationId));
     });
   }
@@ -360,29 +388,8 @@ export class DrizzleConversationStorage implements ConversationStorage {
     const [row] = await db
       .select({ id: conversations.id })
       .from(conversations)
-      .where(
-        and(await this.scopePredicate(), eq(conversations.buyerJid, buyerJid)),
-      )
+      .where(await this.thread(buyerJid))
       .limit(1);
     return row?.id ?? null;
-  }
-
-  async setLastEscalated(_buyerJid: string): Promise<void> {
-    // @deprecated no-op; getLastEscalated derives from the table directly.
-  }
-
-  async getLastEscalated(): Promise<string | null> {
-    const [row] = await db
-      .select({ buyerJid: conversations.buyerJid })
-      .from(conversations)
-      .where(
-        and(
-          await this.scopePredicate(),
-          inArray(conversations.mode, [...ACTIVE_ESCALATION_MODES]),
-        ),
-      )
-      .orderBy(desc(conversations.lastMessageAt))
-      .limit(1);
-    return row?.buyerJid ?? null;
   }
 }

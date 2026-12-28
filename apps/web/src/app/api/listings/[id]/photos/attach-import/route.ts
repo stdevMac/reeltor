@@ -12,6 +12,7 @@
  * loadImportForCurrentWorkspace scopes the import row to the caller's active
  * workspace, so the r2Keys can only ever be the caller's own import output.
  */
+import { isUuid } from '@/lib/uuid';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import type { ListingImportPayload } from '@reeltor/db';
@@ -29,6 +30,9 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id: listingId } = await params;
+  if (!isUuid(listingId)) {
+    return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  }
 
   let user;
   try {

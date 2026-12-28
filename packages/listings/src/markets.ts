@@ -10,6 +10,11 @@ export type FeeCadence = 'monthly' | 'annual';
  */
 export const M2_TO_SQFT = 10.7639104;
 
+/** ft² → stored m², with the two decimals needed to show the same ft² again. */
+export function sqftToM2(sqft: number): number {
+  return Math.round((sqft / M2_TO_SQFT) * 100) / 100;
+}
+
 export interface FeeDef {
   key: string;
   cadence: FeeCadence;
@@ -101,10 +106,19 @@ export function getMarketProfile(code: MarketCode | null | undefined): MarketPro
   return (code && MARKET_PROFILES[code]) || MARKET_PROFILES[DEFAULT_MARKET];
 }
 
+/** The market of a listing: its own, else its agent's; null when neither has one. */
+export function knownMarket(
+  listingMarket: string | null | undefined,
+  workspaceMarket: string | null | undefined,
+): MarketCode | null {
+  const code = listingMarket ?? workspaceMarket;
+  return code && code in MARKET_PROFILES ? (code as MarketCode) : null;
+}
+
 /** listing market overrides workspace market; AR (DEFAULT_MARKET) is the final fallback. */
 export function resolveMarket(
   listingMarket: MarketCode | null | undefined,
   workspaceMarket: MarketCode | null | undefined,
 ): MarketCode {
-  return getMarketProfile(listingMarket ?? workspaceMarket).code;
+  return getMarketProfile(knownMarket(listingMarket, workspaceMarket)).code;
 }

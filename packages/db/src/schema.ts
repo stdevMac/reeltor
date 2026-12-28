@@ -1222,6 +1222,10 @@ export interface LeadPreferences {
   budgetNativeMin?: number;
   /** Raw upper-bound amount in the native currency (whole units, not cents). */
   budgetNativeMax?: number;
+  /** The agent corrected the budget: what the AI reads no longer replaces it. */
+  budgetSetByAgent?: boolean;
+  /** What else the agent corrected, `state` included. The AI leaves it as it is. */
+  agentSetFields?: string[];
   beds?: number;
   baths?: number;
   neighborhoods?: string[];
@@ -1232,10 +1236,17 @@ export interface LeadPreferences {
   notes?: string;
   /** Agent-written private notes, editable from the lead detail page. */
   agentNotes?: string;
+  /** The name in the agent's own contact book, for a buyer whose chat has none. */
+  name?: string;
   /** Lead-origin signal: 'web_chat' for on-listing AI chat promotion. */
   source?: string;
   /** Buyer's E.164 phone captured during web-chat identification. */
   phone?: string;
+  /**
+   * The web chat that created this lead. Only that chat may correct the lead's
+   * number, and only while nobody else has used the lead.
+   */
+  originConversationId?: string;
   /** Rental qualification extracted from conversation (requisitos feature). */
   rentalQualification?: {
     /** Income coverage the buyer claims, as a multiple of rent (e.g. 3). */
@@ -1524,6 +1535,8 @@ export const listings = pgTable(
     orgId: uuid('org_id').references(() => organizations.id, {
       onDelete: 'restrict',
     }),
+    // Dashboard only; public pages use the public address (see listing-label.ts).
+    title: text('title'),
     slug: text('slug').notNull(),
     status: listingStatusEnum('status').notNull().default('draft'),
     operationType: operationTypeEnum('operation_type'),
@@ -1532,9 +1545,11 @@ export const listings = pgTable(
     priceCents: bigint('price_cents', { mode: 'number' }),
     currency: text('currency').notNull().default('USD'),
     beds: integer('beds'),
-    baths: integer('baths'),
-    m2: integer('m2'),
-    m2Covered: integer('m2_covered'),
+    /** In halves: 2.5 is a normal count in the US. */
+    baths: doublePrecision('baths'),
+    // m², two decimals: enough to give back the ft² the agent typed.
+    m2: doublePrecision('m2'),
+    m2Covered: doublePrecision('m2_covered'),
     market: marketCodeEnum('market'),
     fees: jsonb('fees').$type<ListingFee[]>().notNull().default(sql`'[]'::jsonb`),
     propertyType: propertyTypeEnum('property_type'),
@@ -1848,10 +1863,8 @@ export const conversations = pgTable(
     // ESCALATION_MAX_PINGS so a busy agent is reminded, never nagged.
     escalationPingCount: integer('escalation_ping_count').notNull().default(0),
     escalationLastPingAt: timestamp('escalation_last_ping_at', { withTimezone: true }),
-    // Proactive-viewing AI: the slots most recently offered to the buyer in this
-    // thread, so a numbered reply ("2") maps back to a concrete time. Shape:
-    // { slots: { startAt: string; endAt: string }[]; offeredAt: string }. Null
-    // when no offer is pending. Cleared after a successful book.
+    // No longer written or read: the times offered are on the message that
+    // offered them (`openChoice` in @reeltor/scheduling).
     pendingViewingOffer: jsonb('pending_viewing_offer'),
     // Click-to-WhatsApp ad referral captured from the first inbound of this
     // thread. Shape: { ctwaClid, sourceId, sourceType, headline, body,

@@ -1,7 +1,12 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import {
-  DeliveryUnknownError,
-  jidToE164,
+  answerFailure,
+  foreignAddress,
+  requestFailure,
+  retryRateLimited,
+  whatsappNumber,
+} from '../send-failure';
+import {
   OutsideWindowError,
   type DownloadedMedia,
   type InboundMedia,
@@ -17,6 +22,8 @@ import {
 export const META_GRAPH_API_VERSION = 'v22.0';
 export const META_GRAPH_BASE_URL = `https://graph.facebook.com/${META_GRAPH_API_VERSION}`;
 const DEFAULT_TIMEOUT_MS = 15_000;
+/** Rate limits that Meta may answer with a plain 400. */
+const META_RATE_LIMIT_CODES = new Set([4, 80007, 130429, 131048, 131056]);
 
 /**
  * Verify Meta Cloud API `GET /api/whatsapp/webhook` subscription challenge.
@@ -296,6 +303,58 @@ export function parseMetaWebhookPayload(
   return events;
 }
 
+export interface MetaDeliveryFailure {
+  phoneNumberId: string;
+  /** Id Meta returned when it accepted the send. */
+  providerMessageId: string;
+  /** Meta error code, e.g. 131047 (outside the 24h window). */
+  code: number | null;
+}
+
+/**
+ * Meta accepts most sends and reports the ones it could not deliver later, in
+ * `value.statuses[]` of the same webhook. Returns only those failures.
+ */
+export function parseMetaDeliveryFailures(
+  payload: unknown,
+): MetaDeliveryFailure[] {
+  const root = payload as {
+    object?: string;
+    entry?: Array<{
+      changes?: Array<{
+        value?: {
+          metadata?: { phone_number_id?: string };
+          statuses?: Array<{
+            id?: string;
+            status?: string;
+            errors?: Array<{ code?: number }>;
+          }>;
+        };
+      }>;
+    }>;
+  } | null;
+  if (
+    root?.object !== 'whatsapp_business_account' ||
+    !Array.isArray(root.entry)
+  ) {
+    return [];
+  }
+  const failures: MetaDeliveryFailure[] = [];
+  for (const change of root.entry.flatMap((e) => e.changes ?? [])) {
+    const phoneNumberId = change.value?.metadata?.phone_number_id;
+    if (!phoneNumberId) continue;
+    for (const s of change.value?.statuses ?? []) {
+      if (s.status !== 'failed' || !s.id) continue;
+      failures.push({
+        phoneNumberId,
+        providerMessageId: s.id,
+        code: s.errors?.[0]?.code ?? null,
+      });
+    }
+  }
+  return failures;
+}
+
 export interface MetaCloudTransportOptions extends WebhookBusTransportOptions {
   phoneNumberId: string;
   accessToken: string;
@@ -336,15 +395,18 @@ export class MetaCloudTransport extends WebhookBusTransport {
   }
 
   private toRecipient(peerId: string): string {
-    const e164 = jidToE164(peerId) ?? peerId;
-    const digits = e164.replace(/\D/g, '');
-    if (digits.length < 8 || digits.length > 15) {
-      throw new Error(`MetaCloudTransport: invalid WhatsApp recipient "${peerId}"`);
-    }
-    return digits;
+    const number = whatsappNumber(peerId);
+    if (!number) throw foreignAddress(this.kind);
+    return number;
   }
 
-  private async postMessage(
+  private postMessage(
+    payload: Record<string, unknown>,
+  ): Promise<OutboundTextReceipt> {
+    return retryRateLimited(() => this.postOnce(payload));
+  }
+
+  private async postOnce(
     payload: Record<string, unknown>,
   ): Promise<OutboundTextReceipt> {
     const url = `${this.graphBaseUrl}/${encodeURIComponent(this.phoneNumberId)}/messages`;
@@ -364,17 +426,7 @@ export class MetaCloudTransport extends WebhookBusTransport {
         signal: AbortSignal.timeout(this.timeoutMs),
       });
     } catch (err) {
-      const name = err && typeof err === 'object' ? (err as { name?: string }).name : '';
-      if (name === 'TimeoutError' || name === 'AbortError') {
-        throw new DeliveryUnknownError(
-          'Meta Cloud API request timed out',
-          'meta_timeout',
-        );
-      }
-      throw new DeliveryUnknownError(
-        err instanceof Error ? err.message : 'Meta Cloud network error',
-        'meta_network_error',
-      );
+      throw requestFailure('meta', 'Meta Cloud API request', err);
     }
 
     const json = (await res.json().catch(() => null)) as {
@@ -387,12 +439,15 @@ export class MetaCloudTransport extends WebhookBusTransport {
       if (code === 131047) {
         throw new OutsideWindowError(json?.error?.message);
       }
-      const err = new Error(
+      throw answerFailure(
+        'meta',
         `Meta Cloud API error (${res.status}${code ? ` / ${code}` : ''}): ${json?.error?.message ?? 'request rejected'}`,
-      ) as Error & { statusCode?: number; code?: number };
-      err.statusCode = res.status;
-      if (code) err.code = code;
-      throw err;
+        {
+          status: res.status,
+          code,
+          rateLimited: code !== undefined && META_RATE_LIMIT_CODES.has(code),
+        },
+      );
     }
 
     return {
@@ -419,9 +474,9 @@ export class MetaCloudTransport extends WebhookBusTransport {
   async sendTemplate(
     peerId: string,
     input: { name: string; language: string; bodyParameters: string[] },
-  ): Promise<void> {
+  ): Promise<OutboundTextReceipt> {
     this.assertConnected('sendTemplate');
-    await this.postMessage({
+    return this.postMessage({
       to: this.toRecipient(peerId),
       type: 'template',
       template: {

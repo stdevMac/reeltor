@@ -32,6 +32,7 @@ vi.mock("@reeltor/storage-notify/r2", () => ({
   getObjectBuffer: vi.fn().mockRejectedValue(new Error("no hero")),
 }));
 
+import { getObjectBuffer } from "@reeltor/storage-notify/r2";
 import { POST } from "./route";
 
 async function seedListingWithPhoto(opts?: { isSample?: boolean }) {
@@ -118,5 +119,19 @@ describe("POST /api/listings/[id]/flyer", () => {
       params: Promise.resolve({ id: crypto.randomUUID() }),
     });
     expect(res.status).toBe(404);
+  });
+
+  it("leaves out a photo the agent hid", async () => {
+    const { listingId } = await seedListingWithPhoto();
+    await db
+      .update(listingPhotos)
+      .set({ isPublic: false })
+      .where(eq(listingPhotos.listingId, listingId));
+    vi.mocked(getObjectBuffer).mockClear();
+    const res = await POST(new Request("http://t/", { method: "POST" }), {
+      params: Promise.resolve({ id: listingId }),
+    });
+    expect(res.status).toBe(200);
+    expect(getObjectBuffer).not.toHaveBeenCalled();
   });
 });

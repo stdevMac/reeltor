@@ -99,6 +99,14 @@ function firstNonEmpty(...values: Array<string | undefined>): string | undefined
   return undefined;
 }
 
+// Read on use: applyLiveAppUrl() updates it when the address is changed in Settings.
+Object.defineProperty(parsed, 'APP_URL', {
+  enumerable: true,
+  configurable: true,
+  get: () =>
+    process.env.LIVE_APP_URL?.trim() || process.env.APP_URL?.trim() || 'http://localhost:3000',
+});
+
 // Zero-account open-source boot: NEVER throw on missing OPENROUTER_API_KEY,
 // ELEVENLABS_API_KEY, FAL_KEY, or TTS_API_KEY. Optional paid providers fail
 // cleanly only when explicitly invoked without credentials.

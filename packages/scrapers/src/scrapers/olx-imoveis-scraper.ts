@@ -1,4 +1,7 @@
-import type { ListingScraper, ScrapedListing } from './types';
+import type { ListingScraper, NormalizedListing, ScrapedListing } from './types';
+import { normalizeListing } from './normalize-listing';
+import { firstAreaM2 } from './area';
+import { operationFromUrl } from './operation-type';
 import { pinPhotoHosts, PHOTO_CDN_DOMAINS } from './pin-photo-host';
 import { fetchUnlockedHtml } from './web-unlocker';
 import { usableListingOrThrow } from './challenge';
@@ -50,21 +53,21 @@ export class OlxImoveisScraper implements ListingScraper {
     return urlHostInAllowlist(url, OLX_IMOVEIS_HOSTS);
   }
 
-  static parseHtml(html: string, url = ''): ScrapedListing {
+  static parseHtml(html: string, url = ''): NormalizedListing {
     const empty: ScrapedListing = {
       source: 'olximoveis',
       address: 'Unknown address',
       photos: [],
     };
     const data = extractNextData(html);
-    if (!data) return empty;
+    if (!data) return normalizeListing(empty);
 
     const ad = findNodeByShape(
       data,
       (o) =>
         Array.isArray(o.properties) && Array.isArray(o.images) && typeof o.subject === 'string',
     );
-    if (!ad) return empty;
+    if (!ad) return normalizeListing(empty);
 
     const props = (ad.properties as Array<Record<string, unknown>>) ?? [];
     const priceCents = parseBrlAmountCents(str(ad.price));
@@ -89,17 +92,13 @@ export class OlxImoveisScraper implements ListingScraper {
     const typeLabel = prop(props, 're_type') ?? '';
     const propertyType = RE_TYPE.find(([re]) => re.test(typeLabel))?.[1];
 
-    const operationType: ScrapedListing['operationType'] = /alugu?el|locacao/i.test(url)
-      ? 'rent'
-      : /venda|comprar/i.test(url)
-        ? 'sale'
-        : undefined;
+    const operationType = operationFromUrl(url);
 
     const rawPhotos = (ad.images as Array<Record<string, unknown>>)
       .map((i) => str(i?.original) ?? str(i?.url))
       .filter((u): u is string => !!u);
 
-    return {
+    return normalizeListing({
       source: 'olximoveis',
       title: str(ad.subject),
       address: addressParts.length > 0 ? addressParts.join(', ') : 'Unknown address',
@@ -112,13 +111,13 @@ export class OlxImoveisScraper implements ListingScraper {
       beds: asInt(prop(props, 'rooms')),
       baths: asInt(prop(props, 'bathrooms')),
       parkingSpots: asInt(prop(props, 'garage_spaces')),
-      m2: asInt(prop(props, 'size')),
+      m2: firstAreaM2(prop(props, 'size')),
       descriptionLong: str(ad.body),
       photos: pinPhotoHosts(rawPhotos, PHOTO_CDN_DOMAINS.olximoveis),
-    };
+    });
   }
 
-  async scrape(url: string): Promise<ScrapedListing> {
+  async scrape(url: string): Promise<NormalizedListing> {
     const html = await fetchUnlockedHtml(url, {
       country: 'BR',
       languages: ['pt-BR', 'pt'],

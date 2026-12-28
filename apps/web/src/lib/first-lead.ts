@@ -68,15 +68,9 @@ export async function maybeCelebrateFirstLead(opts: {
     const winner = claimed[0];
     if (!winner) return;
 
-    const someone =
-      opts.locale === 'es-AR'
-        ? 'Alguien'
-        : opts.locale === 'pt-BR'
-          ? 'Alguém'
-          : 'Someone';
     await notifyFirstLead({
       to: winner.email,
-      buyerName: opts.buyerName ?? someone,
+      buyerName: opts.buyerName,
       locale: opts.locale,
     });
   } catch (err) {

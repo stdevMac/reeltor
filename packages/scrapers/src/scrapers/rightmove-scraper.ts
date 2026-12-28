@@ -1,8 +1,12 @@
-import type { ListingScraper, ScrapedListing } from './types';
+import type { ListingScraper, NormalizedListing, ScrapedListing } from './types';
+import { elements, withoutTags } from './html';
+import { normalizeListing } from './normalize-listing';
+import { readPortalPrice } from './pasted-amounts';
+import { firstAreaM2 } from './area';
 import { pinPhotoHosts, PHOTO_CDN_DOMAINS } from './pin-photo-host';
 import { fetchUnlockedHtml } from './web-unlocker';
 import { usableListingOrThrow } from './challenge';
-import { M2_TO_SQFT } from '@reeltor/listings/markets';
+import { sqftToM2 } from '@reeltor/listings/markets';
 import { urlHostInAllowlist } from './host-allowlist';
 
 const RIGHTMOVE_HOSTS = ['rightmove.co.uk'] as const;
@@ -36,9 +40,9 @@ function parseGbpStringToCents(raw: string): number | undefined {
  * object where values are indices into `arr`. Even nested objects use
  * indices (e.g. prices.primaryPrice → arr[19] → "£38,000,000").
  *
- * We resolve leaf values by following index chains recursively:
- * if a value is a positive integer < arr.length, treat it as an index
- * and follow it; otherwise it's a leaf.
+ * An index is followed once: whatever number, string or boolean it lands on is
+ * the value, even if that number is itself a valid position (`bedrooms: 332`
+ * with `arr[332] = 3` means 3 bedrooms, not `arr[3]`).
  */
 
 type PageModelArr = unknown[];
@@ -55,41 +59,34 @@ function isArrayIndex(v: unknown, arr: PageModelArr): v is number {
   );
 }
 
+/** Far more values than a property has. */
+const MAX_RESOLVED_VALUES = 50_000;
+
 /**
- * Recursively resolve a value from the PAGE_MODEL array.
- *
- * Rightmove's PAGE_MODEL uses array positions as an interning scheme:
- *   arr[4] = null (sentinel)
- *   arr[6] = true  (sentinel)
- *   arr[7] = false (sentinel)
- *
- * Integer values in propertyData (like `bedrooms: 332`) point to positions
- * holding the actual data (arr[332] = 6). The result 6 is a leaf value — it
- * happens to also be a valid index (arr[6] = true), but we must NOT follow it.
- * We detect this by peeking at the target: if following an integer would land
- * on null or a boolean, the integer is a leaf data value and we stop.
- *
- * Non-integer numbers (floats like 51.48741) are always leaves.
- * Strings, booleans at the current level are leaves.
+ * Resolve a value whose integers are positions in the PAGE_MODEL array. Entries
+ * that point at each other twice double with every level, so the total is capped.
  */
-function resolve<T = unknown>(v: unknown, arr: PageModelArr, seen: readonly number[] = []): T {
+function resolve<T = unknown>(
+  v: unknown,
+  arr: PageModelArr,
+  seen: readonly number[] = [],
+  budget = { left: MAX_RESOLVED_VALUES },
+): T {
+  if (budget.left-- <= 0) return undefined as T;
   if (isArrayIndex(v, arr)) {
-    const target = arr[v];
-    // If target is null or boolean, `v` is a leaf data value, not an index.
-    if (target === null || typeof target === 'boolean') {
-      return v as T;
-    }
     // A malformed page can point back at itself; stop instead of overflowing.
     if (seen.includes(v)) return undefined as T;
-    return resolve(target, arr, [...seen, v]) as T;
+    const target = arr[v];
+    if (target === null || typeof target !== 'object') return target as T;
+    return resolve(target, arr, [...seen, v], budget) as T;
   }
   if (Array.isArray(v)) {
-    return v.map((el) => resolve(el, arr, seen)) as T;
+    return v.map((el) => resolve(el, arr, seen, budget)) as T;
   }
   if (v != null && typeof v === 'object') {
     const out: Record<string, unknown> = {};
     for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-      out[k] = resolve(val, arr, seen);
+      out[k] = resolve(val, arr, seen, budget);
     }
     return out as T;
   }
@@ -103,18 +100,16 @@ export class RightmoveScraper implements ListingScraper {
     return urlHostInAllowlist(url, RIGHTMOVE_HOSTS);
   }
 
-  static parseHtml(html: string): ScrapedListing {
+  static parseHtml(html: string): NormalizedListing {
     const fromJson = RightmoveScraper.parseFromJson(html);
     const listing = fromJson ?? RightmoveScraper.parseFromDom(html);
     listing.photos = pinPhotoHosts(listing.photos, PHOTO_CDN_DOMAINS.rightmove);
-    return listing;
+    return normalizeListing(listing);
   }
 
   private static parseFromJson(html: string): ScrapedListing | null {
     // Find window.PAGE_MODEL or window.__PAGE_MODEL in any <script> tag
-    const scriptRe = /<script[^>]*>([\s\S]*?)<\/script>/gi;
-    for (const m of html.matchAll(scriptRe)) {
-      const content = m[1]!;
+    for (const { text: content } of elements(html, 'script')) {
       const modelVar =
         content.includes('window.__PAGE_MODEL')
           ? 'window.__PAGE_MODEL'
@@ -182,18 +177,13 @@ export class RightmoveScraper implements ListingScraper {
 
     // --- price ---
     const prices = pd.prices as Record<string, unknown> | undefined;
-    let priceCents: number | undefined;
-    let isRental = /let/i.test(String(pd.transactionType ?? ''));
-    if (prices) {
-      const primaryPrice = prices.primaryPrice;
-      if (typeof primaryPrice === 'string') {
-        priceCents = parseGbpStringToCents(primaryPrice);
-        if (/\b(?:pcm|pw)\b/i.test(primaryPrice)) isRental = true;
-      }
-    }
+    // The secondary price is the same rent for another period ("£1,950 pcm").
+    const { priceCents, pricePeriod } = readPortalPrice(
+      [prices?.primaryPrice, prices?.secondaryPrice].filter((p) => typeof p === 'string').join(' | '),
+    );
+    const isRental = pricePeriod != null || /let/i.test(String(pd.transactionType ?? ''));
 
     // --- sizings ---
-    // Prefer sqm, fall back to sqft → m² conversion
     let m2: number | undefined;
     const sizings = pd.sizings as Array<Record<string, unknown>> | undefined;
     if (sizings && sizings.length > 0) {
@@ -215,10 +205,11 @@ export class RightmoveScraper implements ListingScraper {
         if (unit === 'sqm') sqm = sizeVal;
         else if (unit === 'sqft') sqft = sizeVal;
       }
-      if (sqm != null) {
-        m2 = Math.round(sqm);
-      } else if (sqft != null) {
-        m2 = Math.round(sqft / M2_TO_SQFT);
+      // UK sizes are shown in ft², and the portal's m² figure is rounded.
+      if (sqft != null) {
+        m2 = sqftToM2(sqft);
+      } else if (sqm != null) {
+        m2 = Math.round(sqm * 100) / 100;
       }
     }
 
@@ -297,6 +288,7 @@ export class RightmoveScraper implements ListingScraper {
       ...(isRental ? { operationType: 'rent' as const } : {}),
       priceCents,
       currency: priceCents != null ? 'GBP' : undefined,
+      pricePeriod,
       beds,
       baths,
       m2,
@@ -354,25 +346,18 @@ export class RightmoveScraper implements ListingScraper {
     const beds = asNumber(html.match(/bedrooms?[:\s]*(\d+)/i)?.[1]);
     const baths = asNumber(html.match(/bathrooms?[:\s]*(\d+)/i)?.[1]);
 
-    const priceMatch = html.match(/£\s*([\d,]+)/);
-    const priceRaw = priceMatch?.[1]?.replace(/,/g, '');
-    const priceCents = priceRaw
-      ? (Number(priceRaw) || 0) * 100
-      : undefined;
+    const text = withoutTags(html);
+    const { priceCents, pricePeriod } = readPortalPrice(text.match(/£\s*\d[\s\S]{0,60}/)?.[0]);
 
     let m2: number | undefined;
-    const sqftMatch = html.match(/(\d[\d,]*)\s*sq\s*ft/i);
+    const sqftMatch = html.match(/(?<![\d,])(\d[\d,]*)\s*sq\s*ft/i);
     if (sqftMatch?.[1]) {
       const sqft = Number(sqftMatch[1].replace(/,/g, ''));
       if (Number.isFinite(sqft) && sqft > 0) {
-        m2 = Math.round(sqft / M2_TO_SQFT);
+        m2 = sqftToM2(sqft);
       }
     }
-    const sqmMatch = html.match(/(\d[\d,]*)\s*sq\s*m/i);
-    if (sqmMatch?.[1] && m2 == null) {
-      const sqm = Number(sqmMatch[1].replace(/,/g, ''));
-      if (Number.isFinite(sqm) && sqm > 0) m2 = Math.round(sqm);
-    }
+    m2 ??= firstAreaM2(html.match(/(?<![\d.,])\d[\d.,]{0,15}\s*sq\.?\s*m/i)?.[0]);
 
     const photos: string[] = [];
     const imgRe = /https:\/\/media\.rightmove\.co\.uk\/[^"'\s>]+/gi;
@@ -418,8 +403,9 @@ export class RightmoveScraper implements ListingScraper {
     return {
       source: 'rightmove',
       address: 'Unknown address',
-      priceCents: priceCents != null && priceCents > 0 ? priceCents : undefined,
-      currency: priceCents != null && priceCents > 0 ? 'GBP' : undefined,
+      priceCents,
+      currency: priceCents != null ? 'GBP' : undefined,
+      pricePeriod,
       beds,
       baths,
       m2,
@@ -428,7 +414,7 @@ export class RightmoveScraper implements ListingScraper {
     };
   }
 
-  async scrape(url: string): Promise<ScrapedListing> {
+  async scrape(url: string): Promise<NormalizedListing> {
     const html = await fetchUnlockedHtml(url, {
       country: 'GB',
       languages: ['en-GB', 'en'],

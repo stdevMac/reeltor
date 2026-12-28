@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import {
   db,
   listingPhotos,
@@ -8,6 +8,8 @@ import {
   marketingEvents,
   marketingPostAssets,
   marketingPosts,
+  organizations,
+  orgMembers,
   users,
   videos,
 } from '@reeltor/db';
@@ -475,6 +477,53 @@ describe('loadMarketingPageData posts', () => {
     const data = await loadMarketingPageData(user.id, 'en');
 
     expect(data.posts[0]?.campaign).toEqual(campaign);
+  });
+
+  it('tells a listing with only hidden photos from one without any', async () => {
+    const user = await seedUser();
+    const rows = await db
+      .insert(listings)
+      .values([
+        { userId: user.id, slug: `hidden-${rnd()}`, addressFull: 'Hidden' },
+        { userId: user.id, slug: `none-${rnd()}`, addressFull: 'None' },
+      ])
+      .returning();
+    await db.insert(listingPhotos).values({
+      listingId: rows[0]!.id,
+      r2Key: 'k.jpg',
+      orderIndex: 0,
+      isPublic: false,
+    });
+    const data = await loadMarketingPageData(user.id, 'en');
+    expect(data.ownListingsOnly).toBe(false);
+    expect(
+      Object.fromEntries(data.listings.map((l) => [l.id, [l.photos.length, l.allPhotosHidden]])),
+    ).toEqual({ [rows[0]!.id]: [0, true], [rows[1]!.id]: [0, false] });
+  });
+
+  it('says a manager can use only their own listings', async () => {
+    const manager = await seedUser();
+    const agent = await seedUser();
+    const orgId = randomUUID();
+    await db.insert(organizations).values({
+      id: orgId,
+      ownerUserId: manager.id,
+      name: 'Team',
+      slug: `team-${orgId}`,
+    });
+    await db.insert(orgMembers).values([
+      { orgId, userId: manager.id, role: 'manager', status: 'active' },
+      { orgId, userId: agent.id, role: 'agent', status: 'active' },
+    ]);
+    await db.update(users).set({ activeOrgId: orgId }).where(eq(users.id, manager.id));
+    try {
+      const data = await loadMarketingPageData(manager.id, 'en');
+      expect(data.ownListingsOnly).toBe(true);
+    } finally {
+      await db.update(users).set({ activeOrgId: null }).where(eq(users.id, manager.id));
+      await db.delete(orgMembers).where(eq(orgMembers.orgId, orgId));
+      await db.delete(organizations).where(eq(organizations.id, orgId));
+    }
   });
 
   it('offers the AI photo finish only when an image model can run', async () => {

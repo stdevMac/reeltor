@@ -1,13 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { ImportFailedEmail } from '@reeltor/storage-notify/notify';
 
 // Capture every db.update().set(...) payload so we can assert the FINAL state
 // of the import row after the scrape (and the enqueue attempt) completes.
 const setCalls: Array<Record<string, unknown>> = [];
 const selectQueue: unknown[][] = [];
-const notifyImportFailed = vi.fn(async (_opts: ImportFailedEmail) => ({
-  sent: true,
-}));
 
 vi.mock('@reeltor/db', () => {
   const where = vi.fn(() => ({
@@ -35,7 +31,6 @@ vi.mock('@reeltor/db', () => {
     db: { select, update },
     listingImports: { id: 'id' },
     organizations: { id: 'org-id', ownerUserId: 'owner-user-id' },
-    users: { id: 'id', email: 'email', locale: 'locale' },
   };
 });
 
@@ -47,10 +42,6 @@ vi.mock('drizzle-orm', () => ({
   sql: vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({
     sql: [Array.from(strings), values],
   })),
-}));
-
-vi.mock('@reeltor/storage-notify/notify', () => ({
-  notifyImportFailed: (opts: ImportFailedEmail) => notifyImportFailed(opts),
 }));
 
 // ScraperRegistry resolves a fake scraper that yields one photo so the photo
@@ -72,10 +63,6 @@ vi.mock('@reeltor/scrapers', () => ({
     photos: ['https://x/1.jpg'],
   })),
   resolveImportGeo: vi.fn().mockResolvedValue(null),
-  classifyScrapeFailure: vi.fn((message: string) => {
-    if (/captcha|anti-bot|403|blocked/i.test(message)) return 'blocked_by_portal';
-    return 'unknown';
-  }),
 }));
 
 import { processScrapeListing } from '../src/scrape-listing.js';
@@ -93,14 +80,12 @@ describe('processScrapeListing — photo-enqueue failure', () => {
     selectQueue.length = 0;
     scrapeFn.mockReset();
     scrapeFn.mockResolvedValue({ raw: true });
-    notifyImportFailed.mockReset();
-    notifyImportFailed.mockResolvedValue({ sent: true });
   });
 
   it('marks photoStatus=failed (not pending) when enqueue throws, keeping status=succeeded', async () => {
     const enqueuePhotos = vi.fn().mockRejectedValue(new Error('redis down'));
     selectQueue.push([
-      { id: 'imp-1', userId: 'user-1', orgId: 'org-1', sourceUrl: job.url },
+      { id: 'imp-1', userId: 'user-1', orgId: 'org-1', sourceUrl: job.url, status: 'pending' },
     ]);
 
     // The scrape itself succeeds, so the job does NOT throw — a failed enqueue
@@ -134,7 +119,7 @@ describe('processScrapeListing — photo-enqueue failure', () => {
   it('leaves photoStatus=pending when enqueue succeeds (download will run)', async () => {
     const enqueuePhotos = vi.fn().mockResolvedValue(undefined);
     selectQueue.push([
-      { id: 'imp-1', userId: 'user-1', orgId: 'org-1', sourceUrl: job.url },
+      { id: 'imp-1', userId: 'user-1', orgId: 'org-1', sourceUrl: job.url, status: 'pending' },
     ]);
 
     await processScrapeListing(job, { enqueuePhotos });
@@ -146,28 +131,27 @@ describe('processScrapeListing — photo-enqueue failure', () => {
     );
   });
 
-  it('PIPE-11: emails the agent on terminal scrape failure', async () => {
-    selectQueue.push(
-      [{ id: 'imp-1', userId: 'user-1', orgId: 'org-1', sourceUrl: job.url }], // initial import load
-      [{ email: 'agent@example.com', locale: 'es-AR' }], // owner email for notify
-    );
-    scrapeFn.mockRejectedValue(new Error('captcha wall'));
-    const enqueuePhotos = vi.fn();
+  it('leaves the import pending when an attempt fails, so the retry can settle it', async () => {
+    const row = { id: 'imp-1', userId: 'user-1', orgId: 'org-1', sourceUrl: job.url, status: 'pending' };
+    selectQueue.push([row], [row]);
+    scrapeFn.mockRejectedValueOnce(new Error('captcha wall'));
+    const enqueuePhotos = vi.fn().mockResolvedValue(undefined);
 
     await expect(processScrapeListing(job, { enqueuePhotos })).rejects.toThrow(
       'captcha wall',
     );
+    expect(setCalls).toHaveLength(0);
 
-    expect(enqueuePhotos).not.toHaveBeenCalled();
-    expect(setCalls.some((c) => c.status === 'failed')).toBe(true);
-    expect(notifyImportFailed).toHaveBeenCalledWith(
-      expect.objectContaining({
-        to: 'agent@example.com',
-        locale: 'es-AR',
-        sourceUrl: job.url,
-        reason: 'captcha wall',
-      }),
-    );
+    await processScrapeListing(job, { enqueuePhotos });
+    expect(setCalls.at(-1)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('does not scrape again once the import is settled', async () => {
+    selectQueue.push([
+      { id: 'imp-1', userId: 'user-1', orgId: 'org-1', sourceUrl: job.url, status: 'failed' },
+    ]);
+    await processScrapeListing(job, { enqueuePhotos: vi.fn() });
+    expect(scrapeFn).not.toHaveBeenCalled();
   });
 
   it('does not scrape or mutate when the queued scope differs from the immutable import row', async () => {
@@ -176,7 +160,7 @@ describe('processScrapeListing — photo-enqueue failure', () => {
         id: 'imp-1',
         userId: 'user-1',
         orgId: 'another-org',
-        sourceUrl: job.url,
+        sourceUrl: job.url, status: 'pending',
       },
     ]);
     const enqueuePhotos = vi.fn();
@@ -196,7 +180,7 @@ describe('processScrapeListing — photo-enqueue failure', () => {
         id: 'imp-1',
         userId: 'user-2',
         orgId: 'org-1',
-        sourceUrl: job.url,
+        sourceUrl: job.url, status: 'pending',
       },
     ]);
     const enqueuePhotos = vi.fn().mockResolvedValue(undefined);
@@ -216,7 +200,7 @@ describe('processScrapeListing — photo-enqueue failure', () => {
           id: 'imp-1',
           userId: 'user-1',
           orgId: 'org-transitioned',
-          sourceUrl: job.url,
+          sourceUrl: job.url, status: 'pending',
         },
       ],
       [{ ownerUserId: 'user-1' }],

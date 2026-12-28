@@ -24,7 +24,7 @@ vi.mock('@reeltor/db', () => ({
 
 import { POST } from './route';
 
-const context = { params: Promise.resolve({ outboxId: 'outbox-1' }) };
+const context = { params: Promise.resolve({ outboxId: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f' }) };
 
 beforeEach(() => {
   vi.clearAllMocks();

@@ -374,7 +374,6 @@ describe('PostReady', () => {
         postCredits={30}
         listings={[sampleListing, listings[1]!]}
         posts={[]}
-        initialListingId={sampleListing.id}
       />,
     );
 
@@ -697,6 +696,26 @@ describe('PostReady', () => {
     );
 
     expect(mocks.quickPostAction).not.toHaveBeenCalled();
+  });
+
+  it('does not swap a linked listing it cannot use for another one', () => {
+    render(
+      <PostReady locale="en" postCredits={30} listings={listings} initialListingId="not-mine" />,
+    );
+    expect(screen.getByText('notices.listingNotAvailable')).toBeTruthy();
+    const create = screen.getByRole('button', { name: /Create post/ });
+    expect((create as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('asks for a public photo when all of them are hidden', () => {
+    render(
+      <PostReady
+        locale="en"
+        postCredits={30}
+        listings={[{ ...listings[0]!, photos: [], allPhotosHidden: true }]}
+      />,
+    );
+    expect(screen.getByText('errors.no_public_photo')).toBeTruthy();
   });
 
   it('does not leak template-specific fields after switching commands', async () => {

@@ -140,6 +140,7 @@ export const SERVER_ACTION_MANIFEST = [
   { name: 'firstTouchAction', source: 'src/app/[locale]/app/listings/[id]/_actions.ts', policy: deny },
   { name: 'revalidateAfterFirstTouch', source: 'src/app/[locale]/app/listings/[id]/_actions.ts', policy: deny },
   { name: 'togglePublishAction', source: 'src/app/[locale]/app/listings/[id]/_actions.ts', policy: deny },
+  { name: 'renewPublicLinkAction', source: 'src/app/[locale]/app/listings/[id]/_actions.ts', policy: deny },
   { name: 'setAcceptsViewingsAction', source: 'src/app/[locale]/app/listings/[id]/_actions.ts', policy: deny },
   { name: 'setRentalRequirementsAction', source: 'src/app/[locale]/app/listings/[id]/_actions.ts', policy: deny },
   { name: 'deleteListingAction', source: 'src/app/[locale]/app/listings/[id]/_actions.ts', policy: deny },

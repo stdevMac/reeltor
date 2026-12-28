@@ -1,8 +1,15 @@
 import { NextResponse } from 'next/server';
-import { isPublicMediaId, resolvePublicPhotoKey } from '@/lib/public-cover';
+import {
+  isFeedPhotoRequest,
+  isPublicMediaId,
+  resolvePublicPhotoKey,
+} from '@/lib/public-cover';
 import { servePublicImage } from '@/lib/public-image-response';
 
 export const runtime = 'nodejs';
+
+/** A few hundred listings with full galleries, imported in one go. */
+const FEED_PHOTOS_PER_MINUTE = 6000;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -19,7 +26,11 @@ export async function GET(
   if (!UUID_RE.test(id) || !isPublicMediaId(photoId)) {
     return new NextResponse(null, { status: 404 });
   }
-  return servePublicImage(req, () => resolvePublicPhotoKey(id, photoId), {
-    rateLimitScope: 'photo',
-  });
+  return servePublicImage(
+    req,
+    () => resolvePublicPhotoKey(id, photoId),
+    isFeedPhotoRequest(req, photoId)
+      ? { rateLimitScope: 'feed-photo', ipLimit: FEED_PHOTOS_PER_MINUTE }
+      : { rateLimitScope: 'photo' },
+  );
 }

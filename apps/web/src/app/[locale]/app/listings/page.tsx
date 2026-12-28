@@ -188,6 +188,7 @@ export default async function ListingsPage({
               slug: l.slug,
               status: l.status as ListingStatus,
               addressFull: l.addressFull,
+              title: l.title,
               addressPublicPart: l.addressPublicPart,
               priceCents: l.priceCents,
               currency: l.currency,

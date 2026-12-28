@@ -428,7 +428,11 @@ function renderBlockNode(
             fontFamily: fonts.accent,
             letterSpacing: 0,
             textTransform: 'uppercase',
-            color: style === 'warm_lifestyle' ? '#151515' : accent,
+            // A dark accent cannot be read where the text itself has to be light.
+            color:
+              style === 'warm_lifestyle' || (isDarkHex(accent) && !isDarkHex(textColor))
+                ? textColor
+                : accent,
           },
           children: [
             {
@@ -538,6 +542,13 @@ function backgroundFor(args: {
   }
 }
 
+function isDarkHex(color: string): boolean {
+  const hex = color.replace('#', '');
+  const full = hex.length === 3 ? [...hex].map((c) => c + c).join('') : hex;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
+  return 0.299 * r! + 0.587 * g! + 0.114 * b! < 128;
+}
+
 function contentSurfaceStyle(args: {
   style: MarketingVisualStyle;
   accent: string;
@@ -610,8 +621,22 @@ function renderNode(args: {
   } = args;
   const isTall = height > width;
   const padding = isTall ? '74px 58px' : '64px';
-  const textColor = input.palette?.ink ?? input.palette?.text ?? '#ffffff';
-  const contentTextColor = style === 'warm_lifestyle' ? '#151515' : textColor;
+  const ink = input.palette?.ink ?? input.palette?.text ?? '#ffffff';
+  // Brand text is chosen for the brand background. Photos and most panels are
+  // darkened instead, so a dark brand text would disappear on them.
+  const lightInk = isDarkHex(ink) ? '#ffffff' : ink;
+  const onBrandBackground = !hasPhoto && Boolean(input.palette?.background);
+  const textColor = onBrandBackground
+    ? ink
+    : style === 'warm_lifestyle' && !hasPhoto
+      ? '#151515'
+      : lightInk;
+  const contentTextColor =
+    style === 'warm_lifestyle'
+      ? '#151515'
+      : style === 'editorial_luxury'
+        ? textColor
+        : lightInk;
 
   const brandName = input.brandName && renderableText(input.brandName);
   const brandFallback =

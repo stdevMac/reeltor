@@ -86,4 +86,12 @@ if (process.env.NODE_ENV === 'production' && !process.env.NEXT_PHASE) {
   });
 }
 
+// Read on use: applyLiveAppUrl() updates it when the address is changed in Settings.
+Object.defineProperty(parsed, 'APP_URL', {
+  enumerable: true,
+  configurable: true,
+  get: () =>
+    process.env.LIVE_APP_URL?.trim() || process.env.APP_URL?.trim() || 'http://localhost:3000',
+});
+
 export const env = parsed;

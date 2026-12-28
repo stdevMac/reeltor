@@ -6,8 +6,9 @@
  * bytes never outlive the Postgres rows that pointed at them.
  *
  * Safety properties:
- *   1. Keys are deduplicated and validated against the owner's namespace or a
- *      known legacy/system prefix before enqueue (defense against poisoned rows).
+ *   1. Keys are deduplicated and validated against the namespaces of the owner's
+ *      workspace or a known legacy/system prefix before enqueue (defense
+ *      against poisoned rows).
  *   2. DB row deletion and cleanup enqueue share one transaction — enqueue
  *      failure rolls the delete back; worker later retries the durable job.
  *   3. R2 payloads are bounded to {@link R2_DELETE_BATCH_SIZE} keys per job.
@@ -20,6 +21,8 @@ import {
   listingPhotos,
   marketingPostAssets,
   marketingPosts,
+  orgMembers,
+  users,
   videos,
   type NewCleanupJob,
   type Tx,
@@ -40,14 +43,20 @@ export const LEGACY_MEDIA_PREFIXES = [
 ] as const;
 
 /**
- * True iff `key` is safe to schedule for deletion on behalf of `userId`.
+ * True iff `key` is safe to schedule for deletion on behalf of `ownerIds`.
  * Rejects traversal and foreign tenant namespaces.
  */
-export function isAllowedMediaKey(userId: string, key: string): boolean {
-  if (!userId || !key) return false;
+export function isAllowedMediaKey(
+  ownerIds: readonly string[],
+  key: string,
+): boolean {
+  if (!key) return false;
   if (key.includes('..') || key.includes('\\') || key.includes('\0')) return false;
-  if (key.startsWith(`uploads/${userId}/`)) return true;
-  if (key.startsWith(`users/${userId}/`)) return true;
+  for (const ownerId of ownerIds) {
+    if (!ownerId) continue;
+    if (key.startsWith(`uploads/${ownerId}/`)) return true;
+    if (key.startsWith(`users/${ownerId}/`)) return true;
+  }
   for (const prefix of LEGACY_MEDIA_PREFIXES) {
     if (key.startsWith(prefix)) return true;
   }
@@ -58,16 +67,49 @@ export function isAllowedMediaKey(userId: string, key: string): boolean {
  * Deduplicate non-empty keys and drop anything outside the allowed namespaces.
  */
 export function sanitizeMediaKeys(
-  userId: string,
+  ownerIds: readonly string[],
   keys: Array<string | null | undefined>,
 ): string[] {
   const out = new Set<string>();
   for (const key of keys) {
     if (!key) continue;
-    if (!isAllowedMediaKey(userId, key)) continue;
+    if (!isAllowedMediaKey(ownerIds, key)) continue;
     out.add(key);
   }
   return [...out];
+}
+
+/**
+ * Users whose namespaces may hold media of the acting user's workspace. A
+ * reassigned listing keeps the keys its previous agent uploaded, so teammates
+ * count, including the ones who have since left. A deleted account leaves no
+ * membership behind, so an id in `keys` that no user has any more counts too.
+ */
+async function mediaKeyOwners(
+  executor: Pick<typeof db, 'select'>,
+  userId: string,
+  keys: Array<string | null | undefined>,
+): Promise<string[]> {
+  const teammates = await executor
+    .select({ userId: orgMembers.userId })
+    .from(users)
+    .innerJoin(orgMembers, eq(orgMembers.orgId, users.activeOrgId))
+    .where(eq(users.id, userId));
+  const owners = new Set([userId, ...teammates.map((m) => m.userId)]);
+
+  const strangers = new Set<string>();
+  for (const key of keys) {
+    const id = key?.match(/^(?:uploads|users)\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\//)?.[1];
+    if (id && !owners.has(id)) strangers.add(id);
+  }
+  if (strangers.size > 0) {
+    const existing = await executor
+      .select({ id: users.id })
+      .from(users)
+      .where(inArray(users.id, [...strangers]));
+    for (const { id } of existing) strangers.delete(id);
+  }
+  return [...owners, ...strangers];
 }
 
 /**
@@ -94,9 +136,9 @@ export function buildR2DeleteJobs(
 export async function enqueueMediaKeyCleanup(
   tx: Tx,
   userId: string,
-  keys: string[],
+  keys: Array<string | null | undefined>,
 ): Promise<void> {
-  const safe = sanitizeMediaKeys(userId, keys);
+  const safe = sanitizeMediaKeys(await mediaKeyOwners(tx, userId, keys), keys);
   await enqueueCleanupJobs(tx, buildR2DeleteJobs(userId, safe));
 }
 
@@ -124,6 +166,8 @@ export async function collectListingMediaKeys(
         outputPortraitR2Key: videos.outputPortraitR2Key,
         r2Key9x16: videos.r2Key9x16,
         r2Key1x1: videos.r2Key1x1,
+        r2KeyWhatsapp: videos.r2KeyWhatsapp,
+        r2Key16x9Unbranded: videos.r2Key16x9Unbranded,
         sourcePhotos: videos.sourcePhotos,
       })
       .from(videos)
@@ -149,6 +193,8 @@ export async function collectListingMediaKeys(
       v.outputPortraitR2Key,
       v.r2Key9x16,
       v.r2Key1x1,
+      v.r2KeyWhatsapp,
+      v.r2Key16x9Unbranded,
     );
     for (const k of v.sourcePhotos ?? []) keys.push(k);
   }
@@ -165,13 +211,5 @@ export async function collectListingMediaKeys(
     for (const a of assetRows) keys.push(a.r2Key);
   }
 
-  return sanitizeMediaKeys(userId, keys);
-}
-
-/** Keys for a single listing photo row (original + optional touch-up). */
-export function collectPhotoMediaKeys(
-  userId: string,
-  photo: { r2Key: string; touchedUpR2Key?: string | null },
-): string[] {
-  return sanitizeMediaKeys(userId, [photo.r2Key, photo.touchedUpR2Key]);
+  return sanitizeMediaKeys(await mediaKeyOwners(executor, userId, keys), keys);
 }

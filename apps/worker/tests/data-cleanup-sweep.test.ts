@@ -32,6 +32,9 @@ function baseDeps(
     completeCleanupJob: async () => {},
     failCleanupJob: async () => {},
     deleteObjects: async () => ({ failed: [] }),
+    findKeysInUse: async () => new Set(),
+    findKeysBeingRendered: async () => new Set(),
+    postponeKeys: async () => {},
     deleteProvider: async () => {},
     now: () => new Date('2026-07-10T16:00:00.000Z'),
     workerId: 'test-worker',
@@ -74,6 +77,31 @@ describe('runDataCleanupSweep', () => {
     ).rejects.toThrow(/unsupported provider_delete provider/);
   });
 
+  it('erases a file a render still reads later, without using up retries', async () => {
+    const deleteObjects = vi.fn(async () => ({ failed: [] }));
+    const postponeKeys = vi.fn(async () => {});
+    const fail = vi.fn(async () => {});
+    const result = await runDataCleanupSweep(
+      baseDeps({
+        claimCleanupJobs: async () => [
+          makeJob({ kind: 'r2_delete', payload: { keys: ['rendering.jpg', 'free.jpg'] } }),
+        ],
+        findKeysBeingRendered: async () => new Set(['rendering.jpg']),
+        failCleanupJob: fail,
+        deleteObjects,
+        postponeKeys,
+      }),
+    );
+    expect(result.succeeded).toBe(1);
+    expect(fail).not.toHaveBeenCalled();
+    expect(deleteObjects).toHaveBeenCalledWith(['free.jpg']);
+    expect(postponeKeys).toHaveBeenCalledWith(
+      'user-1',
+      ['rendering.jpg'],
+      new Date('2026-07-10T16:15:00.000Z'),
+    );
+  });
+
   it('claims jobs, runs r2/provider handlers, and completes each', async () => {
     const r2 = makeJob({
       id: 'j-r2',
@@ -114,6 +142,21 @@ describe('runDataCleanupSweep', () => {
     });
     expect(complete).toHaveBeenCalledTimes(2);
     expect(fail).not.toHaveBeenCalled();
+  });
+
+  it('keeps an object that another listing still shows', async () => {
+    const deleteObjects = vi.fn(async () => ({ failed: [] }));
+    const result = await runDataCleanupSweep(
+      baseDeps({
+        claimCleanupJobs: async () => [
+          makeJob({ kind: 'r2_delete', payload: { keys: ['shared.jpg', 'gone.jpg'] } }),
+        ],
+        findKeysInUse: async () => new Set(['shared.jpg']),
+        deleteObjects,
+      }),
+    );
+    expect(result.succeeded).toBe(1);
+    expect(deleteObjects).toHaveBeenCalledWith(['gone.jpg']);
   });
 
   it('treats empty r2 key list and successful deletes as complete', async () => {

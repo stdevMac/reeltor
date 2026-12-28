@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { CircleNotch } from '@phosphor-icons/react';
 import { APP_CARD, APP_EYEBROW } from '@/components/app-chrome';
+import { useImportPhotosWait } from '../_import-photos-wait';
 
 interface PhotoStatusResponse {
   photoStatus: 'pending' | 'downloading' | 'done' | 'failed' | null;
@@ -53,6 +54,17 @@ export function ImportPhotos({
     status.photoStatus === 'failed' ||
     status.photoStatus === null ||
     timedOut;
+
+  const { setWaiting } = useImportPhotosWait();
+  useEffect(() => {
+    setWaiting(!isTerminal);
+    return () => setWaiting(false);
+  }, [isTerminal, setWaiting]);
+
+  // Slow is fine as long as they keep coming.
+  useEffect(() => {
+    startTime.current = Date.now();
+  }, [status.downloaded]);
 
   const poll = useCallback(async () => {
     try {

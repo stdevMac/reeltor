@@ -31,8 +31,7 @@ function roomScore(roomTag: string | null): number {
 function photoScore(photo: MarketingSelectablePhoto): number {
   return (
     roomScore(photo.roomTag) +
-    (photo.touchedUpR2Key ? 24 : 0) +
-    (photo.isPublic ? 20 : 0) -
+    (photo.touchedUpR2Key ? 24 : 0) -
     photo.orderIndex / 100
   );
 }
@@ -41,9 +40,8 @@ export function selectMarketingHeroPhoto<T extends MarketingSelectablePhoto>(
   photos: T[],
   heroPhotoId?: string | null,
 ): T | null {
-  if (photos.length === 0) return null;
-  const publicPhotos = photos.filter((photo) => photo.isPublic);
-  const candidates = publicPhotos.length > 0 ? publicPhotos : photos;
+  // Posts are published, so a photo the agent hid is never a candidate.
+  const candidates = photos.filter((photo) => photo.isPublic);
 
   if (heroPhotoId) {
     const explicit = candidates.find((photo) => photo.id === heroPhotoId);

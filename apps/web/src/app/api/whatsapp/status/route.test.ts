@@ -11,13 +11,8 @@ vi.mock('@/lib/wa-control', () => ({
   makeWaSubscriber: () => ({ subscriber: { onEvent }, redis: { quit } }),
 }));
 vi.mock('@reeltor/db', () => ({
-  whatsappSessions: {},
   getSettings: async () => ({}),
-  db: {
-    select: () => ({
-      from: () => ({ where: () => ({ limit: async () => [] }) }),
-    }),
-  },
+  loadWhatsappPairing: async () => ({ usable: false, ownJid: null, session: null }),
 }));
 
 import { GET } from './route';

@@ -314,6 +314,20 @@ describe('extractLeadPreferences', () => {
 });
 
 describe('mergePreferences', () => {
+  it('leaves a budget the agent corrected alone', () => {
+    const existing = { budgetCurrency: 'USD', budgetMaxUsd: 90_000, budgetSetByAgent: true };
+    expect(
+      mergePreferences(existing, { beds: 2, budgetCurrency: 'MXN', budgetNativeMax: 90_000 }),
+    ).toEqual({ ...existing, beds: 2 });
+  });
+
+  it('leaves what else the agent corrected alone', () => {
+    const existing = { beds: 3, neighborhoods: ['Belgrano'], agentSetFields: ['beds', 'neighborhoods', 'state'] };
+    expect(
+      mergePreferences(existing, { beds: 2, baths: 1, neighborhoods: ['Palermo'] }),
+    ).toEqual({ ...existing, baths: 1 });
+  });
+
   it('LE-2: incoming null never overwrites an existing known value', () => {
     const out = mergePreferences(
       { beds: 3, budgetMaxUsd: 200_000 },

@@ -137,16 +137,25 @@ export function fallbackCampaignCopy(
   const kind = langKind(input);
   const cta = fallbackCta(input);
   const locationWord = kind === 'pt' ? 'em' : kind === 'es' ? 'en' : 'in';
-  const { headline, subheadline } = input.variant.creative;
+  const { subheadline } = input.variant.creative;
+  // On the image a label says what it is; the text has to say it itself.
+  const event = input.template !== 'open_house' ? '' : kind === 'pt' ? 'Visita aberta' : 'Open house';
+  const said = input.variant.creative.headline;
+  const headline =
+    event && !said.toLowerCase().includes(event.toLowerCase()) ? `${event}: ${said}` : said;
+  // What was asked is not what it sold for.
+  const price = input.template === 'just_sold' ? undefined : input.price;
   // The fallback headline and subheadline usually carry the place, stats and
   // price already: only add what the reader has not been told yet.
+  // "US$ 185.000" may be written with a non-breaking space.
+  const plain = (text: string) => text.replace(/\s+/g, ' ').toLowerCase();
   const missing = (text: string, value: string | undefined) =>
-    value && !text.toLowerCase().includes(value.toLowerCase()) ? value : '';
+    value && !plain(text).includes(plain(value)) ? value : '';
   const captionPlace = missing(headline, where);
-  const captionPrice = missing(headline, input.price);
+  const captionPrice = missing(headline, price);
   const caption = `${headline}${captionPlace ? ` ${locationWord} ${captionPlace}` : ''}${captionPrice ? ` · ${captionPrice}` : ''}. ${cta}`;
   const intro = `${headline}. ${subheadline ?? ''}`.trim().replace(/[.\s]+$/, '');
-  const description = `${[intro, missing(intro, where), missing(intro, input.price)].filter(Boolean).join(' · ')}.`;
+  const description = `${[intro, missing(intro, where), missing(intro, price)].filter(Boolean).join(' · ')}.`;
 
   return {
     caption,

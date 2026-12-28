@@ -61,6 +61,7 @@ const labels = {
 const row: ListingsListRow = {
   id: 'listing-1',
   slug: 'palermo',
+  title: null,
   status: 'active',
   addressFull: 'Palermo, Buenos Aires',
   addressPublicPart: 'Palermo, Buenos Aires',

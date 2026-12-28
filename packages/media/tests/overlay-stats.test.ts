@@ -21,6 +21,8 @@ describe('statsLine', () => {
   });
 
   it('uses imperial units and comma grouping for a sqft market', () => {
+    expect(statsLine({ baths: 2.5 }, { lang: 'en' })).toMatch(/^2\.5 /);
+    expect(statsLine({ baths: 2.5 }, { lang: 'es' })).toMatch(/^2,5 /);
     const line = statsLine({ beds: 4, baths: 3, sqft: 2450 }, { lang: 'en' });
     expect(line).toBe('4 bd  ·  3 ba  ·  2,450 ft²');
   });

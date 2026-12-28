@@ -79,8 +79,8 @@ describe('DubizzleScraper', () => {
     expect(result.currency).toBe('AED');
     expect(result.beds).toBe(1);
     expect(result.baths).toBe(2);
-    // 802 sqft / 10.7639104 ≈ 74.5 → Math.round = 75 m²
-    expect(result.m2).toBe(75);
+    // 802 sqft / 10.7639104 ≈ 74.51 m²
+    expect(result.m2).toBe(74.51);
     expect(result.title).toBe('High Floor Unit | Fully Furnished | Fully Upgraded');
     expect(result.title).toContain('High Floor');
     expect(result.descriptionLong).toContain('Harbor Real Estate');
@@ -176,9 +176,9 @@ describe('DubizzleScraper', () => {
   it('parses the synthetic fixture', () => {
     const result = DubizzleScraper.parseHtml(realFixture);
     expect(result.source).toBe('dubizzle');
-    expect(result.priceCents).toBe(7300000);
-    expect(result.currency).toBe('AED');
-    // category "property-for-rent" → rent (AED 73,000 is the annual rent)
+    // AED 73,000 is the annual rent, and the form takes monthly ones only.
+    expect(result.priceCents).toBeUndefined();
+    // category "property-for-rent" → rent
     expect(result.operationType).toBe('rent');
     expect(result.beds).toBe(1);
     expect(result.baths).toBe(2);

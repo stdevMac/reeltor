@@ -262,6 +262,9 @@ export async function upsertAgentProfile(
       ...(input.avatarR2Key === undefined ? { avatarR2Key: null } : {}),
     };
 
+    // What the caller says nothing about stays: the interview knows no bio.
+    const given = (field: keyof AgentProfileInput & keyof typeof baseValues) =>
+      input[field] === undefined ? {} : { [field]: baseValues[field] };
     const updateSet: Record<string, unknown> = {
       slug: baseValues.slug,
       displayName: baseValues.displayName,
@@ -271,19 +274,19 @@ export async function upsertAgentProfile(
       ...(baseValues.personalWhatsappE164 !== undefined
         ? { personalWhatsappE164: baseValues.personalWhatsappE164 }
         : {}),
-      bio: baseValues.bio,
-      specialty: baseValues.specialty,
-      city: baseValues.city,
-      languages: baseValues.languages,
-      palette: baseValues.palette,
-      licenseNumber: baseValues.licenseNumber,
-      areasServed: baseValues.areasServed,
-      instagramHandle: baseValues.instagramHandle,
-      tiktokHandle: baseValues.tiktokHandle,
-      businessHours: baseValues.businessHours,
-      timezone: baseValues.timezone,
-      closingCardTemplate: baseValues.closingCardTemplate,
-      market: baseValues.market,
+      ...given('bio'),
+      ...given('specialty'),
+      ...given('city'),
+      ...given('languages'),
+      ...given('palette'),
+      ...given('licenseNumber'),
+      ...given('areasServed'),
+      ...given('instagramHandle'),
+      ...given('tiktokHandle'),
+      ...given('businessHours'),
+      ...given('timezone'),
+      ...given('closingCardTemplate'),
+      ...given('market'),
       ...(input.webChatAiEnabled !== undefined
         ? { webChatAiEnabled: input.webChatAiEnabled }
         : {}),

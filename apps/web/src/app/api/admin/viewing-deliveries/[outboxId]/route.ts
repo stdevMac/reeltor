@@ -8,6 +8,7 @@ import {
   ViewingAgentDeliveryTokenLostError,
 } from '@reeltor/db';
 import { adminGuard } from '@/lib/admin';
+import { isUuid } from '@/lib/uuid';
 
 const Body = z.discriminatedUnion('outcome', [
   z.object({
@@ -30,6 +31,7 @@ export async function GET(
   const guard = await adminGuard();
   if ('response' in guard) return guard.response;
   const { outboxId } = await context.params;
+  if (!isUuid(outboxId)) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   return NextResponse.json(await getViewingAgentDeliveryStatus(outboxId));
 }
 
@@ -44,6 +46,7 @@ export async function POST(
     return NextResponse.json({ error: 'invalid_reconciliation' }, { status: 400 });
   }
   const { outboxId } = await context.params;
+  if (!isUuid(outboxId)) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   await recordAdminAction({
     actorUserId: guard.actor.id,
     actorEmail: guard.actor.email,

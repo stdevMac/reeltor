@@ -24,13 +24,13 @@ describe("WhatsApp setup number roles", () => {
 
   it("labels the buyer-to-AI-to-private-alert connector in every locale", () => {
     expect(en.whatsapp.roleFlowBuyer).toBe("Buyer");
-    expect(en.whatsapp.roleFlowAssistant).toBe("Work WhatsApp + AI");
+    expect(en.whatsapp.roleFlowAssistant).toBe("Work WhatsApp + automatic replies");
     expect(en.whatsapp.roleFlowEscalation).toBe("Opportunity alert");
     expect(es.whatsapp.roleFlowBuyer).toBe("Comprador");
-    expect(es.whatsapp.roleFlowAssistant).toBe("WhatsApp de trabajo + IA");
+    expect(es.whatsapp.roleFlowAssistant).toBe("WhatsApp de trabajo + respuestas automáticas");
     expect(es.whatsapp.roleFlowEscalation).toBe("Aviso de oportunidad");
     expect(pt.whatsapp.roleFlowBuyer).toBe("Comprador");
-    expect(pt.whatsapp.roleFlowAssistant).toBe("WhatsApp de trabalho + IA");
+    expect(pt.whatsapp.roleFlowAssistant).toBe("WhatsApp de trabalho + respostas automáticas");
     expect(pt.whatsapp.roleFlowEscalation).toBe("Aviso de oportunidade");
   });
 });

@@ -1,4 +1,9 @@
-import type { ListingScraper, ScrapedListing } from './types';
+import type { ListingScraper, NormalizedListing, ScrapedListing } from './types';
+import { blockAfter, jsonLdBlocks, tagAttributes, withoutTags } from './html';
+import { normalizeListing } from './normalize-listing';
+import { firstAreaM2 } from './area';
+import { inferOperationType } from './operation-type';
+import { readPortalPrice } from './pasted-amounts';
 import { pinPhotoHosts, PHOTO_CDN_DOMAINS } from './pin-photo-host';
 import { fetchUnlockedHtml } from './web-unlocker';
 import { usableListingOrThrow } from './challenge';
@@ -17,18 +22,8 @@ function asNumber(s: string | undefined): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-function parseEurCents(raw: string): { priceCents?: number; currency?: string } {
-  const cleaned = raw.replace(/\s+/g, ' ').trim();
-  const currency = /EUR|€/i.test(cleaned) ? 'EUR' : undefined;
-  const numStr = cleaned.replace(/[^\d.,]/g, '');
-  const normalized = numStr.replace(/\./g, '').replace(',', '.');
-  const num = Number(normalized);
-  const priceCents = Number.isFinite(num) && num > 0 ? Math.round(num * 100) : undefined;
-  return { priceCents, currency };
-}
-
 function parseFeeEuros(raw: string): number | undefined {
-  const match = raw.match(/€\s*([\d.,]+)/) ?? raw.match(/([\d.,]+)\s*€/);
+  const match = raw.match(/€\s*([\d.,]+)/) ?? raw.match(/(?<![\d.,])([\d.,]+)\s*€/);
   if (!match?.[1]) return undefined;
   const normalized = match[1].replace(/\./g, '').replace(',', '.');
   const num = Number(normalized);
@@ -47,21 +42,15 @@ function detectPropertyType(
   return undefined;
 }
 
-function detectOperationType(text?: string): 'sale' | 'rent' | undefined {
-  if (!text) return undefined;
-  if (/alquiler/i.test(text)) return 'rent';
-  if (/venta/i.test(text)) return 'sale';
-  return undefined;
-}
-
 // Idealista GALLERY photos live under the /WEB_LISTING/ path on img{N}.idealista.com
 // (optionally behind /blur/). Anchoring on that path keeps site chrome / UI
 // assets (logos, icons) out of the listing gallery.
-const PHOTO_IDEALISTA_RE =
-  /https?:\/\/[^"'<>\s]*idealista\.[^"'<>\s]*\/(?:blur\/)?WEB_LISTING\/[^"'<>\s]*\.(?:jpg|jpeg|png|webp)/gi;
+const URL_RE = /https?:\/\/[^"'<>\s]{1,1000}/gi;
+const GALLERY_PATH = /idealista\..{0,1000}\/WEB_LISTING\//i;
+const UP_TO_EXTENSION = /^.*\.(?:jpg|jpeg|png|webp)/i;
 
 // Tealium utag_data — Idealista's main client-side data layer
-const UTAG_RE = /var\s+utag_data\s*=\s*(\{[\s\S]*?\});/;
+const UTAG_RE = /var\s+utag_data\s*=\s*(?=\{)/;
 
 export class IdealistaScraper implements ListingScraper {
   readonly source = 'idealista';
@@ -70,22 +59,20 @@ export class IdealistaScraper implements ListingScraper {
     return urlHostInAllowlist(url, IDEALISTA_HOSTS);
   }
 
-  static parseHtml(html: string): ScrapedListing {
+  static parseHtml(html: string): NormalizedListing {
     const fromJson = IdealistaScraper.parseFromJson(html);
     const listing = fromJson ?? IdealistaScraper.parseFromDom(html);
     listing.photos = pinPhotoHosts(listing.photos, PHOTO_CDN_DOMAINS.idealista);
-    return listing;
+    return normalizeListing(listing);
   }
 
   // ── JSON-LD parser ───────────────────────────────────────────────
 
   private static parseFromJson(html: string): ScrapedListing | null {
     let realty: Record<string, unknown> | null = null;
-    for (const m of html.matchAll(
-      /<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g,
-    )) {
+    for (const block of jsonLdBlocks(html)) {
       try {
-        const j = JSON.parse(m[1]!.trim()) as Record<string, unknown>;
+        const j = JSON.parse(block.trim()) as Record<string, unknown>;
         const t = String(j['@type'] ?? '');
         if (
           t === 'Product' ||
@@ -129,7 +116,7 @@ export class IdealistaScraper implements ListingScraper {
       String(offers.priceCurrency ?? '').toUpperCase() || undefined;
 
     // Fall back to DOM price when JSON-LD has no price
-    const { priceCents: domPrice, currency: domCurr } =
+    const { priceCents: domPrice, currency: domCurr, pricePeriod } =
       IdealistaScraper.extractPrice(html);
 
     const finalPriceCents = priceCents ?? domPrice;
@@ -182,11 +169,10 @@ export class IdealistaScraper implements ListingScraper {
       address,
       neighborhood: strip(addr.addressLocality as string | undefined),
       propertyType,
-      operationType: detectOperationType(
-        strip(realty.name as string | undefined),
-      ),
+      operationType: inferOperationType(strip(realty.name as string | undefined) ?? ''),
       priceCents: finalPriceCents,
       currency: finalCurrency,
+      pricePeriod: priceCents == null ? pricePeriod : undefined,
       beds,
       baths,
       m2,
@@ -201,7 +187,7 @@ export class IdealistaScraper implements ListingScraper {
   // ── DOM fallback parser ──────────────────────────────────────────
 
   private static parseFromDom(html: string): ScrapedListing {
-    const { priceCents, currency } = IdealistaScraper.extractPrice(html);
+    const { priceCents, currency, pricePeriod } = IdealistaScraper.extractPrice(html);
 
     // Try utag_data for structured values
     const utag = IdealistaScraper.extractUtagData(html);
@@ -214,9 +200,9 @@ export class IdealistaScraper implements ListingScraper {
       IdealistaScraper.extractFeatureNumber(html, /baños|aseos/i);
     const m2 =
       utag.m2 ??
-      IdealistaScraper.extractFeatureNumber(
-        html,
-        /m²|m2|metros?\s*cuadrados|superficie/i,
+      firstAreaM2(
+        html.match(/(?<![\d.,])\d[\d.,]{0,15}\s*(?:m²|m2|metros?\s*cuadrados)/i)?.[0] ??
+          html.match(/superficie[:\s]+\d[\d.,]*/i)?.[0],
       );
     const photos = IdealistaScraper.extractPhotos(html);
 
@@ -243,6 +229,7 @@ export class IdealistaScraper implements ListingScraper {
       address: 'Unknown address',
       priceCents,
       currency,
+      pricePeriod,
       beds,
       baths,
       m2,
@@ -255,15 +242,13 @@ export class IdealistaScraper implements ListingScraper {
 
   private static extractPrice(
     html: string,
-  ): { priceCents?: number; currency?: string } {
+  ): ReturnType<typeof readPortalPrice> {
     const utag = IdealistaScraper.extractUtagData(html);
     if (utag.price !== undefined && utag.price > 0) {
       return { priceCents: Math.round(utag.price * 100), currency: 'EUR' };
     }
     // Fallback: look for price patterns like "250.000 €"
-    const m = html.match(/([\d.,]+)\s*€/);
-    if (m?.[1]) return parseEurCents(m[1] + '€');
-    return {};
+    return readPortalPrice(withoutTags(html).match(/(?<![\d.,])(?:\d{1,3}(?:[ \u00a0\u202f]\d{3}){1,3}|[\d.,]+)\s*€[^\d€]{0,12}/)?.[0]);
   }
 
   private static extractUtagData(html: string): {
@@ -274,8 +259,8 @@ export class IdealistaScraper implements ListingScraper {
     propertyType?: string;
     operationType?: string;
   } {
-    const m = html.match(UTAG_RE);
-    if (!m?.[1]) return {};
+    const block = blockAfter(html, UTAG_RE, '};');
+    if (!block) return {};
     // SECURITY (H3): NEVER evaluate scraped page bytes as code. utag_data is
     // attacker-influenceable (compromised page / reflected listing field / MITM
     // on the unlocker fetch); a JS object literal can hide IIFEs, getters, or
@@ -284,8 +269,6 @@ export class IdealistaScraper implements ListingScraper {
     // scoped regex that only accepts a quoted string or a bare number value.
     // Anything else (a function call, parenthesised expression, etc.) simply
     // doesn't match and is dropped — it can never execute.
-    const block = m[1];
-
     // Match `key: "123"` / `key: '123'` / `key: 123` (or `.5`), capturing only
     // a simple scalar value. A value that is an expression (starts with `(`,
     // `function`, a bare identifier, etc.) does NOT match this pattern.
@@ -327,9 +310,9 @@ export class IdealistaScraper implements ListingScraper {
   ): number | undefined {
     const patterns = [
       // "3 dormitorios" — number before label
-      new RegExp(String.raw`(\d+)\s*${labelRe.source}`, 'i'),
+      new RegExp(String.raw`(?<!\d)(\d+)\s*(?:${labelRe.source})`, 'i'),
       // "dormitorios: 3" — label then number
-      new RegExp(String.raw`${labelRe.source}[:\s]+(\d+)`, 'i'),
+      new RegExp(String.raw`(?:${labelRe.source})[:\s]+(\d+)`, 'i'),
     ];
     for (const re of patterns) {
       const m = html.match(re);
@@ -357,24 +340,27 @@ export class IdealistaScraper implements ListingScraper {
 
   private static extractPhotos(html: string): string[] {
     const urls = new Set<string>();
-    for (const m of html.matchAll(PHOTO_IDEALISTA_RE)) {
-      urls.add(m[0]!);
+    for (const [url] of html.matchAll(URL_RE)) {
+      const photo = GALLERY_PATH.test(url) && url.match(UP_TO_EXTENSION)?.[0];
+      if (photo) urls.add(photo);
     }
     // og:image is the FALLBACK only — when the gallery regex found nothing.
     // Adding it unconditionally duplicates the first gallery photo (og:image is
     // usually the lead image already matched above).
     if (urls.size === 0) {
-      const og = html.match(
-        /<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i,
-      );
-      if (og?.[1]) urls.add(og[1]);
+      for (const meta of tagAttributes(html, 'meta')) {
+        const content = meta.get('property') === 'og:image' ? meta.get('content') : undefined;
+        if (!content) continue;
+        urls.add(content);
+        break;
+      }
     }
     return Array.from(urls);
   }
 
   // ── public scrape entry ──────────────────────────────────────────
 
-  async scrape(url: string): Promise<ScrapedListing> {
+  async scrape(url: string): Promise<NormalizedListing> {
     const html = await fetchUnlockedHtml(url, {
       country: 'ES',
       languages: ['es-ES', 'es'],

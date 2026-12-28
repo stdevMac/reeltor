@@ -98,6 +98,7 @@ describe('import-from-url — per-cycle cap', () => {
       userId: 'u1',
       url: 'https://www.zonaprop.com.ar/x',
       scope: { kind: 'personal', userId: 'u1' },
+      maxImports: 25,
     });
     expect(enqueueScrapeListing).toHaveBeenCalledWith(
       'imp1',

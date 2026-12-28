@@ -57,6 +57,7 @@ export type PostReadyListing = {
   label: string;
   isSample?: boolean;
   photos: Array<{ id: string; url: string; isTouchedUp: boolean }>;
+  allPhotosHidden?: boolean;
 };
 
 export type PostReadyPost = {
@@ -154,10 +155,12 @@ export function PostReady({
   const studioRegionRef = useRef<HTMLElement>(null);
   const resultSectionRef = useRef<HTMLElement>(null);
   const deepLinkScrollDone = useRef(false);
+  // A linked listing that cannot be used must not become a post for another.
+  const listingMiss = Boolean(
+    initialListingId && !activeListingIds.has(initialListingId),
+  );
   const [listingId, setListingId] = useState(
-    initialListingId && activeListingIds.has(initialListingId)
-      ? initialListingId
-      : (activeListings[0]?.id ?? ''),
+    listingMiss ? '' : (initialListingId || (activeListings[0]?.id ?? '')),
   );
   const [command, setCommand] = useState<MarketingTemplate>(
     initialTemplate && MANUAL_TEMPLATES.includes(initialTemplate)
@@ -298,8 +301,8 @@ export function PostReady({
 
   useEffect(() => {
     if (listingId && activeListingIds.has(listingId)) return;
-    setListingId(activeListings[0]?.id ?? '');
-  }, [activeListingIds, activeListings, listingId]);
+    setListingId(listingMiss ? '' : (activeListings[0]?.id ?? ''));
+  }, [activeListingIds, activeListings, listingId, listingMiss]);
 
   useEffect(() => {
     if (initialTemplate && MANUAL_TEMPLATES.includes(initialTemplate)) {
@@ -624,6 +627,14 @@ export function PostReady({
           className="rounded-xl border border-amber-200/25 bg-amber-200/[0.07] px-3 py-2 text-sm text-amber-100"
         >
           {t('notices.postNotFound')}
+        </p>
+      )}
+      {listingMiss && !listingId && !isBrandTemplate && (
+        <p
+          role="status"
+          className="rounded-xl border border-amber-200/25 bg-amber-200/[0.07] px-3 py-2 text-sm text-amber-100"
+        >
+          {t('notices.listingNotAvailable')}
         </p>
       )}
       {primaryOpportunity && (
@@ -983,7 +994,11 @@ export function PostReady({
             )}
 
             {!isBrandTemplate && noPhotos && listingId && (
-              <p className="text-sm text-amber-200/90">{t('errors.no_photo')}</p>
+              <p className="text-sm text-amber-200/90">
+                {selectedListing?.allPhotosHidden
+                  ? t('errors.no_public_photo')
+                  : t('errors.no_photo')}
+              </p>
             )}
 
             {outOfCredits ? (

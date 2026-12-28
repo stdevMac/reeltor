@@ -1,8 +1,10 @@
 import type IORedis from 'ioredis';
 import {
+  isBackupScheduled,
   queryImportHealth,
   queryVideoOutcomes,
   queryWhatsappInboundFreshness,
+  readBackupHeartbeat,
 } from '@reeltor/db';
 import { loadEffectiveMessagingConfig } from './messaging/runtime.js';
 import { opsAlert, opsAlertRecipients } from './ops-alert.js';
@@ -11,7 +13,6 @@ import type { OpsAlertArgs } from './ops-alert.js';
 
 const WORKER_HEARTBEAT_KEY = 'reeltor:worker:heartbeat';
 const WA_HEARTBEAT_KEY = 'reeltor:wa-runner:heartbeat';
-const BACKUP_HEARTBEAT_KEY = 'reeltor:backup:heartbeat';
 
 function parseJson<T>(raw: string | null): T | null {
   if (!raw) return null;
@@ -111,7 +112,8 @@ export async function collectOpsSnapshot(redis: IORedis): Promise<OpsSnapshotWit
   const [workerRaw, waRaw, backupRaw] = await Promise.all([
     redis.get(WORKER_HEARTBEAT_KEY),
     redis.get(WA_HEARTBEAT_KEY),
-    redis.get(BACKUP_HEARTBEAT_KEY),
+    // Written by the backup container, which reaches Postgres but not Redis.
+    readBackupHeartbeat(),
   ]);
   const workerParsed = parseJson<OpsSnapshot['workerHeartbeat']>(workerRaw);
   const backupParsed = parseJson<BackupHeartbeatRaw>(backupRaw);
@@ -128,6 +130,7 @@ export async function collectOpsSnapshot(redis: IORedis): Promise<OpsSnapshotWit
     // Channels can be switched on from Settings, so the env alone is not enough.
     messagingEnabled: (await loadEffectiveMessagingConfig())
       .externalMessagingEnabled,
+    backupScheduled: isBackupScheduled(),
     backupHeartbeat:
       backupParsed?.at != null
         ? { at: backupParsed.at, offsite: backupParsed.offsite === true }

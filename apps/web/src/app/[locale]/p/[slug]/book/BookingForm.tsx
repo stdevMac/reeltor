@@ -74,7 +74,6 @@ export interface BookingLabels {
   genericError: string;
   errorTooManyHolds?: string;
   errorAgentHoldsFull?: string;
-  errorAssignedToAnotherAgent?: string;
   /** Shown when the API returns rate_limited without a usable retryAfter. */
   rateLimited: string;
   /** Template with a {minutes} placeholder when retryAfter seconds are known. */
@@ -122,6 +121,8 @@ export function BookingForm(props: {
     'idle' | 'submitting' | 'done' | 'requested' | 'taken' | 'error' | 'rate_limited'
   >('idle');
   const [heldUntil, setHeldUntil] = useState<string | null>(null);
+  /** This number asked the agent for no more messages. */
+  const [noMessages, setNoMessages] = useState(false);
   const [confirmedBooking, setConfirmedBooking] =
     useState<ConfirmedBooking | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -214,10 +215,11 @@ export function BookingForm(props: {
   const effectivePhonePlaceholder = hasWhatsApp
     ? labels.whatsappPlaceholder
     : (labels.phonePlaceholder ?? labels.whatsappPlaceholder);
-  const effectiveHeldBody = hasWhatsApp
+  const confirmsOnWhatsApp = hasWhatsApp && !noMessages;
+  const effectiveHeldBody = confirmsOnWhatsApp
     ? labels.heldBody
     : (labels.heldBodyNeutral ?? labels.heldBody);
-  const effectiveHeldBodyUntil = hasWhatsApp
+  const effectiveHeldBodyUntil = confirmsOnWhatsApp
     ? labels.heldBodyUntil
     : (labels.heldBodyUntilNeutral ?? labels.heldBodyUntil);
 
@@ -250,9 +252,6 @@ export function BookingForm(props: {
     if (code === 'agent_holds_full') {
       return labels.errorAgentHoldsFull ?? labels.genericError;
     }
-    if (code === 'contact_assigned_to_another_agent') {
-      return labels.errorAssignedToAnotherAgent ?? labels.genericError;
-    }
     return labels.genericError;
   }
 
@@ -278,6 +277,7 @@ export function BookingForm(props: {
           name,
           whatsapp: normalizedWhatsapp,
           startAt: picked,
+          locale: props.locale,
           ...(captchaRequired ? { captchaToken: turnstileToken ?? '' } : {}),
         }),
       });
@@ -287,10 +287,7 @@ export function BookingForm(props: {
         const conflict = (await res.json().catch(() => ({}))) as {
           error?: string;
         };
-        if (
-          conflict.error === 'buyer_holds_full' ||
-          conflict.error === 'contact_assigned_to_another_agent'
-        ) {
+        if (conflict.error === 'buyer_holds_full') {
           setErrorMessage(mapErrorCopy(conflict.error));
           setState('error');
           return;
@@ -332,6 +329,7 @@ export function BookingForm(props: {
 
       const body = (await res.json().catch(() => ({}))) as {
         heldUntilIso?: string;
+        noMessages?: boolean;
         startAtIso?: string;
         endAtIso?: string;
         viewingId?: string;
@@ -343,6 +341,7 @@ export function BookingForm(props: {
         pickedSlot?.endAt ??
         new Date(new Date(startAtIso).getTime() + 30 * 60_000).toISOString();
       setHeldUntil(body.heldUntilIso ?? null);
+      setNoMessages(body.noMessages === true);
       setConfirmedBooking({
         startAtIso,
         endAtIso,
@@ -380,6 +379,7 @@ export function BookingForm(props: {
             phone: normalizedWhatsapp,
             preferredTime: preferredTime.trim(),
             hp,
+            locale: props.locale,
             ...(captchaRequired ? { captchaToken: turnstileToken ?? '' } : {}),
           }),
         },

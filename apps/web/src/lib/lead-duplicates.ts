@@ -1,6 +1,7 @@
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { leadBuyerName } from './lead-buyer-name';
+import { and, desc, eq, ne, sql } from 'drizzle-orm';
 import {
-  aggregateRecordPredicate,
+  visibleLeadsPredicate,
   conversations,
   db,
   leads,
@@ -125,14 +126,14 @@ export async function findDuplicateCandidates(
       id: leads.id,
       buyerJid: leads.buyerJid,
       preferences: leads.preferences,
-      buyerName: conversations.buyerName,
+      buyerName: leadBuyerName,
     })
     .from(leads)
     .leftJoin(conversations, eq(conversations.id, leads.conversationId))
     .where(
       and(
         eq(leads.id, leadId),
-        aggregateRecordPredicate(scope, leads),
+        await visibleLeadsPredicate(scope),
         sql`${leads.mergedIntoLeadId} IS NULL`,
       ),
     );
@@ -145,22 +146,39 @@ export async function findDuplicateCandidates(
     preferences: subject.preferences,
   };
 
+  const { phones, name } = duplicateKeys(subjectLike);
+  const phoneMatches =
+    phones.length > 0
+      ? sql`(
+          (${leads.buyerJid} NOT LIKE 'web:%'
+            AND regexp_replace(split_part(${leads.buyerJid}, '@', 1), '\\D', '', 'g') IN ${phones})
+          OR regexp_replace(COALESCE(${leads.preferences}->>'phone', ''), '\\D', '', 'g') IN ${phones}
+        )`
+      : sql`false`;
+  // The same steps as normalizeName.
+  const nameMatches = name
+    ? sql`trim(regexp_replace(lower(regexp_replace(normalize(${leadBuyerName}, NFD), '[\\u0300-\\u036f]', '', 'g')), '\\s+', ' ', 'g')) = ${name}`
+    : sql`false`;
+
   const candidates = await db
     .select({
       id: leads.id,
       buyerJid: leads.buyerJid,
       preferences: leads.preferences,
-      buyerName: conversations.buyerName,
+      buyerName: leadBuyerName,
     })
     .from(leads)
     .leftJoin(conversations, eq(conversations.id, leads.conversationId))
     .where(
       and(
-        aggregateRecordPredicate(scope, leads),
+        await visibleLeadsPredicate(scope),
         ne(leads.id, leadId),
         sql`${leads.mergedIntoLeadId} IS NULL`,
+        sql`(${phoneMatches} OR ${nameMatches})`,
       ),
     )
+    // PostgreSQL refuses to order by a constant.
+    .orderBy(...(phones.length > 0 ? [sql`${phoneMatches} DESC`] : []), desc(leads.lastUpdatedAt))
     .limit(200);
 
   const scored = candidates

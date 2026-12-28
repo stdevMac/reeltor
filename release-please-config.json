@@ -28,6 +28,7 @@
         { "type": "json", "path": "apps/worker/package.json", "jsonpath": "$.version" },
         { "type": "generic", "path": "deploy/docker-compose.yml" },
         { "type": "generic", "path": "deploy/.env.example" },
+        { "type": "generic", "path": "deploy/install.sh" },
         { "type": "generic", "path": "render.yaml" },
         { "type": "generic", "path": "deploy/platforms/coolify/docker-compose.yml" },
         { "type": "generic", "path": "deploy/platforms/dokploy/docker-compose.yml" }

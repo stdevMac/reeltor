@@ -972,6 +972,18 @@ describe("generateMarketingPostAction", () => {
       }),
     ).resolves.toEqual({ ok: false, error: "no_photo" });
 
+    await db
+      .insert(listingPhotos)
+      .values({ listingId: emptyListing.id, r2Key: "k.jpg", orderIndex: 0, isPublic: false });
+    await expect(
+      generateMarketingPostAction({
+        listingId: emptyListing.id,
+        template: "just_listed",
+        aspects: ["1x1"],
+        requestId: `req-${rnd()}`,
+      }),
+    ).resolves.toEqual({ ok: false, error: "no_public_photo" });
+
     await expect(
       generateMarketingPostAction({
         listingId: listing.id,
@@ -1260,6 +1272,10 @@ describe("generateMarketingPostAction", () => {
       .from(marketingPosts)
       .where(eq(marketingPosts.id, result.postId));
     expect(post?.heroPhotoR2Key).toBe(`users/${user.id}/living-ai.png`);
+    // Neither the poster nor the carousel slides may use the hidden photo.
+    expect(JSON.stringify([post, mocks.getObjectBuffer.mock.calls])).not.toContain(
+      "private-pool",
+    );
   });
 
   it("reuses an existing touched-up photo without spending touchup credits", async () => {
@@ -1478,7 +1494,7 @@ describe("generateMarketingPostAction", () => {
       expect.objectContaining({
         template: "just_listed",
         addressPublic: "Palermo Soho",
-        amenities: ["balcony", "pool"],
+        amenities: ["Balcony", "Pool"],
       }),
       { providerFailureMode: "throw" },
     );

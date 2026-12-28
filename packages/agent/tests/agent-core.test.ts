@@ -191,7 +191,7 @@ describe('localizeAgentResponse', () => {
     );
     expect(out.actions[0]?.label).toBe('Abrir Configurações');
     expect(out.actions[0]?.href).toBe('/pt-BR/app/settings');
-    expect(out.actions[1]?.label).toBe('Abrir Inbox');
+    expect(out.actions[1]?.label).toBe('Abrir Caixa');
     expect(out.actions[1]?.href).toBe('/pt-BR/app/inbox');
     expect(out.follow_ups[0]).toBe('O que configuro primeiro?');
   });

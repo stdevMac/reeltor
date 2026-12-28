@@ -19,6 +19,7 @@ describe('runLeadDormancySweep', () => {
     expect(notify).toHaveBeenCalledWith({
       userId: 'user-1',
       leadId: 'lead-warn',
+      at: new Date('2026-07-01T12:00:00Z'),
     });
   });
 

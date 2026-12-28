@@ -104,9 +104,10 @@ const labels = {
   cancel: 'Cancel',
 };
 
-function renderForm() {
+function renderForm(defaultValues?: Record<string, unknown>) {
   return render(
     <ListingForm
+      defaultValues={defaultValues as never}
       action={async () => {}}
       labels={labels as never}
       mode="create"
@@ -132,6 +133,20 @@ describe('ListingForm — market default for a market-less agent (L1)', () => {
       container.querySelector<HTMLSelectElement>('select#currency');
     expect(currency).not.toBeNull();
     expect(currency!.value).toBe('ARS');
+  });
+
+  it.each(['PEN', 'CHF'])('keeps an imported %s price in its own currency', (code) => {
+    const { container } = renderForm({ market: 'US', currency: code, priceCents: 45000000 });
+    expect(container.querySelector<HTMLSelectElement>('select#currency')!.value).toBe(code);
+  });
+
+  it('asks for the currency of an imported price that has none', () => {
+    const { container } = renderForm({ market: 'US', priceCents: 45000000 });
+    const currency = container.querySelector<HTMLSelectElement>('select#currency')!;
+    expect(currency.value).toBe('');
+    expect(currency.checkValidity()).toBe(false);
+    fireEvent.change(currency, { target: { value: 'EUR' } });
+    expect(currency.checkValidity()).toBe(true);
   });
 
   it('labels the area field with the AR unit (m²), not ft²', () => {
@@ -229,5 +244,28 @@ describe('ListingForm — create-only photo dropzone', () => {
       />,
     );
     expect(container.textContent).not.toContain('Photos');
+  });
+});
+
+describe('ListingForm: changing the market of a filled form', () => {
+  const field = (container: HTMLElement, id: string) =>
+    container.querySelector<HTMLInputElement>(`#${id}`)!;
+
+  it('shows the stored area in the new unit and keeps the currency of the price', () => {
+    const { container } = renderForm({
+      market: 'US', m2: 80, m2Covered: 70, priceCents: 10_000_000, currency: 'USD',
+    });
+    expect(field(container, 'm2').value).toBe('861');
+    fireEvent.change(field(container, 'market'), { target: { value: 'MX' } });
+    expect(field(container, 'm2').value).toBe('80');
+    expect(field(container, 'm2Covered').value).toBe('70');
+    expect(field(container, 'currency').value).toBe('USD');
+  });
+
+  it('leaves a typed area as it was typed', () => {
+    const { container } = renderForm({ market: 'US', m2: 80 });
+    fireEvent.change(field(container, 'm2'), { target: { value: '95' } });
+    fireEvent.change(field(container, 'market'), { target: { value: 'MX' } });
+    expect(field(container, 'm2').value).toBe('95');
   });
 });

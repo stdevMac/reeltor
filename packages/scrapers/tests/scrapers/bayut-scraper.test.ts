@@ -42,7 +42,7 @@ describe('BayutScraper', () => {
   it('converts the default sqft area to m²', () => {
     const result = BayutScraper.parseHtml(FIXTURE);
     // Bayut's default unit is sqft; 1,100 sqft / 10.7639104 ≈ 102 m².
-    expect(result.m2).toBe(102);
+    expect(result.m2).toBe(102.19);
   });
 
   it('keeps an explicit sqm area as-is', () => {

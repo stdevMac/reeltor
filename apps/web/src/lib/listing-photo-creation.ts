@@ -1,15 +1,19 @@
 import { and, eq, max as drizzleMax } from 'drizzle-orm';
 import {
   actorRecordPredicate,
+  classificationCapForWorkspace,
   consumeWorkspaceUploadIntent,
   db,
   insertOutbox,
   listingPhotos,
   listings,
   lockWorkspaceTransition,
+  reserveClassifications,
   resolveWorkspaceScope,
   WorkspaceMutationViewerError,
 } from '@reeltor/db';
+import { removeStoredPhotoLocation } from '@reeltor/media/photo-location';
+import { isObjectMissing } from '@reeltor/storage-notify/r2';
 
 interface ImportedPhoto {
   r2Key: string;
@@ -38,6 +42,11 @@ export async function attachCreatedListingPhotos(input: {
   ];
 
   for (const candidate of candidates) {
+    // An import can be used again after the listing it first filled was deleted
+    // together with its files. Such a photo would only show as broken.
+    if (candidate.kind === 'imported' && (await isObjectMissing(candidate.r2Key))) {
+      continue;
+    }
     const result = await db.transaction(async (tx) => {
       await lockWorkspaceTransition(tx, input.userId);
       const scope = await resolveWorkspaceScope(input.userId, tx);
@@ -79,20 +88,31 @@ export async function attachCreatedListingPhotos(input: {
         isPublic: true,
       }).returning();
       if (!photo) throw new Error('photo insert returned no row');
-      await insertOutbox(tx, {
-        topic: 'classify-photo',
-        dedupeKey: `classify-photo_${photo.id}`,
-        payload: {
-          photoId: photo.id,
-          userId: input.userId,
-          orgId: listing.orgId,
-          listingId: input.listingId,
-          classificationGeneration: 1,
-        },
+      // An empty monthly pool skips the enqueue: the photo still attaches and
+      // the agent can tag it by hand.
+      const budget = await reserveClassifications(tx, {
+        userId: input.userId,
+        orgId: listing.orgId,
+        count: 1,
+        cap: classificationCapForWorkspace(),
       });
+      if (budget.granted > 0) {
+        await insertOutbox(tx, {
+          topic: 'classify-photo',
+          dedupeKey: `classify-photo_${photo.id}`,
+          payload: {
+            photoId: photo.id,
+            userId: input.userId,
+            orgId: listing.orgId,
+            listingId: input.listingId,
+            classificationGeneration: 1,
+          },
+        });
+      }
       return { ok: true as const };
     });
     if (!result.ok) return { ok: false, attached, reason: result.reason };
+    await removeStoredPhotoLocation(candidate.r2Key);
     attached++;
   }
   return { ok: true, attached };

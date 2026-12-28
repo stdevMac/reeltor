@@ -8,6 +8,7 @@ import {
   listings,
   insertOutbox,
 } from '@reeltor/db';
+import { viewingLabelForBuyer } from '@reeltor/listings';
 
 export async function runViewingReminder(deps: {
   viewingId: string;
@@ -45,18 +46,9 @@ export async function runViewingReminder(deps: {
           .where(eq(conversations.id, v.conversationId))
           .limit(1)
       : [{ buyerLocale: null as string | null }];
-    // The viewing row carries listingId, so `listingLabel: null` was pure
-    // omission: every locale then rendered its label FALLBACK ("your viewing" /
-    // "tu visita" / "sua visita") into a sentence that already says "viewing",
-    // producing "Recordatorio: visita el ... en tu visita." Resolve the real
-    // public address part, exactly like the approve/decline route does.
     const [listing] = v.listingId
-      ? await tx
-          .select({ label: listings.addressPublicPart })
-          .from(listings)
-          .where(eq(listings.id, v.listingId))
-          .limit(1)
-      : [{ label: null as string | null }];
+      ? await tx.select().from(listings).where(eq(listings.id, v.listingId)).limit(1)
+      : [];
     await insertOutbox(tx, {
       topic: 'viewing-notification',
       dedupeKey: `viewing-reminder-delivery_${v.id}`,
@@ -69,7 +61,9 @@ export async function runViewingReminder(deps: {
           conversationId: v.conversationId,
           listingId: v.listingId,
           startAtIso: v.startAt.toISOString(),
-          listingLabel: listing?.label ?? null,
+          listingLabel: listing
+            ? viewingLabelForBuyer(listing, true, convo?.buyerLocale ?? owner?.locale)
+            : null,
           agentTimezone: profile?.timezone ?? null,
           locale: owner?.locale ?? null,
           buyerLocale: convo?.buyerLocale ?? null,
@@ -90,7 +84,11 @@ export async function runViewingReminder(deps: {
             viewingId: v.id,
             buyerName: v.buyerName,
             startAtIso: v.startAt.toISOString(),
-            listingLabel: listing?.label ?? null,
+            listingLabel:
+              listing?.title?.trim() ||
+              listing?.addressPublicPart ||
+              listing?.addressFull ||
+              null,
             agentPersonalJid: `${profile.personalE164.replace(/[^0-9]/g, '')}@s.whatsapp.net`,
             agentTimezone: profile?.timezone ?? null,
             locale: owner?.locale ?? null,

@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const checkUploadedObjectSizeMock = vi.hoisted(() => vi.fn());
-const getOrgContextMock = vi.hoisted(() => vi.fn());
-const checkAndIncrementUsageMock = vi.hoisted(() => vi.fn());
+const countMemberUsageMock = vi.hoisted(() => vi.fn());
 const notifyMemberCapReachedMock = vi.hoisted(() => vi.fn());
 const insertOutboxMock = vi.hoisted(() => vi.fn());
 const lockWorkspaceTransitionMock = vi.hoisted(() => vi.fn());
@@ -62,9 +61,7 @@ vi.mock("@reeltor/db", () => ({
   workspaceOrgId: (scope: { kind: string; orgId?: string }) =>
     scope.kind === "organization" ? scope.orgId : null,
   lockWorkspaceTransition: lockWorkspaceTransitionMock,
-  getOrgContext: getOrgContextMock,
-  checkAndIncrementUsage: checkAndIncrementUsageMock,
-  utcMonthPeriodKey: () => "2026-11",
+  countMemberUsage: countMemberUsageMock,
   notifyMemberCapReached: notifyMemberCapReachedMock,
   insertOutbox: insertOutboxMock,
 }));
@@ -89,8 +86,7 @@ beforeEach(() => {
   insertOutboxMock.mockReset();
   transactionMock.mockClear();
   checkUploadedObjectSizeMock.mockReset();
-  getOrgContextMock.mockReset().mockResolvedValue(null);
-  checkAndIncrementUsageMock.mockReset().mockResolvedValue({ allowed: true });
+  countMemberUsageMock.mockReset().mockResolvedValue({ allowed: true, cap: null });
   notifyMemberCapReachedMock.mockReset().mockResolvedValue(undefined);
   lockWorkspaceTransitionMock.mockReset().mockResolvedValue(undefined);
   resolveWorkspaceScopeMock
@@ -162,7 +158,6 @@ describe("POST /api/videos upload sourcePhotos", () => {
       dedupeKey: "process-video_v1_attempt-current",
       payload: { videoId: "v1", attemptToken: "attempt-current" },
     });
-    expect(checkAndIncrementUsageMock).not.toHaveBeenCalled();
   });
 
   it("enforces member monthlyVideoCap and returns 429 cap_reached without inserting", async () => {
@@ -173,11 +168,7 @@ describe("POST /api/videos upload sourcePhotos", () => {
       actorUserId: "u1",
       role: "agent",
     });
-    getOrgContextMock.mockResolvedValueOnce({
-      org: { id: "org-1", ownerUserId: "owner-1" },
-      membership: { monthlyVideoCap: 5 },
-    });
-    checkAndIncrementUsageMock.mockResolvedValueOnce({ allowed: false });
+    countMemberUsageMock.mockResolvedValueOnce({ allowed: false, cap: 5 });
 
     const res = await POST(
       postReq({
@@ -205,10 +196,6 @@ describe("POST /api/videos upload sourcePhotos", () => {
       actorUserId: "u1",
       role: "agent",
     });
-    getOrgContextMock.mockResolvedValueOnce({
-      org: { id: "org-current", ownerUserId: "owner-1" },
-      membership: { monthlyVideoCap: 10 },
-    });
 
     const res = await POST(
       postReq({
@@ -227,15 +214,8 @@ describe("POST /api/videos upload sourcePhotos", () => {
       "u1",
       transactionExecutor,
     );
-    expect(checkAndIncrementUsageMock).toHaveBeenCalledWith(
-      {
-        ownerUserId: "owner-1",
-        orgId: "org-current",
-        memberUserId: "u1",
-        kind: "video",
-        periodKey: "2026-11",
-        cap: 10,
-      },
+    expect(countMemberUsageMock).toHaveBeenCalledWith(
+      { userId: "u1", orgId: "org-current", kind: "video" },
       transactionExecutor,
     );
     expect(insertValuesMock).toHaveBeenCalledWith(

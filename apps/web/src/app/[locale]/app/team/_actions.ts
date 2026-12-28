@@ -29,6 +29,7 @@ import {
 import { appLink, notifyInvitation } from '@reeltor/storage-notify/notify';
 import { UnauthenticatedError } from '@/lib/ensure-user';
 import { resolveActorOrFail } from '@/lib/action-auth';
+import { notifyViewingsCancelled } from '@/lib/cancel-listing-viewings';
 import { env } from '@/env';
 import { seatCapForOwner } from '@/lib/team-join';
 import { maxTeamMembers } from '@/lib/team-policy';
@@ -485,6 +486,8 @@ export async function removeMemberAction(input: {
       memberUserId: parsed.data.userId,
       actorUserId: user.id,
       targetUserId: parsed.data.reassignToUserId,
+      onViewingsCancelled: (cancelled, tx) =>
+        notifyViewingsCancelled(tx, cancelled, 'agent'),
     });
   } catch (err) {
     if (err instanceof OrgError) return fail(err.code);
@@ -609,6 +612,8 @@ export async function leaveTeamAction(): Promise<ActionResult> {
       orgId,
       memberUserId: user.id,
       actorUserId: user.id,
+      onViewingsCancelled: (cancelled, tx) =>
+        notifyViewingsCancelled(tx, cancelled, 'agent'),
     });
   } catch (err) {
     if (err instanceof OrgError) return fail(err.code);

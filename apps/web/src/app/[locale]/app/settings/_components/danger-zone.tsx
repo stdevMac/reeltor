@@ -13,8 +13,7 @@ import {
 // account" opens a modal that requires the user to type the exact phrase
 //   DELETE <their email>
 // before the destructive button enables. On success the API returns a
-// locale-correct redirect path; on 409 (active subscription) we surface
-// the "cancel first" message inline in the modal.
+// locale-correct redirect path; a 409 says what has to happen first.
 
 type Labels = {
   sectionLabel: string;
@@ -28,7 +27,9 @@ type Labels = {
   cancel: string;
   confirmButton: string;
   deleting: string;
-  errorActiveSubscription: string;
+  errorBusy: string;
+  errorOwnsTeam: string;
+  errorLastAdmin: string;
   errorGeneric: string;
 };
 
@@ -78,7 +79,16 @@ export function DangerZone({
         return;
       }
       if (res.status === 409) {
-        setErr(labels.errorActiveSubscription);
+        const { error } = (await res.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        setErr(
+          error === 'owns_team_with_members'
+            ? labels.errorOwnsTeam
+            : error === 'last_admin'
+              ? labels.errorLastAdmin
+              : labels.errorBusy,
+        );
       } else {
         setErr(labels.errorGeneric);
       }

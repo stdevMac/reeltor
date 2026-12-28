@@ -1,7 +1,7 @@
 /**
  * Human-cadence jitter helper.
  *
- * Extracted from Engine so both the AI-reply path (Engine.handleBuyer) and
+ * Extracted from Engine so both the AI-reply path (Engine.respond) and
  * the agent-initiated first-touch outbound path (wa-runner outbound bridge)
  * use the SAME 1–3s jitter logic. PRODUCT.md: outbound messages should feel
  * attentive but not robotic — never sub-second and never identical pacing.

@@ -13,13 +13,12 @@ import {
   resolveMarket,
   publicListingTitle,
   resolveAgentSlugLookup,
-  workJidToE164,
   getListingPhotoSummaries,
   type PublicListing,
   type MarketCode,
 } from '@reeltor/listings';
 import type { ChatLocale } from '@reeltor/conversation';
-import { agentProfile, whatsappSessions, videos, mediaAiDisclosures, getSetting, db } from '@reeltor/db';
+import { agentProfile, loadWhatsappPairing, videos, mediaAiDisclosures, getSetting, db } from '@reeltor/db';
 import { publicDownload } from '@reeltor/storage-notify/r2';
 import { getInstanceConfig, type VideoEngine } from '@/lib/instance-config';
 import {
@@ -29,6 +28,7 @@ import {
   publicPhotoUrl,
 } from '@/lib/public-cover';
 import { buildWaUrl } from '@/lib/wa-deep-link';
+import { resolvePrimaryAgentUserId } from '@/lib/primary-agent';
 import { publicHostName, publicOrigin, publicProfileUrlAbsolute } from '@/lib/public-url';
 import {
   applyDemoListingLocaleCopy,
@@ -96,6 +96,20 @@ export interface AgentProfilePageData {
 
 const AI_VIDEO_ENGINES = new Set(['veo', 'fal', 'google_veo', 'openrouter']);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The bot of the instance, on the pages of the one agent who gets its messages. */
+export async function telegramBotOf(agentSlug: string | null): Promise<string | null> {
+  const username = agentSlug ? await resolveTelegramBotUsername() : null;
+  if (!username) return null;
+  const receiver = await resolvePrimaryAgentUserId();
+  if (!receiver) return null;
+  const [page] = await db
+    .select({ userId: agentProfile.userId })
+    .from(agentProfile)
+    .where(eq(agentProfile.slug, agentSlug!))
+    .limit(1);
+  return page?.userId === receiver ? username : null;
+}
 
 export async function resolveTelegramBotUsername(): Promise<string | null> {
   let raw: string | undefined;
@@ -409,11 +423,7 @@ export async function loadAgentProfilePage(args: {
   // null and never the personal number). M2: when there is no business number
   // we render NO CTA — a dead "#message-agent" anchor (the old EmptyListings
   // bug) is a broken promise, and a personal-number fallback is a privacy leak.
-  const [waRow] = await db
-    .select({ workJid: whatsappSessions.workJid })
-    .from(whatsappSessions)
-    .where(eq(whatsappSessions.userId, profile.userId));
-  const waPhone = workJidToE164(waRow?.workJid);
+  const { publicE164: waPhone } = await loadWhatsappPairing(profile.userId);
   // Demo hub lives at /demo (not /u/reeltor-demo, which intentionally hides
   // isDemo listings and shows an empty storefront to buyers).
   const waProfileUrl = args.includeDemo
@@ -474,7 +484,7 @@ export async function loadAgentProfilePage(args: {
     }
   }
 
-  const telegramUsername = args.includeDemo ? null : await resolveTelegramBotUsername();
+  const telegramUsername = args.includeDemo ? null : await telegramBotOf(args.slug);
   const telegramHref = telegramUsername ? buildTelegramDeepLink(telegramUsername) : null;
 
   return {
@@ -582,22 +592,17 @@ export async function loadListingDetailPage(args: {
   // sets skip so isDemo rows never hit the track endpoint.
   const isOwnerView = !!sessionUserId && sessionUserId === agent.userId;
 
-  // Resolve R2 keys to browser-fetchable URLs. publicDownload returns the
-  // local /api/dev-asset/ URL when R2 is unconfigured (dev/audit) and a
-  // signed Cloudflare URL in production — same contract either way.
-  // `url` stays the full-size object (lightbox, JSON-LD, video poster); the
-  // strip and hero go through the resizing endpoint.
-  let photos: GalleryPhoto[] = await Promise.all(
-    rawPhotos.map(async (p) => ({
-      id: p.id,
-      url: await publicDownload(p.r2Key, 3600),
-      thumbUrl: publicPhotoUrl(listing.id, p.id, p.r2Key, 160),
-      heroSrcSet: publicPhotoSrcSet(listing.id, p.id, p.r2Key),
-      caption: p.caption,
-      roomTag: p.roomTag,
-      isAiEnhanced: p.isAiEnhanced,
-    })),
-  );
+  // Always through the resizing endpoint: originals are multi-MB and may carry
+  // the GPS position of a hidden address.
+  let photos: GalleryPhoto[] = rawPhotos.map((p) => ({
+    id: p.id,
+    url: publicPhotoUrl(listing.id, p.id, p.r2Key, 1600),
+    thumbUrl: publicPhotoUrl(listing.id, p.id, p.r2Key, 160),
+    heroSrcSet: publicPhotoSrcSet(listing.id, p.id, p.r2Key),
+    caption: p.caption,
+    roomTag: p.roomTag,
+    isAiEnhanced: p.isAiEnhanced,
+  }));
 
   // Demo detail: DB photo rows can be empty while catalogue assets remain on
   // the public CDN. Fall back so the flagship showcase never ships without a
@@ -672,13 +677,12 @@ export async function loadListingDetailPage(args: {
   // WhatsApp (the AI's paired number, from whatsapp_sessions workJid) — never
   // the personal line. Mirrors getListingByPublicSlug. We still read the
   // workspace-default market from the profile in the same query.
-  const [waRow] = await db
-    .select({ market: agentProfile.market, workJid: whatsappSessions.workJid })
+  const [agentRow] = await db
+    .select({ market: agentProfile.market })
     .from(agentProfile)
-    .leftJoin(whatsappSessions, eq(whatsappSessions.userId, agentProfile.userId))
     .where(eq(agentProfile.userId, agent.userId));
-  const waPhone = workJidToE164(waRow?.workJid);
-  const workspaceMarket = (waRow?.market as MarketCode | null | undefined) ?? null;
+  const { publicE164: waPhone } = await loadWhatsappPairing(agent.userId);
+  const workspaceMarket = (agentRow?.market as MarketCode | null | undefined) ?? null;
   const marketProfile = getMarketProfile(
     resolveMarket(listing.market as MarketCode | null, workspaceMarket),
   );
@@ -707,7 +711,7 @@ export async function loadListingDetailPage(args: {
 
   const [isAiVideo, telegramUsername, otherActiveListings] = await Promise.all([
     readyVideo ? resolveIsAiVideo(readyVideo) : Promise.resolve(false),
-    includeDemo ? Promise.resolve(null) : resolveTelegramBotUsername(),
+    includeDemo ? Promise.resolve(null) : telegramBotOf(slug),
     includeDemo
       ? Promise.resolve([])
       : loadOtherActiveListings({

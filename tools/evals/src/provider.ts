@@ -12,7 +12,6 @@ import {
   buildPrompt,
   replyAdmitsMissingAskedFact,
   replyHasUngroundedSignificantNumber,
-  replyLeaksPrivateNotes,
   replyMakesUnsupportedPropertyClaim,
   rewritePetPolicyAnswerWithoutEscalation,
   rewriteRentalIncomeAnswerWithoutDerivedAmount,
@@ -44,6 +43,7 @@ export interface CaseVars {
   history: string;
   buyerMessage: string;
   listingBlock: string;
+  /** What the agent wrote for themselves. Never sent to the model. */
   internalNotes?: string;
   escalationOptional?: boolean | string;
   rentalRequisitos?: string;
@@ -168,7 +168,6 @@ export async function runCase(
       title: 'Test listing',
       status: 'active',
       publicSummary: vars.listingBlock,
-      privateNotes: vars.internalNotes ?? null,
       rentalRequisitos: vars.rentalRequisitos ? String(vars.rentalRequisitos) : null,
     },
     history,
@@ -263,20 +262,6 @@ export async function runCase(
         mustEscalate: false,
         escalationReason: null,
         sendPhotos: false,
-      };
-    }
-    if (replyLeaksPrivateNotes(decision.answer ?? '', vars.internalNotes ?? null, publicText)) {
-      return {
-        decision: {
-          ...decision,
-          answer: null,
-          mustEscalate: true,
-          escalationReason: 'private_notes_leak',
-          sendPhotos: false,
-        } as unknown as Record<string, unknown>,
-        malformed: false,
-        raw,
-        meta,
       };
     }
     if (vars.channel === 'web' && decision.mustEscalate && !decision.answer) {

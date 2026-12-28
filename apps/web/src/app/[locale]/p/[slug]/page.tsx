@@ -1,3 +1,4 @@
+import { amenityLabels } from '@reeltor/i18n';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import ReactDOM from 'react-dom';
@@ -33,7 +34,7 @@ import {
   buildTelegramDeepLink,
   loadOtherActiveListings,
   resolveIsAiVideo,
-  resolveTelegramBotUsername,
+  telegramBotOf,
 } from '@/lib/public-page-loaders';
 // Reuse the canonical-route JSON-LD emitter so the short-URL /p page ships the
 // same schema.org RealEstateListing block (price/beds/baths rich card). It was
@@ -97,7 +98,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     fallbackTitle: safeTitle,
   });
   const price = listing.priceCents
-    ? formatPrice(listing.priceCents, listing.currency ?? 'USD', locale)
+    ? formatPrice(listing.priceCents, listing.currency, locale, listing.operationType)
     : null;
   const title = price ? `${headline} · ${price}` : headline;
   const description = listing.descriptionLong?.slice(0, 150) ?? title;
@@ -160,7 +161,7 @@ export default async function PublicListingShortPage({ params }: Props) {
   const [video, rawPhotos, telegramUsername, otherListings] = await Promise.all([
     getReadyVideoForListing(listing.id),
     listPublicListingPhotosById(listing.id),
-    resolveTelegramBotUsername().catch(() => null),
+    telegramBotOf(listing.agentSlug).catch(() => null),
     loadOtherActiveListings({
       agentSlug: listing.agentSlug,
       excludeListingId: listing.id,
@@ -176,20 +177,17 @@ export default async function PublicListingShortPage({ params }: Props) {
     ? await resolveIsAiVideo(video, instance.capabilities.videoEngine)
     : false;
 
-  // Full-size presigned URL stays for JSON-LD, the video poster and the
-  // lightbox fallback; every rendered tile goes through the public photo
-  // resizer (WebP, 480/960/1600) so the page stops shipping multi-MB JPEGs.
-  const photos: GalleryPhoto[] = await Promise.all(
-    rawPhotos.map(async (p) => ({
-      id: p.id,
-      url: await publicDownload(p.r2Key, 3600),
-      thumbUrl: publicPhotoUrl(listing.id, p.id, p.r2Key, 480),
-      srcSet: publicPhotoSrcSet(listing.id, p.id, p.r2Key),
-      caption: p.caption,
-      roomTag: p.roomTag,
-      isAiEnhanced: p.isAiEnhanced,
-    })),
-  );
+  // Always through the public photo resizer (WebP, 480/960/1600): originals are
+  // multi-MB and may carry the GPS position of a hidden address.
+  const photos: GalleryPhoto[] = rawPhotos.map((p) => ({
+    id: p.id,
+    url: publicPhotoUrl(listing.id, p.id, p.r2Key, 1600),
+    thumbUrl: publicPhotoUrl(listing.id, p.id, p.r2Key, 480),
+    srcSet: publicPhotoSrcSet(listing.id, p.id, p.r2Key),
+    caption: p.caption,
+    roomTag: p.roomTag,
+    isAiEnhanced: p.isAiEnhanced,
+  }));
 
   // Presign video R2 key. A presign failure must degrade to "no video" (the
   // page still renders — photos, details, agent card) instead of 500-ing the
@@ -567,7 +565,7 @@ export default async function PublicListingShortPage({ params }: Props) {
                   </h2>
                 )}
                 {listing.descriptionLong && (
-                  <p className="mt-3 max-w-[60ch] text-balance text-base leading-relaxed text-neutral-200">
+                  <p className="mt-3 max-w-[60ch] whitespace-pre-line text-base leading-relaxed text-neutral-200">
                     {listing.descriptionLong}
                   </p>
                 )}
@@ -581,7 +579,7 @@ export default async function PublicListingShortPage({ params }: Props) {
                   {t('amenities')}
                 </h2>
                 <div className="flex flex-wrap gap-2">
-                  {listing.amenities.map((a) => (
+                  {amenityLabels(listing.amenities, locale).map((a) => (
                     <span
                       key={a}
                       className="rounded-md border border-white/[0.08] bg-surface-elevated px-3 py-1.5 text-sm text-neutral-200"
@@ -846,13 +844,13 @@ export default async function PublicListingShortPage({ params }: Props) {
         {/* ── More properties from this agent ── */}
         {otherListings.length > 0 && (
           <section className="mt-12 border-t border-white/[0.08] pt-8" data-testid="more-from-agent">
-            <div className="flex items-baseline justify-between gap-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <h2 className="font-display text-xl font-semibold tracking-tight text-neutral-50">
                 {tPublic('moreFromAgent', { agent: listing.agentDisplayName })}
               </h2>
               <Link
                 href={agentProfilePath}
-                className="shrink-0 text-sm font-medium text-sand-200 underline-offset-4 hover:text-sand-100 hover:underline"
+                className="text-sm font-medium text-sand-200 underline-offset-4 hover:text-sand-100 hover:underline"
               >
                 {tPublic('seeAgentActiveListings', {
                   agent: listing.agentDisplayName,
@@ -908,7 +906,7 @@ export default async function PublicListingShortPage({ params }: Props) {
                         )}
                         {other.priceCents !== null && (
                           <div className="mt-auto pt-3 font-display text-lg font-semibold tabular-nums text-sand-200">
-                            {formatPrice(other.priceCents, other.currency ?? 'USD', locale)}
+                            {formatPrice(other.priceCents, other.currency, locale, other.operationType)}
                           </div>
                         )}
                       </div>
@@ -930,10 +928,11 @@ export default async function PublicListingShortPage({ params }: Props) {
             year: new Date().getFullYear(),
             brand,
           })}
-          disclosure={tPublic('disclosure', {
-            agent: listing.agentDisplayName,
-            brand,
-          })}
+          disclosure={
+            (listing.agentWebChatAiEnabled ?? true) && instance.capabilities.ai
+              ? tPublic('disclosure', { agent: listing.agentDisplayName, brand })
+              : undefined
+          }
           className="pb-32 md:pb-8"
           legal={publicFooterLegal(locale, {
             terms: tPublic('footer.terms'),
@@ -947,10 +946,10 @@ export default async function PublicListingShortPage({ params }: Props) {
         <div
           data-cookie-consent-avoid-bottom="true"
           data-testid="listing-mobile-cta"
-          className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-white/[0.08] bg-canvas/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-white/[0.08] bg-canvas/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
         >
           {priceText && (
-            <div className="min-w-0 shrink">
+            <div className="min-w-0 max-w-full">
               <div className="truncate font-display text-base font-semibold tabular-nums tracking-tight text-sand-200">
                 {priceText}
               </div>
@@ -959,11 +958,13 @@ export default async function PublicListingShortPage({ params }: Props) {
               )}
             </div>
           )}
+          {/* On a narrow phone the buttons take a line of their own. */}
+          <div className="flex min-w-0 flex-1 basis-60 items-stretch gap-2">
           {showSeeAgentActiveCta ? (
             <Link
               href={agentProfilePath}
               data-testid="mobile-sold-see-agent-cta"
-              className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full bg-sand-200 px-4 text-center text-sm font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+              className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-full bg-sand-200 px-3 py-1.5 text-center leading-tight text-sm font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
             >
               {tPublic('seeAgentActiveListings', {
                 agent: listing.agentDisplayName,
@@ -975,7 +976,7 @@ export default async function PublicListingShortPage({ params }: Props) {
                 <TrackedWhatsAppLink
                   href={waUrl}
                   listingId={listing.id}
-                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                  className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-[#15803d] px-3 py-1.5 text-center leading-tight text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
                 >
                   <WhatsAppGlyph />
                   {t('sendMessage')}
@@ -985,13 +986,13 @@ export default async function PublicListingShortPage({ params }: Props) {
                   listingId={listing.id}
                   label={t('chat.bubble')}
                   data-testid="mobile-open-chat-cta"
-                  className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-sand-200 px-4 text-sm font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                  className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-sand-200 px-3 py-1.5 text-center leading-tight text-sm font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
                 />
               ) : null}
               {listing.acceptsViewings && isActiveListing ? (
                 <Link
                   href={`/${locale}/p/${slug}/book`}
-                  className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-semibold text-neutral-100 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                  className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-3 py-1.5 text-center leading-tight text-sm font-semibold text-neutral-100 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
                 >
                   {tBooking('bookViewing')}
                 </Link>
@@ -1000,13 +1001,14 @@ export default async function PublicListingShortPage({ params }: Props) {
                   href={telegramUrl}
                   target="_blank"
                   rel="noopener"
-                  className="inline-flex min-h-11 items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-semibold text-neutral-100 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                  className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-3 py-1.5 text-center leading-tight text-sm font-semibold text-neutral-100 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
                 >
                   {tPublic('telegramCta.label')}
                 </a>
               ) : null}
             </>
           )}
+          </div>
         </div>
       )}
       {/* VIS-01: hide chat when listing is not active (sold/rented still visible
@@ -1024,7 +1026,7 @@ export default async function PublicListingShortPage({ params }: Props) {
           labels={{
             bubble: t('chat.bubble'),
             close: t('chat.close'),
-            greeting: (listing.agentWebChatAiEnabled ?? true)
+            greeting: (listing.agentWebChatAiEnabled ?? true) && instance.capabilities.ai
               ? t('chat.greeting', { agent: listing.agentDisplayName })
               : t('chat.greetingAiOff', { agent: listing.agentDisplayName }),
             placeholder: t('chat.placeholder'),

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const assertNotViewerMock = vi.hoisted(() => vi.fn());
-const selectWhere = vi.hoisted(() => vi.fn());
+const workNumber = vi.hoisted(() => ({ jid: null as string | null }));
 const ViewerReadOnlyError = vi.hoisted(
   () =>
     class ViewerReadOnlyError extends Error {
@@ -31,18 +31,10 @@ vi.mock('@reeltor/listings', async (importOriginal) => {
     updatePersonalWhatsappNumber: vi.fn().mockResolvedValue(1),
   };
 });
-// H7: the action loads the connected business display number to refuse a
-// personal number that would collapse escalations to email-only.
+// H7: the action refuses a personal number that is the one buyers write to.
 vi.mock('@reeltor/db', () => ({
-  db: {
-    select: () => ({ from: () => ({ where: selectWhere }) }),
-  },
-  whatsappSessions: { userId: 'user_id', displayPhoneNumber: 'display_phone_number' },
+  loadWhatsappPairing: async () => ({ ownJid: workNumber.jid }),
 }));
-vi.mock('drizzle-orm', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('drizzle-orm')>();
-  return { ...actual, eq: vi.fn(actual.eq) };
-});
 vi.mock('@/lib/funnel-events', () => ({
   recordFunnelEventOnce: vi.fn().mockResolvedValue(undefined),
 }));
@@ -67,7 +59,7 @@ describe('savePersonalWhatsappNumberAction', () => {
     vi.mocked(redirect).mockClear();
     vi.mocked(revalidatePath).mockClear();
     // No connected business number by default — distinctness check is a no-op.
-    selectWhere.mockReset().mockResolvedValue([]);
+    workNumber.jid = null;
   });
 
   it('bounces a read-only viewer to numberError=viewer_read_only without writing', async () => {
@@ -133,28 +125,15 @@ describe('savePersonalWhatsappNumberAction', () => {
   // (pickEscalationTarget sameNumberMode=true). Refuse the save so the agent
   // cannot silently degrade the headline handoff channel.
   it('rejects a personal number equal to the connected business number (H7)', async () => {
-    selectWhere.mockResolvedValueOnce([
-      { displayPhoneNumber: '+5491133334444', workJid: '5491133334444@s.whatsapp.net' },
-    ]);
+    workNumber.jid = '5491133334444@s.whatsapp.net';
     await savePersonalWhatsappNumberAction('en', form('+5491133334444'));
     expect(updatePersonalWhatsappNumber).not.toHaveBeenCalled();
     expect(revalidatePath).not.toHaveBeenCalled();
     expect(redirect).toHaveBeenCalledWith('/en/app/whatsapp?numberError=same_number');
   });
 
-  it('rejects when personal matches business digits ignoring formatting (H7)', async () => {
-    selectWhere.mockResolvedValueOnce([
-      { displayPhoneNumber: '+54 9 11 3333-4444', workJid: null },
-    ]);
-    await savePersonalWhatsappNumberAction('en', form('+5491133334444'));
-    expect(updatePersonalWhatsappNumber).not.toHaveBeenCalled();
-    expect(redirect).toHaveBeenCalledWith('/en/app/whatsapp?numberError=same_number');
-  });
-
   it('allows a personal number that differs from the connected business number', async () => {
-    selectWhere.mockResolvedValueOnce([
-      { displayPhoneNumber: '+5491100000000', workJid: '5491100000000@s.whatsapp.net' },
-    ]);
+    workNumber.jid = '5491100000000@s.whatsapp.net';
     await savePersonalWhatsappNumberAction('en', form('+5491133334444'));
     expect(updatePersonalWhatsappNumber).toHaveBeenCalledWith('u1', '+5491133334444');
     expect(redirect).toHaveBeenCalledWith('/en/app/whatsapp?numberSaved=1');

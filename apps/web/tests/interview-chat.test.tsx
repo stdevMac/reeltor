@@ -26,7 +26,6 @@ function setup(action = vi.fn(async () => ({ ok: true }))) {
         userId="test-user"
         initial={null}
         labels={labels as never}
-        marketDetectedLabel="Detected: {market}"
         marketLabels={{
           AR: 'Argentina (AR)',
           BR: 'Brazil (BR)',
@@ -126,7 +125,7 @@ describe('InterviewChat (Task 8)', () => {
     }));
   });
 
-  it('confirms the inferred market after the city step', async () => {
+  it('proposes a country after the city step', async () => {
     setup();
 
     fireEvent.change(screen.getByRole('textbox', { name: labels.nameLabel }), { target: { value: 'Lucia' } });
@@ -138,6 +137,7 @@ describe('InterviewChat (Task 8)', () => {
     fireEvent.change(await screen.findByRole('textbox', { name: labels.cityLabel }), { target: { value: 'Buenos Aires' } });
     fireEvent.click(screen.getByText(labels.next));
 
-    expect(await screen.findByText('Detected: Argentina (AR)')).toBeTruthy();
+    const country = await screen.findByRole('combobox', { name: /Country/ });
+    expect((country as HTMLSelectElement).value).toBe('AR');
   });
 });

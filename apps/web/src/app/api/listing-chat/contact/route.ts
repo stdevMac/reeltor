@@ -1,26 +1,31 @@
+import { getInstanceConfig } from '@/lib/instance-config';
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import {
-  AssignedRecordCollisionError,
   agentProfile,
   conversations,
   db,
   listings,
   messages,
-  users,
 } from '@reeltor/db';
-import { isChatLocale } from '@reeltor/conversation';
+import { fillNames, isChatLocale } from '@reeltor/conversation';
 import {
   excludeSamplesAndDrafts,
+  knownMarket,
   promoteWebChatConversation,
 } from '@reeltor/listings';
 import { getMessages } from '@reeltor/i18n';
 import { notifyLeadArrived } from '@reeltor/storage-notify/notify';
 import { checkRateLimit, clientIpFromHeaders } from '@/lib/rate-limit';
+import {
+  capturedPhone,
+  maybeNotifyEscalation,
+} from '@/lib/listing-chat-agent-alert';
 import { maybeCelebrateFirstLead, pickLeadLocale } from '@/lib/first-lead';
 import { normalizePhoneE164 } from '@/lib/normalize-phone';
-import { chatToCatalogLocale } from '@/lib/chat-locale';
+import { loadThreadAgent } from '@/lib/thread-agent';
+import { chatToCatalogLocale, pageToChatLocale } from '@/lib/chat-locale';
 import { env } from '@/env';
 
 // In-chat contact capture: the capture card posts name + WhatsApp here so the
@@ -73,14 +78,11 @@ export async function POST(req: NextRequest) {
       listingId: listings.id,
       listingUserId: listings.userId,
       listingOrgId: listings.orgId,
+      listingMarket: listings.market,
       agentMarket: agentProfile.market,
-      agentDisplayName: agentProfile.displayName,
-      agentEmail: users.email,
-      agentLocale: users.locale,
     })
     .from(listings)
     .innerJoin(agentProfile, eq(agentProfile.userId, listings.userId))
-    .innerJoin(users, eq(users.id, listings.userId))
     .where(
       and(
         parsed.data.listingId
@@ -111,10 +113,13 @@ export async function POST(req: NextRequest) {
     .from(conversations)
     .where(
       and(
-        eq(conversations.userId, row.listingUserId),
         eq(conversations.listingId, row.listingId),
+        // In a team a teammate may have this thread by now.
         row.listingOrgId === null
-          ? sql`${conversations.orgId} IS NULL`
+          ? and(
+              eq(conversations.userId, row.listingUserId),
+              sql`${conversations.orgId} IS NULL`,
+            )
           : eq(conversations.orgId, row.listingOrgId),
         eq(conversations.buyerJid, `web:${sessionId}`),
       ),
@@ -146,71 +151,105 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
 
-  const phoneE164 = normalizePhoneE164(phone, row.agentMarket);
+  const phoneE164 = normalizePhoneE164(
+    phone,
+    knownMarket(row.listingMarket, row.agentMarket),
+  );
   if (!phoneE164) {
     return NextResponse.json({ error: 'invalid_phone' }, { status: 400 });
   }
 
-  let promotion;
-  try {
-    promotion = await promoteWebChatConversation({
+  const agent = await loadThreadAgent(conv.userId);
+  const previousPhone = await capturedPhone(conv.id);
+  const promotion = await promoteWebChatConversation({
     conversationId: conv.id,
     name,
     phoneE164,
+    replacePhone: true,
   });
-  } catch (err) {
-    if (err instanceof AssignedRecordCollisionError) {
-      return NextResponse.json(
-        { error: 'contact_assigned_to_another_agent' },
-        { status: 409 },
-      );
-    }
-    throw err;
-  }
 
-  const pageLocale = parsed.data.locale?.slice(0, 2);
-  const chatLocale = isChatLocale(conv.buyerLocale)
+  const [lastInbound] = await db
+    .select({ bodyText: messages.bodyText })
+    .from(messages)
+    .where(
+      and(eq(messages.conversationId, conv.id), eq(messages.direction, 'in')),
+    )
+    .orderBy(desc(messages.createdAt))
+    .limit(1);
+
+  const [lastAnswer] = await db
+    .select({ aiMeta: messages.aiMeta })
+    .from(messages)
+    .where(and(eq(messages.conversationId, conv.id), eq(messages.direction, 'out')))
+    .orderBy(desc(messages.createdAt))
+    .limit(1);
+  const justBooked = (lastAnswer?.aiMeta as { booked?: boolean } | null)?.booked === true;
+
+  const buyerLocale = isChatLocale(conv.buyerLocale)
     ? conv.buyerLocale
-    : isChatLocale(pageLocale)
-      ? pageLocale
-      : 'es';
-  const ackText = getMessages(
-    chatToCatalogLocale(chatLocale),
-  ).ai.webContactAck.replace('{agent}', row.agentDisplayName);
+    : pageToChatLocale(parsed.data.locale);
+  const chatLocale = buyerLocale ?? 'es';
+  const { ai } = getMessages(chatToCatalogLocale(chatLocale));
+  const answersHere =
+    agent.webChatAiEnabled && (await getInstanceConfig()).capabilities.ai;
+  const ackText = fillNames(
+    answersHere ? ai.webContactAck : ai.webContactAckAiOff,
+    { agent: agent.displayName },
+  );
 
   // Persist the confirmation so the thread the agent opens shows what the
   // buyer was told. Canned text, no LLM call — no message credit is spent.
-  await db.insert(messages).values({
-    conversationId: conv.id,
-    direction: 'out',
-    senderJid: null,
-    bodyText: ackText,
-    aiMeta: { source: 'web_chat', contactCapture: true },
-  });
+  const now = new Date();
+  await db.insert(messages).values([
+    // The details as the buyer typed them: the agent needs them in the thread
+    // even when the lead belongs to a teammate or the number was corrected.
+    {
+      conversationId: conv.id,
+      direction: 'in',
+      senderJid: `web:${sessionId}`,
+      bodyText: `${name} · ${phoneE164}`,
+      aiMeta: { source: 'web_chat', contactCapture: true, phoneE164 },
+      createdAt: now,
+    },
+    {
+      conversationId: conv.id,
+      direction: 'out',
+      senderJid: null,
+      bodyText: ackText,
+      aiMeta: {
+        source: 'web_chat',
+        contactCapture: true,
+        // A booked visit waits in the agenda, not for a reply.
+        ...(!justBooked && { passedOn: true }),
+      },
+      createdAt: new Date(now.getTime() + 1),
+    },
+  ]);
   await db
     .update(conversations)
-    .set({ lastMessageAt: new Date() })
+    .set({
+      lastMessageAt: new Date(),
+      ...(buyerLocale ? { buyerLocale } : {}),
+      // For the reminder about a question left open.
+      ...(!justBooked && {
+        lastEscalatedAt: now,
+        escalationPingCount: 0,
+        escalationLastPingAt: null,
+      }),
+    })
     .where(eq(conversations.id, conv.id));
 
-  // Only the FIRST promotion notifies (idempotent retries stay quiet). The
+  // The FIRST promotion notifies, then only a changed number (idempotent
+  // retries stay quiet). The
   // email carries the buyer's last actual question so the agent can answer it
   // straight from WhatsApp without asking "what did you want to know?".
   if (promotion.promoted) {
-    const [lastInbound] = await db
-      .select({ bodyText: messages.bodyText })
-      .from(messages)
-      .where(
-        and(eq(messages.conversationId, conv.id), eq(messages.direction, 'in')),
-      )
-      .orderBy(desc(messages.createdAt))
-      .limit(1);
-
     // PUB-05: agent email locale is users.locale, not languages[0].
-    const threadLocale = pickLeadLocale(row.agentLocale);
+    const threadLocale = pickLeadLocale(agent.locale);
     try {
       await notifyLeadArrived({
-        to: row.agentEmail,
-        agentDisplayName: row.agentDisplayName,
+        to: agent.email,
+        agentDisplayName: agent.displayName,
         agentLocale: threadLocale,
         buyerName: name,
         bodyPreview: lastInbound?.bodyText ?? '',
@@ -225,6 +264,20 @@ export async function POST(req: NextRequest) {
       listingId: conv.listingId,
       buyerName: name,
       locale: threadLocale,
+    });
+  } else if (previousPhone !== phoneE164) {
+    const threadLocale = pickLeadLocale(agent.locale);
+    await maybeNotifyEscalation({
+      agentUserId: agent.userId,
+      conversationId: conv.id,
+      to: agent.email,
+      agentDisplayName: agent.displayName,
+      agentLocale: threadLocale,
+      buyerName: name,
+      said: null,
+      note: `${name} · ${phoneE164}`,
+      inboxHref: `${env.APP_URL}/${threadLocale}/app/inbox/${conv.id}`,
+      phoneChanged: true,
     });
   }
 

@@ -12,8 +12,8 @@ import {
 } from '@reeltor/listings';
 import { sourceToMarket } from '@reeltor/scrapers';
 import type { AgentFocus } from '@reeltor/db';
-import type { MarketCode } from '@reeltor/listings';
-import { inferMarketFromCityOrLocale } from '@/lib/market-inference';
+import { MARKET_CODES, type MarketCode } from '@reeltor/listings/markets';
+import { guessMarket } from '@/lib/market-inference';
 import { interviewListingUrlSchema } from './_listing-url';
 import { phonesMatch } from '@/app/[locale]/app/settings/schema';
 import { getPairedWorkPhone } from '@/lib/paired-work-phone';
@@ -28,6 +28,8 @@ export interface InterviewInput {
   focus: AgentFocus;
   specialty?: string;
   city: string;
+  /** The country shown to the agent, who could change it. */
+  market?: MarketCode;
   languages: string[];
   personalWhatsappE164?: string | null;
   listingUrl?: string;
@@ -69,6 +71,7 @@ const schema = z.object({
     (value) => (typeof value === 'string' ? value.trim() : ''),
     z.union([z.literal(''), z.string().regex(PHONE_RE, { message: 'invalid_phone' })]),
   ),
+  market: z.enum(MARKET_CODES).optional(),
   listingUrl: interviewListingUrlSchema,
   locale: z.string(),
   aiName: z
@@ -165,12 +168,11 @@ export async function runInterview(input: InterviewInput): Promise<InterviewResu
   const languages = parsed.languages.filter((l) => ALLOWED_LOCALES.has(l));
   if (languages.length === 0) languages.push(localeLanguage(parsed.locale));
 
-  // Market: prefer the pasted-listing host, else a recognizable city, else the
-  // page locale. This keeps English-language agents in Buenos Aires/Sao Paulo
-  // from being silently grounded as US workspaces.
-  let market: MarketCode = inferMarketFromCityOrLocale(parsed.city, parsed.locale);
+  // The one the agent saw and could change. Only a caller that sends none gets
+  // a guess: the pasted listing's site, else the city, else the page language.
+  let market: MarketCode = parsed.market ?? guessMarket(parsed.city, parsed.locale);
   const url = parsed.listingUrl || undefined;
-  if (url) {
+  if (url && !parsed.market) {
     const detected = await detectSource(url);
     if (detected) {
       const fromSource = sourceToMarket(detected.source, url);

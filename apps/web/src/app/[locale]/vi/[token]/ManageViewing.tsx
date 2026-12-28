@@ -11,6 +11,7 @@ import {
 import { LISTING_CARD, LISTING_EYEBROW } from '@/components/public/listing-chrome';
 
 export function ManageViewing(props: {
+  viewingId: string;
   token: string;
   /** Whether the agent has confirmed yet. */
   statusText?: string;
@@ -106,6 +107,8 @@ export function ManageViewing(props: {
           startAtIso: props.startAtIso,
           endAtIso: props.endAtIso,
           location: props.listingLabel,
+          // The booking page's: the calendar updates that event.
+          uid: `viewing-${props.viewingId}@calendar`,
         }
       : null;
   const googleCalendarHref = calendarInput

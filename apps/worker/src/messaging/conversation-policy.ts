@@ -2,9 +2,13 @@ import {
   buildDisambiguation,
   detectHumanIntent,
   detectInventoryIntent,
+  asksForMediaFirst,
+  detectViewingIntent,
   shouldDeferViewingShortCircuit,
   detectOptOut,
   detectOptOutLocale,
+  detectVisitChange,
+  isBareCancel,
   detectVideoIntent,
   handleInbound,
   isNoneOfTheseReply,
@@ -21,7 +25,8 @@ import { mergeQualificationQuestions, type MarketCode } from '@reeltor/listings'
 import { parseBusinessHours } from '@reeltor/db';
 import { getMessages, type Locale } from '@reeltor/i18n';
 import { formatFirstContactPrefix } from './formatter';
-import type { EscalationPolicy, PolicyDecision } from './policy';
+import { rosterLabels, type ActiveListingSummary } from './listing-anchor';
+import type { EscalationPolicy, PolicyDecision, SentMeta } from './policy';
 
 type ChatLocale = 'es' | 'en' | 'pt';
 
@@ -35,6 +40,16 @@ function catalogToChatLocale(locale: Locale): ChatLocale {
   if (locale === 'es-AR') return 'es';
   if (locale === 'pt-BR') return 'pt';
   return 'en';
+}
+
+/** What became of a request to visit another listing than the thread's. */
+export interface FollowedListing {
+  /** They want to visit the listing the thread is about now. */
+  moved: boolean;
+  /** It could be any of these. */
+  unclear?: ActiveListingSummary[];
+  /** None of those we asked about. */
+  none?: boolean;
 }
 
 export interface ConversationContext {
@@ -103,11 +118,21 @@ export interface ConversationHandlerPolicyOptions {
   escalationLlm?: LlmClient;
   lookup: ConversationLookup;
   confidenceThreshold?: number;
+  /** The buyer has a visit ahead. */
+  hasVisitAhead?: (buyerJid: string) => Promise<boolean>;
+  /** Visit times wait for their pick. */
+  timesOffered?: (conversationId: string, listingId: string) => Promise<boolean>;
   /** Loads the disambiguation roster when the conversation isn't anchored and the
    *  agent has >1 active listing. Returns null when disambiguation doesn't apply. */
   loadDisambiguation?: (
     buyerJid: string,
-  ) => Promise<{ locale: ChatLocale; listings: { label: string }[] } | null>;
+  ) => Promise<{
+    locale: ChatLocale;
+    listings: { id: string; label: string }[];
+    /** How many the buyer can pick from, when they were asked already. */
+    asked: number | null;
+    autonomyLevel?: 'auto' | 'suggest';
+  } | null>;
   /**
    * Loads buyer-safe portfolio candidates for an inventory-intent turn. Returns
    * [] or null to keep today's single-listing behaviour. Called ONLY when
@@ -129,13 +154,25 @@ export interface ConversationHandlerPolicyOptions {
    *  composition layer can feed the escalation-rate monitor + malformed alert.
    *  Errors in the hook are swallowed — observability must never break replies. */
   onDecision?: (decision: PolicyDecision) => void;
+  /**
+   * "Quiero visitar la de Belgrano" in a thread about another listing: move the
+   * thread to the one they name.
+   */
+  followNamedListing?: (buyerJid: string, ownWords: string) => Promise<FollowedListing>;
   /** Proactive in-chat viewing booking. Resolved per-call with the conversation's
    *  locale. Returns an answer to short-circuit the LLM, or null to defer. */
   decideViewing?: (args: {
     userId: string; buyerJid: string; conversationId: string; listingId: string | null;
     text: string; locale: ChatLocale;
+    /** They named the listing they want to visit. */
+    wantsToVisit: boolean;
   }) => Promise<
-    | { kind: 'answer'; text: string }
+    | {
+        kind: 'answer';
+        text: string;
+        sentMeta?: SentMeta;
+        settled?: boolean;
+      }
     | { kind: 'escalate'; reason?: string; text?: string }
     | null
   >;
@@ -149,9 +186,11 @@ export class ConversationHandlerPolicy implements EscalationPolicy {
   async decide({
     buyerJid,
     text,
+    ownWords = text,
   }: {
     buyerJid: string;
     text: string;
+    ownWords?: string;
   }): Promise<PolicyDecision> {
     // Opt-out is honored BEFORE any listing resolution, and is DB-INDEPENDENT:
     // detection runs on the message text alone, so a STOP is opted out even if
@@ -159,45 +198,64 @@ export class ConversationHandlerPolicy implements EscalationPolicy {
     // opt-out into a "talk to a human" escalation — CAN-SPAM / PRODUCT.md require
     // it honored instantly). Checking it first also guarantees opt-out wins over
     // disambiguation, the human-intent gate, and the viewing short-circuit.
-    if (detectOptOut(text)) {
-      // A distinctive ES/PT keyword ("baja" → es, "sair" → pt) names its own
-      // locale. A locale-neutral token ("STOP"/"cancel"/"unsubscribe" →
-      // detectOptOutLocale returns 'en') must NOT force an English ack onto a
-      // Spanish/Portuguese thread, so fall back to the conversation's language
-      // via a BEST-EFFORT lookup — its failure degrades only the ack language,
-      // never the opt-out itself.
-      const fromKeyword = detectOptOutLocale(text);
-      let locale: ChatLocale;
-      if (fromKeyword === 'es' || fromKeyword === 'pt') {
-        locale = fromKeyword;
-      } else {
-        let ctx: ConversationContext | null = null;
-        try {
-          ctx = await this.opts.lookup(buyerJid);
-        } catch {
-          /* ack-locale only — a lookup failure must not block the opt-out */
-        }
-        locale = ctx?.conversationLocale ?? ctx?.agentMarketLocale ?? 'en';
-      }
+    const hasVisitAhead =
+      (await this.opts.hasVisitAhead?.(buyerJid).catch(() => false)) ?? false;
+    const aboutVisit = hasVisitAhead && detectVisitChange(ownWords);
+    if (detectOptOut(ownWords) && !(aboutVisit && isBareCancel(ownWords))) {
+      // Only a word of one language ("baja", "sair") names the language itself;
+      // the rest needs the thread's. The lookup is best-effort: its failure
+      // degrades the language of the goodbye, never the opt-out.
+      const ctx = await this.opts.lookup(buyerJid).catch(() => null);
+      const locale =
+        detectOptOutLocale(ownWords, ctx?.conversationLocale ?? ctx?.agentMarketLocale) ?? 'en';
       const ackText = getMessages(chatToCatalogLocale(locale)).ai.optOutAck;
       const decision: PolicyDecision = { kind: 'opt_out', ackText };
       try { this.opts.onDecision?.(decision); } catch { /* observability only */ }
       return decision;
     }
 
+    const { moved, unclear, none }: FollowedListing =
+      (!aboutVisit &&
+        (await this.opts.followNamedListing?.(buyerJid, ownWords))) || { moved: false };
+    if (none) {
+      const decision: PolicyDecision = {
+        kind: 'escalate',
+        aiMeta: { escalateReason: 'roster_no_match' },
+      };
+      try { this.opts.onDecision?.(decision); } catch { /* observability only */ }
+      return decision;
+    }
     const ctx = await this.opts.lookup(buyerJid);
+    if (ctx && unclear) {
+      const locale = ctx.conversationLocale ?? ctx.agentMarketLocale ?? 'en';
+      const decision: PolicyDecision = {
+        kind: 'disambiguate',
+        text: buildDisambiguation({
+          listings: rosterLabels(unclear, locale).map((label) => ({ label })),
+          locale,
+        }),
+        buyerLocale: locale,
+        aiMeta: {
+          choices: { of: 'listings', ids: unclear.map((l) => l.id), toVisit: true },
+        } satisfies SentMeta,
+        listingId: ctx.listing.id,
+        requiresApproval: ctx.autonomyLevel === 'suggest',
+      };
+      try { this.opts.onDecision?.(decision); } catch { /* observability only */ }
+      return decision;
+    }
     if (!ctx) {
       // A deterministic "I want a human" request must reach the human even when
       // the thread can't be resolved — never a "which property?" prompt. (When
       // ctx exists, handleInbound runs this gate with full locale priors.)
-      if (detectHumanIntent(text)) {
+      if (detectHumanIntent(ownWords)) {
         const decision: PolicyDecision = { kind: 'escalate' };
         try { this.opts.onDecision?.(decision); } catch { /* observability only */ }
         return decision;
       }
       const dis = await this.opts.loadDisambiguation?.(buyerJid);
       let decision: PolicyDecision;
-      if (dis && dis.listings.length > 1 && isNoneOfTheseReply(text)) {
+      if (dis?.asked && isNoneOfTheseReply(ownWords, dis.asked)) {
         // Escape hatch: the buyer says none of the shown properties is theirs.
         // Re-asking the same question loops forever and anchoring on a stray
         // token anchors PERMANENTLY to the wrong listing, so hand off to the
@@ -213,6 +271,10 @@ export class ConversationHandlerPolicy implements EscalationPolicy {
           // Carry the locale so the engine can localize the first-contact
           // self-ID prefix when this clarifying question is the first AI outbound.
           buyerLocale: dis.locale,
+          aiMeta: {
+            choices: { of: 'listings', ids: dis.listings.map((l) => l.id) },
+          } satisfies SentMeta,
+          requiresApproval: dis.autonomyLevel === 'suggest',
         };
       } else {
         let escalateReason: string | undefined;
@@ -238,7 +300,7 @@ export class ConversationHandlerPolicy implements EscalationPolicy {
     // PROPOSAL to the agent, never an auto-send. Runs only when the thread is
     // anchored (ctx resolved a listing) — an unanchored video request falls
     // through to disambiguation/escalation above. Opt-out already won earlier.
-    if (detectVideoIntent(text)) {
+    if (detectVideoIntent(ownWords) && (asksForMediaFirst(ownWords) || !detectViewingIntent(ownWords))) {
       const locale: ChatLocale = ctx.conversationLocale ?? ctx.agentMarketLocale ?? 'en';
       const label =
         ctx.listing.neighborhood ?? ctx.listing.addressPublicPart ?? ctx.listing.slug;
@@ -254,7 +316,7 @@ export class ConversationHandlerPolicy implements EscalationPolicy {
       return decision;
     }
 
-    if (this.opts.decideViewing && !shouldDeferViewingShortCircuit(text)) {
+    if (this.opts.decideViewing && (aboutVisit || !shouldDeferViewingShortCircuit(ownWords))) {
       const viewingLocale: ChatLocale =
         ctx.conversationLocale ?? ctx.agentMarketLocale ?? 'en';
       const viewing = await this.opts.decideViewing({
@@ -262,8 +324,9 @@ export class ConversationHandlerPolicy implements EscalationPolicy {
         buyerJid,
         conversationId: ctx.conversationId,
         listingId: ctx.listing.id,
-        text,
+        text: ownWords,
         locale: viewingLocale,
+        wantsToVisit: moved,
       });
       if (viewing?.kind === 'escalate') {
         const decision: PolicyDecision = {
@@ -283,14 +346,30 @@ export class ConversationHandlerPolicy implements EscalationPolicy {
         const isFirstContact = !ctx.history.some((h) => h.who === 'ai');
         const replyText =
           isFirstContact || ctx.redisclose
-            ? `${formatFirstContactPrefix(ctx.agentName, chatToCatalogLocale(viewingLocale), ctx.aiName)}\n\n${viewing.text}`
+            ? `${formatFirstContactPrefix(ctx.agentName, chatToCatalogLocale(viewingLocale), ctx.aiName, this.opts.llm === null)}\n\n${viewing.text}`
             : viewing.text;
-        const decision = { kind: 'answer' as const, text: replyText, buyerLocale: viewingLocale };
+        const decision: PolicyDecision =
+          ctx.autonomyLevel === 'suggest'
+            ? {
+                kind: 'draft',
+                text: replyText,
+                buyerLocale: viewingLocale,
+                aiMeta: viewing.sentMeta,
+                listingId: ctx.listing.id,
+                settled: viewing.settled,
+              }
+            : {
+                kind: 'answer',
+                text: replyText,
+                buyerLocale: viewingLocale,
+                aiMeta: viewing.sentMeta,
+                settled: viewing.settled,
+              };
         try { this.opts.onDecision?.(decision); } catch { /* observability only */ }
         return decision;
       }
     }
-    const wantsInventory = detectInventoryIntent(text);
+    const wantsInventory = detectInventoryIntent(ownWords);
     const portfolio =
       wantsInventory && this.opts.loadPortfolio
         ? await this.opts
@@ -312,6 +391,7 @@ export class ConversationHandlerPolicy implements EscalationPolicy {
       history: ctx.history,
       buyerName: ctx.buyerName,
       buyerMessage: text,
+      buyerOwnWords: ownWords,
       llm: this.opts.llm,
       escalationLlm: this.opts.escalationLlm,
       confidenceThreshold: this.opts.confidenceThreshold,
@@ -335,6 +415,11 @@ export class ConversationHandlerPolicy implements EscalationPolicy {
         ),
       ),
       portfolio,
+      hasVisitAhead,
+      timesOffered:
+        this.opts.llm === null &&
+        ((await this.opts.timesOffered?.(ctx.conversationId, ctx.listing.id).catch(() => false)) ??
+          false),
     });
     // The no-model fallback skips the prompt that writes the introduction, so
     // the first message carries the self-ID + opt-out disclosure here.
@@ -343,24 +428,28 @@ export class ConversationHandlerPolicy implements EscalationPolicy {
       action.kind === 'answer' &&
       (ctx.redisclose || !ctx.history.some((h) => h.who === 'ai'))
     ) {
-      action.text = `${formatFirstContactPrefix(ctx.agentName, chatToCatalogLocale(action.locale), ctx.aiName)}\n\n${action.text}`;
+      action.text = `${formatFirstContactPrefix(ctx.agentName, chatToCatalogLocale(action.locale), ctx.aiName, true)}\n\n${action.text}`;
     }
     let decision: PolicyDecision;
     if (action.kind === 'answer') {
       const picks = action.suggestedListingIds ?? [];
+      const aiMeta = {
+        ...action.aiMeta,
+        ...(picks.length > 0 ? { suggestedListingIds: picks } : {}),
+      };
       if (picks.length > 0 && ctx.autonomyLevel !== 'suggest') {
         decision = {
           kind: 'send_portfolio',
           text: action.text,
           listingIds: picks,
           buyerLocale: action.locale,
-          aiMeta: { ...(action.aiMeta ?? {}), portfolioPicks: picks.length },
+          aiMeta: { ...aiMeta, portfolioPicks: picks.length },
         };
       } else {
         decision =
           ctx.autonomyLevel === 'suggest'
-            ? { kind: 'draft', text: action.text, buyerLocale: action.locale, aiMeta: action.aiMeta }
-            : { kind: 'answer', text: action.text, buyerLocale: action.locale, aiMeta: action.aiMeta };
+            ? { kind: 'draft', text: action.text, buyerLocale: action.locale, aiMeta, listingId: ctx.listing.id }
+            : { kind: 'answer', text: action.text, buyerLocale: action.locale, aiMeta };
       }
     } else if (action.kind === 'opt_out') {
       const ackText = getMessages(chatToCatalogLocale(action.locale)).ai.optOutAck;
@@ -372,6 +461,8 @@ export class ConversationHandlerPolicy implements EscalationPolicy {
         caption: action.caption,
         buyerLocale: action.locale,
         aiMeta: action.aiMeta,
+        listingId: ctx.listing.id,
+        requiresApproval: ctx.autonomyLevel === 'suggest',
       };
     } else {
       // escalate: defer only a non-urgent (deferrable) escalation that lands off-hours.

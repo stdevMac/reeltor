@@ -14,3 +14,14 @@ export function formatMoney(cents: number, currency: string, locale: string): st
   }
   return `${code} ${grouped}`;
 }
+
+const PER_MONTH: Record<string, string> = { es: '/mes', pt: '/mês' };
+
+/** Rents are stored per month. Goes right after the price wherever it stands alone. */
+export function rentSuffix(
+  operationType: string | null | undefined,
+  locale: string,
+): string {
+  if (operationType !== 'rent') return '';
+  return PER_MONTH[locale.slice(0, 2).toLowerCase()] ?? '/mo';
+}

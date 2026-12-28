@@ -1,5 +1,9 @@
 import type { Listing } from '@reeltor/db';
-import { getMarketProfile, type MarketCode } from '@reeltor/listings';
+import {
+  getMarketProfile,
+  publicListingTitle,
+  type MarketCode,
+} from '@reeltor/listings';
 
 // Map the scraped listing_imports payload into a Partial<Listing> the form can
 // pre-fill from. Kept in its own module (not co-located in page.tsx) so it can
@@ -12,6 +16,8 @@ export function importPayloadToFormSeed(
     atListingCap?: boolean;
     /** Used for the currency when the import itself carries no market. */
     workspaceMarket?: MarketCode | null;
+    /** Language of a title made up from the property type and place. */
+    locale?: string;
   },
 ): (Partial<Listing> & { title?: string | null }) | null {
   if (!payload || typeof payload !== 'object') return null;
@@ -39,6 +45,17 @@ export function importPayloadToFormSeed(
       : typeof meta.m2 === 'number'
         ? (meta.m2 as number)
         : null;
+  const place = {
+    addressPublicPart:
+      (meta.addressPublicPart as string | undefined) ??
+      (meta.city as string | undefined) ??
+      null,
+    neighborhood: (meta.neighborhood as string | undefined) ?? null,
+    propertyType: (meta.propertyType as Listing['propertyType']) ?? null,
+  };
+  const publicName = Object.values(place).some(Boolean)
+    ? publicListingTitle(place, options?.locale)
+    : null;
   const seed: Partial<Listing> & { title?: string | null } = {
     // Imported inventory is meant to go live for the WhatsApp AI immediately.
     // Agents can still switch to draft in the form before submit.
@@ -49,31 +66,34 @@ export function importPayloadToFormSeed(
     status: options?.atListingCap ? 'draft' : 'active',
     // The form's required "title" input seeds from this; address fields are
     // separate. The scraper puts the listing headline here (e.g. Zonaprop's
-    // ld+json `name`). Falls back to the address so the title isn't blank.
+    // ld+json `name`). Without one, name it by what buyers may see: the full
+    // address is private and the title ends up in the public link.
+    // Cut to the 200 characters the form accepts.
     title:
-      (meta.title as string | undefined) ??
-      address ??
+      ((meta.title as string | undefined)?.trim() || publicName)?.slice(0, 200) ??
       null,
     addressFull: address ?? '',
-    addressPublicPart:
-      (meta.addressPublicPart as string | undefined) ??
-      (meta.city as string | undefined) ??
-      null,
+    addressPublicPart: place.addressPublicPart,
     priceCents,
     // Fall back to the market's default currency (ARS for AR, AED for UAE, …),
     // not a blanket USD — an Argentine import with no explicit currency should
     // seed ARS so the agent isn't shown a USD price they have to correct.
+    // Pasted text was already read with the market in mind: a price it could not
+    // put a currency on stays without one, and the form asks. The same goes for
+    // a price from a page whose market is unknown: the workspace's is a guess.
     currency:
       (meta.currency as string | undefined)?.toUpperCase() ??
-      getMarketProfile(marketCode ?? options?.workspaceMarket ?? null)
-        .defaultCurrency,
+      (priceCents !== null && (p.source === 'paste_text' || !marketCode)
+        ? undefined
+        : getMarketProfile(marketCode ?? options?.workspaceMarket ?? null)
+            .defaultCurrency),
     beds,
     baths,
     m2,
     m2Covered: typeof meta.sqmCovered === 'number' ? meta.sqmCovered : typeof meta.m2Covered === 'number' ? meta.m2Covered : null,
-    propertyType: (meta.propertyType as Listing['propertyType']) ?? null,
+    propertyType: place.propertyType,
     operationType: (meta.operationType as Listing['operationType']) ?? null,
-    neighborhood: (meta.neighborhood as string | undefined) ?? null,
+    neighborhood: place.neighborhood,
     parkingSpots: typeof meta.parkingSpots === 'number' ? meta.parkingSpots : null,
     floor: (meta.floor as string | undefined) ?? null,
     age: (meta.age as string | undefined) ?? null,

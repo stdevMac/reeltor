@@ -49,8 +49,9 @@ export function findNodeByShape(
   const queue: unknown[] = [root];
   const seen = new Set<unknown>();
   let visited = 0;
-  while (queue.length > 0 && visited < MAX_VISITED_NODES) {
-    const node = queue.shift();
+  // `shift` would move the whole queue each time.
+  for (let next = 0; next < queue.length && visited < MAX_VISITED_NODES; next++) {
+    const node = queue[next];
     if (node === null || typeof node !== 'object') continue;
     if (seen.has(node)) continue;
     seen.add(node);

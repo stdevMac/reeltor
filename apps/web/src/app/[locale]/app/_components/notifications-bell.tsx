@@ -26,6 +26,7 @@ export type BellNotificationKind =
   | 'cap_reached'
   | 'billing_dispute_opened'
   | 'lead_unclaimed'
+  | 'lead_assigned'
   | 'lead_dormant_warning'
   | 'lead_matches_listing';
 
@@ -60,6 +61,8 @@ export interface NotificationsBellLabels {
   billingDisputeOpened: string;
   /** Unclaimed lead escalation (owner). */
   leadUnclaimed: string;
+  /** A buyer was handed to the reader. */
+  leadAssigned: string;
   /** Quiet lead about to sleep. */
   leadDormantWarning: string;
   /** New listing matches N leads. */
@@ -300,6 +303,8 @@ function messageFor(
       return labels.billingDisputeOpened;
     case 'lead_unclaimed':
       return labels.leadUnclaimed;
+    case 'lead_assigned':
+      return labels.leadAssigned;
     case 'lead_dormant_warning':
       return labels.leadDormantWarning;
     case 'lead_matches_listing':

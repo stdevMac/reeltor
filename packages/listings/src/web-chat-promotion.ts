@@ -1,14 +1,16 @@
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import {
-  AssignedRecordCollisionError,
   conversations,
   db,
+  followMergedLead,
   leads,
+  lockBuyers,
   lockWorkspaceTransition,
   users,
+  touchLead,
   viewings,
 } from '@reeltor/db';
-import type { Conversation } from '@reeltor/db';
+import type { Conversation, Lead } from '@reeltor/db';
 import { e164ToJid, isWellFormedE164 } from './contact';
 
 export interface PromoteWebChatResult {
@@ -48,8 +50,17 @@ export function __setPromotionBeforeUserLockForTests(
  * for this thread that still have a `web:` JID get the phone stamped so
  * WhatsApp confirmations can actually send.
  *
+ * A lead that already existed for this phone is somebody the agent knows. The
+ * number is unverified, so such a lead only gets the activity.
+ *
+ * When a teammate already owns this phone's lead, that lead stays theirs and
+ * none is created here, but the thread is still promoted: the listing's agent
+ * has to see (and answer) a buyer who just left their number.
+ *
  * Idempotent: a second call on an already-promoted conversation returns
- * `{promoted:false}` and changes nothing.
+ * `{promoted:false}` and changes nothing, unless `replacePhone` is set: a buyer
+ * who submits the contact form corrects whatever number was picked up from the
+ * chat text.
  *
  * @throws if `phoneE164` is not a well-formed E.164 number.
  */
@@ -57,6 +68,7 @@ export async function promoteWebChatConversation(input: {
   conversationId: string;
   name: string;
   phoneE164: string;
+  replacePhone?: boolean;
 }): Promise<PromoteWebChatResult> {
   if (!isWellFormedE164(input.phoneE164)) {
     throw new Error(`invalid phone: ${input.phoneE164}`);
@@ -86,10 +98,13 @@ export async function promoteWebChatConversation(input: {
 
     // Idempotent — already promoted, so this path performs no mutation and
     // does not need to participate in the account-deletion lock order.
-    if (!snapshot.pendingContact) {
+    const replaces = (row: Conversation) =>
+      input.replacePhone === true && row.buyerJid.startsWith('web:');
+    if (!snapshot.pendingContact && !replaces(snapshot)) {
       return { promoted: false, conversation: snapshot };
     }
 
+    await lockBuyers(tx, snapshot);
     await beforePromotionUserLockForTests?.();
 
     // Global lock order for user-owned records is user -> child. Account
@@ -125,7 +140,7 @@ export async function promoteWebChatConversation(input: {
 
     // The row could have been promoted while this transaction waited for the
     // user lock. Re-check before collision work and the conditional update.
-    if (!conv.pendingContact) {
+    if (!conv.pendingContact && !replaces(conv)) {
       return { promoted: false, conversation: conv };
     }
 
@@ -147,22 +162,6 @@ export async function promoteWebChatConversation(input: {
             eq(conversations.userId, conv.userId),
             eq(conversations.orgId, conv.orgId),
           );
-    const [assignedLead] = await tx
-      .select({ id: leads.id })
-      .from(leads)
-      .where(and(leadIdentity, eq(leads.buyerJid, phoneJid)))
-      .limit(1);
-    if (!assignedLead && conv.orgId !== null) {
-      const [sameTeamLead] = await tx
-        .select({ id: leads.id })
-        .from(leads)
-        .where(and(eq(leads.orgId, conv.orgId), eq(leads.buyerJid, phoneJid)))
-        .limit(1);
-      if (sameTeamLead) {
-        throw new AssignedRecordCollisionError('lead', phoneJid);
-      }
-    }
-
     const now = new Date();
     // Atomic claim of the promotion: flip pendingContact only when it is STILL
     // true (WHERE id=? AND pendingContact=true ... RETURNING). The SELECT above is
@@ -182,7 +181,7 @@ export async function promoteWebChatConversation(input: {
         and(
           eq(conversations.id, conv.id),
           conversationIdentity,
-          eq(conversations.pendingContact, true),
+          eq(conversations.pendingContact, conv.pendingContact),
         ),
       )
       .returning();
@@ -199,37 +198,125 @@ export async function promoteWebChatConversation(input: {
       return { promoted: false, conversation: current ?? conv };
     }
 
+    const [ownRow] = await tx
+      .select()
+      .from(leads)
+      .where(and(leadIdentity, eq(leads.buyerJid, phoneJid)))
+      .limit(1);
+    const [teamRow] =
+      ownRow || conv.orgId === null
+        ? []
+        : await tx
+            .select()
+            .from(leads)
+            .where(and(eq(leads.orgId, conv.orgId), eq(leads.buyerJid, phoneJid)))
+            .limit(1);
+    const phoneRow = ownRow ?? teamRow;
+    const phoneLead = phoneRow && (await followMergedLead(tx, phoneRow));
+    const assignedLead =
+      phoneLead?.userId === conv.userId ? phoneLead : undefined;
+
+    // A corrected number: the lead made from the wrong one must not survive it.
+    if (!conv.pendingContact) {
+      const [previous] = await tx
+        .select({
+          id: leads.id,
+          buyerJid: leads.buyerJid,
+          preferences: leads.preferences,
+        })
+        .from(leads)
+        .where(
+          and(
+            leadIdentity,
+            eq(leads.conversationId, conv.id),
+            ne(leads.buyerJid, phoneJid),
+            isNull(leads.mergedIntoLeadId),
+            phoneLead ? ne(leads.id, phoneLead.id) : undefined,
+          ),
+        )
+        .limit(1);
+      if (previous) {
+        const [ownThread] = await tx
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(
+            and(
+              conversationIdentity,
+              eq(conversations.buyerJid, previous.buyerJid),
+            ),
+          )
+          .orderBy(desc(conversations.lastMessageAt))
+          .limit(1);
+        // Anything else is another person's lead that the wrong number matched,
+        // so only the link to this thread goes.
+        const bornInThisChat =
+          previous.preferences.originConversationId === conv.id && !ownThread;
+        if (bornInThisChat && !phoneLead) {
+          await tx
+            .update(leads)
+            .set({ buyerJid: phoneJid })
+            .where(eq(leads.id, previous.id));
+        } else if (bornInThisChat && phoneLead) {
+          await tx
+            .update(leads)
+            .set({
+              conversationId: null,
+              // Whoever has the wrong number is not this buyer: writing in must
+              // not lead them to this buyer's lead.
+              buyerJid: `web:${previous.id}`,
+              mergedIntoLeadId: phoneLead.id,
+              mergedAt: now,
+            })
+            .where(eq(leads.id, previous.id));
+        } else {
+          // Give them back the thread this chat had taken the place of.
+          await tx
+            .update(leads)
+            .set({ conversationId: ownThread?.id ?? null })
+            .where(eq(leads.id, previous.id));
+        }
+      }
+    }
+
     const leadValues = {
       userId: conv.userId,
       orgId: conv.orgId,
       conversationId: conv.id,
       buyerJid: phoneJid,
-      preferences: { source: 'web_chat', phone: input.phoneE164 },
+      preferences: {
+        source: 'web_chat',
+        phone: input.phoneE164,
+        originConversationId: conv.id,
+      },
       state: 'soft' as const,
       lastUpdatedAt: now,
       lastMessageAt: now,
     };
-    const updateLead = async (leadId: string): Promise<void> => {
+    // Anyone can type any number, so a lead this chat did not create keeps its
+    // thread and preferences, and only shows that the buyer was active.
+    const updateLead = async (lead: Lead): Promise<void> => {
+      const { originConversationId } = lead.preferences;
+      const createdHere = originConversationId === conv.id;
+      await touchLead(tx, lead, {
+        userId: conv.userId,
+        conversationId: conv.id,
+        replaceThread: createdHere,
+        now,
+      });
+      if (!createdHere && !originConversationId) return;
       await tx
         .update(leads)
         .set({
-          conversationId: conv.id,
-          lastUpdatedAt: now,
-          lastMessageAt: now,
-          // A WhatsApp lead may already own (userId, phoneJid) with richer
-          // extracted preferences (budget, beds, ...). Merge rather than clobber:
-          // overlay the web_chat origin + phone onto whatever is there so the
-          // promotion's signal lands without destroying accumulated data.
-          preferences: sql`${leads.preferences} || ${JSON.stringify({
-            source: 'web_chat',
-            phone: input.phoneE164,
-          })}::jsonb`,
+          preferences: createdHere
+            ? sql`${leads.preferences} || ${JSON.stringify({ phone: input.phoneE164 })}::jsonb`
+            : // Two chats share it now, so neither may renumber it.
+              sql`${leads.preferences} - 'originConversationId'`,
         })
-        .where(and(eq(leads.id, leadId), leadIdentity));
+        .where(and(eq(leads.id, lead.id), leadIdentity));
     };
-    if (assignedLead) {
-      await updateLead(assignedLead.id);
-    } else {
+    if (phoneLead && (assignedLead || ownRow)) {
+      await updateLead(phoneLead);
+    } else if (!phoneLead) {
       await beforeLeadInsertForTests?.();
       const [createdLead] = await tx
         .insert(leads)
@@ -238,14 +325,14 @@ export async function promoteWebChatConversation(input: {
         .returning({ id: leads.id });
       if (!createdLead) {
         const [raceWinner] = await tx
-          .select({ id: leads.id })
+          .select()
           .from(leads)
           .where(and(leadIdentity, eq(leads.buyerJid, phoneJid)))
           .limit(1);
-        if (!raceWinner) {
-          throw new AssignedRecordCollisionError('lead', phoneJid);
+        // No row of ours: a teammate took the lead meanwhile and keeps it.
+        if (raceWinner) {
+          await updateLead(await followMergedLead(tx, raceWinner));
         }
-        await updateLead(raceWinner.id);
       }
     }
 
@@ -270,6 +357,6 @@ export async function promoteWebChatConversation(input: {
         ),
       );
 
-    return { promoted: true, conversation: updated };
+    return { promoted: conv.pendingContact, conversation: updated };
   });
 }

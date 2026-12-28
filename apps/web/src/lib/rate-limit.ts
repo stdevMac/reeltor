@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import IORedis from 'ioredis';
 import { env } from '@/env';
 import { waitForRedisReady } from '@/lib/redis-ready';
@@ -107,6 +108,7 @@ export function isFailClosedRateLimitKey(key: string): boolean {
     // Auth endpoints must fail closed so a Redis outage cannot bypass brute-force protection.
     key.startsWith('auth:login:') ||
     key.startsWith('auth:register:') ||
+    key.startsWith('auth:magic:') ||
     key.startsWith('auth:setup:') ||
     // Public proof/grader burn OpenRouter + scrape COGS with no credit ledger;
     // fail-open on Redis would let anonymous traffic burn provider budget.
@@ -295,7 +297,33 @@ function failOpen(key: string, windowSeconds: number): RateLimitResult {
 // Direct origin requests (no trusted proxy) yield client_ip = remote peer, so
 // a spoofed CF-Connecting-IP from a non-CF peer is ignored by Caddy and never
 // lands in X-Real-IP. App-side we still prefer X-Real-IP over CF-Connecting-IP.
+/**
+ * One IPv6 customer owns a whole /64, so counting single addresses would give
+ * them endless fresh limits. IPv4 stays as it is, also when written as IPv6.
+ */
+export function rateLimitAddress(ip: string): string {
+  const address = ip.replace(/^\[|\]$/g, '').split('%')[0]!.toLowerCase();
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(address);
+  if (mapped) return mapped[1]!;
+  if (isIP(address) !== 6) return ip;
+  const [head = '', tail] = address.split('::');
+  const groups = head ? head.split(':') : [];
+  if (tail !== undefined) {
+    const last = tail ? tail.split(':') : [];
+    // A trailing dotted IPv4 part takes the place of two groups.
+    const width = last.length + (last.at(-1)?.includes('.') ? 1 : 0);
+    while (groups.length + width < 8) groups.push('0');
+    groups.push(...last);
+  }
+  const prefix = groups.slice(0, 4).map((group) => parseInt(group, 16).toString(16));
+  return `${prefix.join(':')}::/64`;
+}
+
 export function clientIpFromHeaders(headers: Headers): string {
+  return rateLimitAddress(readClientIp(headers));
+}
+
+function readClientIp(headers: Headers): string {
   const realIp = headers.get('x-real-ip')?.trim();
   if (realIp) return realIp;
 

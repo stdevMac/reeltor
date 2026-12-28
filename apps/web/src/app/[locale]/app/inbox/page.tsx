@@ -7,6 +7,7 @@ import { messageAuthor } from '@/lib/message-author';
 import { escalationPreviewText } from '@/lib/inbox-format';
 import { inboxRowStyle } from '@/lib/inbox-row-style';
 import {
+  countPausedConversations,
   getConversationModeCounts,
   INBOX_MAX_OFFSET,
   INBOX_PAGE_SIZE,
@@ -111,18 +112,29 @@ export function previewLine(
     lastMessagePreview: string | null;
     lastMessageDirection: string | null;
     lastMessageAiMeta: Record<string, unknown> | null;
+    lastMessageWaId?: string | null;
+    lastMessageMediaKind?: string | null;
   },
   t: (key: string, values?: Record<string, string | number>) => string,
   brand = 'Realtor',
+  aiAnswers = true,
 ): string {
-  const body = (c.lastMessagePreview ?? '').replace(/\s+/g, ' ').trim();
-  if (!body) return t('empty');
+  const media = c.lastMessageMediaKind;
+  const body =
+    (c.lastMessagePreview ?? '').replace(/\s+/g, ' ').trim() ||
+    (media ? t(media === 'audio' ? 'media.voice' : 'media.photo') : '');
+  if (!body) return t('noMessagesYet');
   const dir = c.lastMessageDirection;
   if (!dir) return body;
 
-  const author = messageAuthor({ direction: dir, aiMeta: c.lastMessageAiMeta });
+  const author = messageAuthor({
+    direction: dir,
+    waMessageId: c.lastMessageWaId,
+    bodyText: body,
+    aiMeta: c.lastMessageAiMeta,
+  });
   if (author === 'buyer') return body;
-  if (author === 'ai') return `${t('who.reeltorAi', { brand })}: ${body}`;
+  if (author === 'ai') return `${aiAnswers ? t('who.reeltorAi', { brand }) : brand}: ${body}`;
   if (author === 'agent') return `${t('who.you')}: ${body}`;
   if (author === 'agent_reply') return `${t('who.you')}: ${body}`;
   if (author === 'escalation') {
@@ -190,6 +202,7 @@ export default async function InboxPage({
   // empty state only teaches the steps that work on this instance.
   const whatsappEnabled =
     instance != null && instance.capabilities.messaging.whatsapp !== 'disabled';
+  const aiAnswers = instance?.capabilities.ai === true;
   const emptySteps = whatsappEnabled
     ? (['emptyStep1', 'emptyStep2', 'emptyStep3'] as const)
     : (['emptyStep2', 'emptyStep3'] as const);
@@ -201,20 +214,20 @@ export default async function InboxPage({
   if (!cookieStore.has(demoClearedCookieKey(user.id))) {
     await maybeSeedDemoThreadFailureSoft(user.id, locale);
   }
-  const [page, modeCounts, profile, workPhone] = await Promise.all([
+  const [page, modeCounts, counts, profile, workPhone] = await Promise.all([
     listConversationsPageForAgent(user.id, {
       mode: mode === 'all' ? undefined : mode,
       q,
       offset: (pageNum - 1) * INBOX_PAGE_SIZE,
     }),
     getConversationModeCounts(user.id),
+    countPausedConversations(user.id),
     getAgentProfileByUserId(user.id),
     getPairedWorkPhone(user.id),
   ]);
   const rows = page.items;
   const firstIndex = (pageNum - 1) * INBOX_PAGE_SIZE + 1;
   const lastIndex = firstIndex + rows.length - 1;
-  const counts = { paused: modeCounts.paused, auto: modeCounts.auto };
   const hasDemo = rows.some((r) => r.isDemo);
   const clearDemo = clearDemoThreadAction.bind(null, locale);
 
@@ -262,8 +275,12 @@ export default async function InboxPage({
     const labelKey =
       m === 'all'
         ? ('filterAll' as const)
-        : (`filterMode.${m}` as 'filterMode.awaiting_agent');
-    const countFor = m === 'all' ? modeCounts.all : modeCounts[m];
+        : m === 'auto' && !aiAnswers
+          ? ('mode.idle' as const)
+          : (`filterMode.${m}` as 'filterMode.awaiting_agent');
+    const countFor = m === 'all'
+        ? modeCounts.all
+        : modeCounts[m === 'auto' ? 'auto_answered' : m];
     const isAttention = m === 'needs_agent';
     // Muted neutral for opted_out chip
     const isMuted = m === 'opted_out';
@@ -344,8 +361,8 @@ export default async function InboxPage({
             labels={{
               pauseAll: t('pauseAll', { brand }),
               resumeAll: t('resumeAll', { brand }),
-              pauseAllHint: t('pauseAllHint'),
-              resumeAllHint: t('resumeAllHint'),
+              pauseAllHint: t(aiAnswers ? 'pauseAllHint' : 'pauseAllHintNoAi'),
+              resumeAllHint: t(aiAnswers ? 'resumeAllHint' : 'resumeAllHintNoAi'),
               pauseAllConfirm: t('pauseAllConfirm', { brand }),
               resumeAllConfirm: t('resumeAllConfirm', { brand }),
               confirm: t('confirm'),
@@ -494,7 +511,7 @@ export default async function InboxPage({
             });
             const lastMessageDelta = c.lastMessageAt.getTime() - Date.now();
             const modeCls =
-              MODE_CLS[c.mode as ConversationMode] ?? MODE_CLS.auto;
+              MODE_CLS[c.shownMode] ?? MODE_CLS.auto;
             const rowStyle = inboxRowStyle(c.unread);
             return (
               <li key={c.id}>
@@ -526,12 +543,12 @@ export default async function InboxPage({
                         <span
                           className={
                             'shrink-0 rounded-md border px-2 py-0.5 text-xs font-medium ' +
-                            (c.channel === 'web'
+                            (c.originChannel === 'web'
                               ? 'border-sand-300/30 bg-sand-300/[0.06] text-sand-200'
                               : 'border-white/[0.08] bg-surface-elevated text-neutral-300')
                           }
                         >
-                          {t(channelLabelKey(c.channel))}
+                          {t(channelLabelKey(c.originChannel))}
                         </span>
                         <span className={rowStyle.name}>{buyerLabel}</span>
                         {c.aiCreditCount > 0 && (
@@ -551,7 +568,7 @@ export default async function InboxPage({
                     </div>
                     <div className="mt-1.5 space-y-1 sm:flex sm:items-baseline sm:justify-between sm:gap-3 sm:space-y-0">
                       <span className={rowStyle.preview}>
-                        {previewLine(c, t, brand)}
+                        {previewLine(c, t, brand, aiAnswers)}
                       </span>
                       {c.listingTitle && (
                         <span className="block truncate text-xs text-neutral-400 sm:shrink-0">
@@ -566,7 +583,11 @@ export default async function InboxPage({
                       modeCls
                     }
                   >
-                    {t(`mode.${c.mode}` as 'mode.auto')}
+                    {t(
+                      c.shownMode === 'auto' && !aiAnswers
+                        ? 'mode.idle'
+                        : (`mode.${c.shownMode}` as 'mode.auto'),
+                    )}
                   </span>
                 </Link>
               </li>

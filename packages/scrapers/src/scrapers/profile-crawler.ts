@@ -123,7 +123,7 @@ export function normalizeListingUrl(rawUrl: string): string {
   u.hash = '';
   u.hostname = u.hostname.toLowerCase();
   if (u.pathname.length > 1 && u.pathname.endsWith('/')) {
-    u.pathname = u.pathname.replace(/\/+$/, '');
+    u.pathname = u.pathname.replace(/(?<!\/)\/+$/, '');
   }
   return u.toString();
 }
@@ -154,7 +154,8 @@ export function extractProfileListingUrls(
   for (const match of input.html.matchAll(HREF_RE)) {
     if (out.length >= input.crawler.maxUrls) break;
     const raw = (match[1] ?? '').trim().replace(/&amp;/gi, '&');
-    if (!raw || raw.startsWith('#')) continue;
+    if (!raw || raw.startsWith('#') || seen.has(raw)) continue;
+    seen.add(raw);
     if (/^(?:javascript|mailto|tel|data):/i.test(raw)) continue;
     let abs: string;
     try {
@@ -165,8 +166,7 @@ export function extractProfileListingUrls(
     // Same portal as the profile, per the inbound registry.
     if (input.resolveSource(abs) !== input.crawler.source) continue;
     if (!input.crawler.isListingUrl(abs)) continue;
-    if (seen.has(abs)) continue;
-    seen.add(abs);
+    if (out.includes(abs)) continue;
     out.push(abs);
   }
   return out;

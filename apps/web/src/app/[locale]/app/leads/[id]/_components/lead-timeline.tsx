@@ -13,6 +13,7 @@ export interface LeadTimelineLabels {
 
 export function LeadTimeline({
   events,
+  describe,
   authorNames,
   labels,
   action,
@@ -20,6 +21,8 @@ export function LeadTimeline({
   timeZone = 'UTC',
 }: {
   events: LeadEventRow[];
+  /** What an entry says, in the reader's language. */
+  describe: (event: LeadEventRow) => string | null;
   authorNames: Map<string, string>;
   labels: LeadTimelineLabels;
   /** Omit to show the timeline without the add-note form. */
@@ -62,6 +65,7 @@ export function LeadTimeline({
                 : e.actorUserId
                   ? (authorNames.get(e.actorUserId) ?? labels.authorSystem)
                   : labels.authorSystem;
+            const text = describe(e);
             return (
               <li key={e.id} data-kind={e.kind}>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs text-neutral-400">
@@ -71,9 +75,9 @@ export function LeadTimeline({
                   <span aria-hidden="true">·</span>
                   <span>{author}</span>
                 </div>
-                {e.body && (
+                {text && (
                   <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-neutral-200">
-                    {e.body}
+                    {text}
                   </p>
                 )}
               </li>

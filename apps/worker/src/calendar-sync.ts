@@ -1,11 +1,12 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import {
   agentCalendarConnections,
   calendarBusyBlocks,
   db,
-  decryptSecret,
+  decryptSecretWithRotation,
   encryptSecret,
   listings,
+  resolvePreviousSettingsEncryptionKeys,
   resolveSettingsEncryptionKey,
   viewingCalendarEvents,
   viewings,
@@ -133,9 +134,14 @@ export async function loadTokens(
 ): Promise<CalendarTokens | null> {
   if (!connection.accessTokenEncrypted) return null;
   const key = encryptionKey();
-  let accessToken = decryptSecret(connection.accessTokenEncrypted, key);
+  // After a key change, the hourly refresh below stores both tokens under the
+  // current key.
+  const previousKeys = resolvePreviousSettingsEncryptionKeys();
+  const decrypt = (value: string) =>
+    decryptSecretWithRotation(value, key, previousKeys);
+  let accessToken = decrypt(connection.accessTokenEncrypted);
   let refreshToken = connection.refreshTokenEncrypted
-    ? decryptSecret(connection.refreshTokenEncrypted, key)
+    ? decrypt(connection.refreshTokenEncrypted)
     : null;
   let expiresAt = connection.tokenExpiresAt;
   const needsRefresh =
@@ -283,7 +289,10 @@ export async function runCalendarSync(args: {
   return n;
 }
 
-/** Push one viewing's state into every write-enabled connection for its owner. */
+/**
+ * Push one viewing's state into every write-enabled connection for its owner,
+ * and take it out of the calendar of a colleague who had it before.
+ */
 export async function runCalendarEventSync(viewingId: string): Promise<void> {
   const [viewing] = await db
     .select({
@@ -352,6 +361,34 @@ export async function runCalendarEventSync(viewingId: string): Promise<void> {
       existingEventId: existing?.externalEventId ?? null,
       recordMapping: recordMappingDb,
     });
+  }
+
+  const before = await db
+    .select({ event: viewingCalendarEvents, conn: agentCalendarConnections })
+    .from(viewingCalendarEvents)
+    .innerJoin(
+      agentCalendarConnections,
+      eq(agentCalendarConnections.id, viewingCalendarEvents.connectionId),
+    )
+    .where(
+      and(
+        eq(viewingCalendarEvents.viewingId, viewing.id),
+        ne(agentCalendarConnections.userId, viewing.userId),
+      ),
+    );
+  for (const { event, conn } of before) {
+    const provider = getCalendarProvider(conn.provider);
+    if (!provider) continue;
+    const tokens = await loadTokens(conn, provider);
+    if (!tokens) continue;
+    await provider.deleteEvent({
+      tokens,
+      calendarId: conn.externalCalendarId,
+      externalEventId: event.externalEventId,
+    });
+    await db
+      .delete(viewingCalendarEvents)
+      .where(eq(viewingCalendarEvents.id, event.id));
   }
 }
 

@@ -1,5 +1,6 @@
 import {
   OpenAiCompatibleClient,
+  isLlmConfiguredAsync,
   isLocalBaseUrl,
   isOpenRouterBaseUrl,
   resolveLlmConfigAsync,
@@ -58,7 +59,14 @@ export function resolveAssistantModels(): { primary: LlmClient; fallback?: LlmCl
   };
 }
 
-export function getAssistantLlm(): { primary: LlmClient; fallback?: LlmClient } {
+/** Null without a configured model: the agent loop then uses its built-in answers. */
+export async function getAssistantLlm(): Promise<{
+  primary: LlmClient | null;
+  fallback?: LlmClient;
+}> {
+  if (llmFactory === resolveAssistantModels && !(await isLlmConfiguredAsync())) {
+    return { primary: null };
+  }
   return llmFactory();
 }
 

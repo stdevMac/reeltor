@@ -137,7 +137,7 @@ describe('maybeCelebrateFirstLead — once-per-user celebration gate', () => {
     expect(notifyFirstLeadMock).toHaveBeenCalledTimes(1);
   });
 
-  it('null buyerName falls back to a locale-aware placeholder', async () => {
+  it('leaves the words for a buyer without a name to the email', async () => {
     const { userId } = await seedUser();
     await maybeCelebrateFirstLead({
       userId,
@@ -146,8 +146,8 @@ describe('maybeCelebrateFirstLead — once-per-user celebration gate', () => {
       locale: 'en',
     });
     expect(notifyFirstLeadMock).toHaveBeenCalledTimes(1);
-    const call = notifyFirstLeadMock.mock.calls[0]?.[0] as { buyerName: string };
-    expect(call.buyerName).toBe('Someone');
+    const call = notifyFirstLeadMock.mock.calls[0]?.[0] as { buyerName: string | null };
+    expect(call.buyerName).toBeNull();
   });
 
   it('two back-to-back calls fire notify exactly once (single-winner claim)', async () => {

@@ -47,7 +47,7 @@ export default async function Image({
         .join(' ');
   const price =
     listing && listing.priceCents !== null
-      ? formatPrice(listing.priceCents, listing.currency, locale)
+      ? formatPrice(listing.priceCents, listing.currency, locale, listing.operationType)
       : null;
   const agentName = agent?.displayName ?? brand;
 

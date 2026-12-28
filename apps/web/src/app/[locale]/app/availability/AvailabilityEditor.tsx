@@ -1,9 +1,9 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { CaretRight } from '@phosphor-icons/react';
 import { Select, selectCls } from '@/components/select';
-import { saveAvailabilityAction } from './_actions';
+import { saveAvailabilityAction, saveOverridesAction } from './_actions';
 import { saveAvailabilityErrorLabel } from './_save-error';
 import { TimezoneForm } from './_components/timezone-form';
 import { OverridesEditor, type OverrideRow } from './OverridesEditor';
@@ -122,6 +122,9 @@ export function AvailabilityEditor(props: {
   // primary job (when am I free?) isn't drowned in six numeric knobs.
   const [showAdvanced, setShowAdvanced] = useState(false);
 
+  /** The dates they changed on this page. */
+  const dates = useRef<OverrideRow[] | null>(null);
+
   const { labels } = props;
 
   const hhmm = (m: number) =>
@@ -168,8 +171,14 @@ export function AvailabilityEditor(props: {
         windows,
         settings,
       });
-      if (res.ok) {
+      const datesSaved =
+        !res.ok ||
+        !dates.current ||
+        (await saveOverridesAction({ locale: props.locale, overrides: dates.current })).ok;
+      if (res.ok && datesSaved) {
         setMsg({ tone: 'ok', text: labels.saved });
+      } else if (res.ok) {
+        setMsg({ tone: 'err', text: labels.overridesSaveError ?? labels.saveError });
       } else {
         // Map the action's code to a localized message; never concatenate the
         // raw code (it leaked an English token to es-AR / pt-BR agents).
@@ -444,6 +453,10 @@ export function AvailabilityEditor(props: {
           timezone={props.timezone}
           initial={props.initialOverrides ?? []}
           holidayPresets={props.holidayPresets ?? []}
+          onEdit={(rows) => {
+            dates.current = rows;
+            setMsg(null);
+          }}
           labels={{
             dateOverrides: labels.dateOverrides,
             dateOverridesHint: labels.dateOverridesHint ?? '',

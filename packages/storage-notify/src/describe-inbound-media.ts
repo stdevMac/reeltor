@@ -107,6 +107,15 @@ type LiveSettingsFetcher = (
   keys: readonly string[],
 ) => Promise<Record<string, string | undefined>>;
 
+/** First non-blank value. Docker Compose passes unset variables as ''. */
+function firstNonBlank(...values: Array<string | undefined>): string {
+  for (const value of values) {
+    const trimmed = value?.trim();
+    if (trimmed) return trimmed;
+  }
+  return '';
+}
+
 /** Shared OpenAI-compatible vision endpoint resolution (null = not configured). */
 export async function resolveVisionEndpoint(
   opts: Pick<DescribeInboundMediaOptions, 'baseUrl' | 'apiKey' | 'model'>,
@@ -135,20 +144,22 @@ export async function resolveVisionEndpoint(
   }
 
   const openRouterKey = (process.env.OPENROUTER_API_KEY ?? '').trim();
-  const explicitBaseUrl = (
-    opts.baseUrl ??
-    live.LLM_BASE_URL ??
-    process.env.LLM_BASE_URL ??
-    ''
-  ).trim();
+  const explicitBaseUrl = firstNonBlank(
+    opts.baseUrl,
+    live.LLM_BASE_URL,
+    process.env.LLM_BASE_URL,
+  );
 
   const canUseOpenRouterAlias =
     !explicitBaseUrl || isOpenRouterUrl(explicitBaseUrl);
+  // An explicit apiKey (even '') is the caller's decision.
   const apiKey = (
     opts.apiKey ??
-    live.LLM_API_KEY ??
-    process.env.LLM_API_KEY ??
-    (canUseOpenRouterAlias ? openRouterKey : '')
+    firstNonBlank(
+      live.LLM_API_KEY,
+      process.env.LLM_API_KEY,
+      canUseOpenRouterAlias ? openRouterKey : undefined,
+    )
   ).trim();
 
   let baseUrl = explicitBaseUrl;
@@ -170,20 +181,19 @@ export async function resolveVisionEndpoint(
   const fallbackModel = isOpenRouterUrl(baseUrl)
     ? 'google/gemini-2.5-flash'
     : 'gpt-4o-mini';
-  const visionModel =
-    opts.model ??
-    live.LLM_VISION_MODEL ??
-    process.env.LLM_VISION_MODEL ??
-    process.env.OPENROUTER_VISION_MODEL;
-  const model = (
-    visionModel ??
-    live.LLM_MODEL ??
-    process.env.LLM_MODEL ??
-    fallbackModel
-  ).trim();
-
-  if (!model) return null;
-  return { baseUrl, apiKey, model, visionModelSet: Boolean(visionModel?.trim()) };
+  const visionModel = firstNonBlank(
+    opts.model,
+    live.LLM_VISION_MODEL,
+    process.env.LLM_VISION_MODEL,
+    process.env.OPENROUTER_VISION_MODEL,
+  );
+  const model = firstNonBlank(
+    visionModel,
+    live.LLM_MODEL,
+    process.env.LLM_MODEL,
+    fallbackModel,
+  );
+  return { baseUrl, apiKey, model, visionModelSet: Boolean(visionModel) };
 }
 
 function promptFor(lang: DescribeInboundMediaOptions['lang']): string {

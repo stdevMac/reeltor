@@ -299,6 +299,59 @@ describe("POST /api/listings/:id/video — cap + viewer enforcement", () => {
     expect(await db.select().from(jobOutbox)).toHaveLength(1);
   });
 
+  it("starts one video when the same listing is submitted twice at once", async () => {
+    const { userId } = await seedAgent();
+    const listingId = await seedListingWithPhoto(userId);
+    mockUserId = userId;
+
+    const responses = await Promise.all([
+      POST(postReq(), buildCtx(listingId)),
+      POST(postReq(), buildCtx(listingId)),
+    ]);
+
+    expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
+    const rows = await db.select().from(videos);
+    expect(rows).toHaveLength(1);
+    const conflict = responses.find((r) => r.status === 409)!;
+    expect(await conflict.json()).toEqual({
+      error: "video_in_progress",
+      id: rows[0]!.id,
+    });
+
+    // An admin retry puts an old row back in the queue.
+    await db.update(videos).set({ createdAt: new Date("2020-01-01") });
+    expect((await POST(postReq(), buildCtx(listingId))).status).toBe(409);
+
+    await db.update(videos).set({ status: "ready" });
+    expect((await POST(postReq(), buildCtx(listingId))).status).toBe(201);
+  });
+
+  it("never puts a hidden photo in a video", async () => {
+    const { userId } = await seedAgent();
+    const listingId = await seedListingWithPhoto(userId);
+    mockUserId = userId;
+    const [hidden] = await db
+      .insert(listingPhotos)
+      .values({ listingId, r2Key: "photos/hidden.jpg", isPublic: false })
+      .returning();
+
+    const selected = await POST(
+      postReq({ selectedPhotoIds: [hidden!.id] }),
+      buildCtx(listingId),
+    );
+    expect(selected.status).toBe(400);
+
+    expect((await POST(postReq(), buildCtx(listingId))).status).toBe(201);
+    const [video] = await db.select().from(videos);
+    expect(video!.sourcePhotos).not.toContain("photos/hidden.jpg");
+
+    await db.delete(videos);
+    await db.update(listingPhotos).set({ isPublic: false });
+    const none = await POST(postReq(), buildCtx(listingId));
+    expect(none.status).toBe(400);
+    expect(await none.json()).toEqual({ error: "no_public_photos" });
+  });
+
   it("re-resolves the listing workspace inside the locked create transaction", async () => {
     const { userId } = await seedAgent();
     const listingId = await seedListingWithPhoto(userId);
@@ -398,5 +451,7 @@ describe("POST /api/listings/:id/video — publicSlug entropy (M-4)", () => {
     // 8 bytes → 16 hex chars. Reject the old 3-byte (6 hex) suffix.
     expect(suffix).toMatch(/^[0-9a-f]{16,}$/);
     expect(suffix.length).toBeGreaterThanOrEqual(16);
+    // The agent may hide later what the listing shows today.
+    expect(video!.publicSlug).toBe(`video-${suffix}`);
   });
 });

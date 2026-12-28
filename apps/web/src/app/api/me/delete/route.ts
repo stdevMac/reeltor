@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { locales, type Locale } from '@reeltor/i18n';
 import { ensureUser } from '@/lib/ensure-user';
 import { handleApiError } from '@/lib/api';
-import { deleteAccount } from '@/lib/account-deletion';
+import { deleteAccount, ownsTeamWithMembers } from '@/lib/account-deletion';
 import { checkRateLimit } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
@@ -76,11 +76,18 @@ export async function DELETE(req: Request) {
       );
     }
 
+    if (await ownsTeamWithMembers(user.id)) {
+      return NextResponse.json(
+        { error: 'owns_team_with_members' },
+        { status: 409 },
+      );
+    }
+
     const result = await deleteAccount(user.id);
     if (!result.ok) {
-      if (result.reason === 'workspace_mutation_in_progress') {
+      if (result.reason !== 'db_error') {
         return NextResponse.json(
-          { error: 'workspace_mutation_in_progress' },
+          { error: result.reason },
           { status: 409 },
         );
       }

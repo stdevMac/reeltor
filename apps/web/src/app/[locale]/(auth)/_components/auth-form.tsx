@@ -42,6 +42,7 @@ const AUTH_ERROR_KEYS = [
   'Verification',
   'AccessDenied',
   'OAuthAccountNotLinked',
+  'GoogleAddressChanged',
   'Configuration',
   'Default',
 ] as const;

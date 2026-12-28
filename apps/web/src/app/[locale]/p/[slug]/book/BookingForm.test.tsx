@@ -114,7 +114,6 @@ const labels: BookingLabels = {
   genericError: 'Something went wrong. Please try again.',
   errorTooManyHolds: 'You already have the maximum number of pending viewing requests.',
   errorAgentHoldsFull: 'This agent calendar is temporarily full.',
-  errorAssignedToAnotherAgent: 'Your contact is already assigned to another agent.',
   rateLimited: 'Too many requests right now. Please wait and try again.',
   rateLimitedMinutes:
     'Too many requests right now. Please wait about {minutes} minutes and try again.',
@@ -173,6 +172,7 @@ describe('BookingForm', () => {
         name: 'Ana',
         phone: '+5491155555555',
         preferredTime: 'Friday after 17:00',
+        locale: 'en',
       });
 
       await waitFor(() => {
@@ -479,6 +479,32 @@ describe('BookingForm', () => {
     expect(screen.queryByTestId('turnstile-field')).toBeNull();
   });
 
+  it('promises no WhatsApp message to a number that said STOP', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true, viewingId: 'v-1', startAtIso: '2026-06-08T17:00:00Z', endAtIso: '2026-06-08T17:30:00Z', noMessages: true,
+      }),
+    }));
+    try {
+      render(
+        <BookingForm
+          listingId="l1" locale="en" slots={slots} timezone="UTC" waUrl="https://wa.me/5491155555555"
+          labels={{ ...labels, heldBody: 'on WhatsApp', heldBodyNeutral: 'neutral' }}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: /Viewing on/ }));
+      fireEvent.change(screen.getByLabelText(labels.nameLabel), { target: { value: 'Ana' } });
+      fireEvent.change(screen.getByLabelText(labels.whatsappLabel), { target: { value: '+5491155555555' } });
+      fireEvent.click(screen.getByRole('button', { name: labels.submit }));
+      expect(await screen.findByText('neutral')).toBeTruthy();
+      expect(screen.queryByText('on WhatsApp')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('shows confirmed slot, property summary, calendar links, WhatsApp CTA, and back link after booking', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -593,12 +619,11 @@ describe('BookingForm', () => {
     fireEvent.click(screen.getByRole('button', { name: labels.submit }));
   }
 
-  it('maps buyer_holds_full, too_many_holds, agent_holds_full, and contact_assigned_to_another_agent to specific errors', async () => {
+  it('maps buyer_holds_full, too_many_holds and agent_holds_full to specific errors', async () => {
     const cases: Array<[number, string, string]> = [
       [409, 'buyer_holds_full', labels.errorTooManyHolds!],
       [429, 'too_many_holds', labels.errorTooManyHolds!],
       [429, 'agent_holds_full', labels.errorAgentHoldsFull!],
-      [409, 'contact_assigned_to_another_agent', labels.errorAssignedToAnotherAgent!],
     ];
 
     for (const [status, code, expected] of cases) {

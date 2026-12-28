@@ -144,6 +144,17 @@ describe('scoreLeadAgainstListing', () => {
     expect(budget).toBeLessThan(30);
   });
 
+  it('goes by the dollar fields the agent edits when a dollar budget is noted twice', () => {
+    const listing = makeListing({ currency: 'USD', priceCents: 280_000_00 });
+    const usd = { budgetCurrency: 'USD', budgetMinUsd: 250_000, budgetMaxUsd: 300_000 };
+    expect(
+      scoreLeadAgainstListing(
+        listing,
+        makeLead({ preferences: { ...usd, budgetNativeMin: 90_000, budgetNativeMax: 100_000 } }),
+      ),
+    ).toEqual(scoreLeadAgainstListing(listing, makeLead({ preferences: usd })));
+  });
+
   it('returns a neutral budget when native currency differs from the listing currency', () => {
     // Buyer quoted a BRL budget, listing is in ARS — different currencies, no FX.
     const listing = makeListing({ currency: 'ARS', priceCents: 120_000_000_00 });
@@ -249,6 +260,16 @@ describe('scoreLeadAgainstListing', () => {
     expect(score.total).toBeLessThanOrEqual(100);
     expect(score.total).toBeGreaterThanOrEqual(85);
   });
+});
+
+it('scores half a bath as near to both whole numbers', () => {
+  const points = (wish: number) =>
+    [1, 2, 3].map(
+      (baths) =>
+        scoreLeadAgainstListing(makeListing({ baths }), makeLead({ preferences: { baths: wish } })).baths,
+    );
+  expect(points(2)).toEqual([5, 10, 5]);
+  expect(points(2.5)).toEqual([0, 8, 8]);
 });
 
 describe('pickFirstTouchLocale', () => {

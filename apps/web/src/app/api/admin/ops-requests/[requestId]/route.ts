@@ -8,6 +8,7 @@ import {
   reconcileOpsRequestFailure,
   reconcileOpsRequestSuccess,
 } from '@/lib/assistant/ops-request-lifecycle';
+import { isUuid } from '@/lib/uuid';
 
 const Body = z
   .object({
@@ -24,6 +25,7 @@ export async function GET(
   const guard = await adminGuard();
   if ('response' in guard) return guard.response;
   const { requestId } = await context.params;
+  if (!isUuid(requestId)) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   return NextResponse.json(await getOpsRequestOperatorStatus(requestId));
 }
 
@@ -38,6 +40,7 @@ export async function POST(
     return NextResponse.json({ error: 'invalid_reconciliation' }, { status: 400 });
   }
   const { requestId } = await context.params;
+  if (!isUuid(requestId)) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   const status = await getOpsRequestOperatorStatus(requestId);
   const terminalState = parsed.data.outcome === 'confirmed_success'
     ? 'complete'

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFile, unlink } from 'node:fs/promises';
-import { FalVideoEngine, GoogleVeoVideoEngine } from '../src/video-engine';
+import { FalVideoEngine, GoogleVeoVideoEngine, OpenRouterVideoEngine } from '../src/video-engine';
 
 // The clip is billed once the provider accepts the submit. process-video.ts
 // lets BullMQ retry a plain error on the first clip, which submits another one.
@@ -96,4 +96,13 @@ describe('transient poll failures', () => {
     ]);
     expect(err.retryable).toBe(false);
   });
+});
+
+it('reports the default OpenRouter model when Compose passes a blank variable', () => {
+  vi.stubEnv('OPENROUTER_VIDEO_MODEL', '');
+  try {
+    expect(new OpenRouterVideoEngine().model).toBe('google/veo-3.1-fast');
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

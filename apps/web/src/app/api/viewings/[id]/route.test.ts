@@ -33,15 +33,27 @@ const { insertOutboxMock, resolveScopeMock, lockTransitionMock } = vi.hoisted(
     lockTransitionMock: vi.fn(),
   }),
 );
+const ownedRow = vi.hoisted(() => ({
+  status: 'pending',
+  startAt: new Date(Date.now() + 3_600_000),
+}));
 vi.mock('@reeltor/db', async () => {
   const actual = await vi.importActual<any>('@reeltor/db');
   const rowFor = (table: unknown) => {
     if (table === actual.users) return [{ locale: 'en' }];
     if (table === actual.conversations) return [{ buyerLocale: 'es-AR' }];
-    if (table === actual.listings) return [{ label: '123 Main' }];
+    if (table === actual.listings)
+      return [
+        {
+          addressPublicPart: '123 Main',
+          neighborhood: 'Palermo',
+          fieldVisibility: { addressPublicPart: 'private' },
+          slug: 's',
+        },
+      ];
     if (table === actual.agentProfile) return [{ timezone: 'UTC' }];
     if (table === actual.schedulingSettings) return [{ reminderLeadMin: 60 }];
-    return [{ userId: 'agent1' }];
+    return [ownedRow];
   };
   const tx = {
     select: () => ({
@@ -151,6 +163,38 @@ describe('POST /api/viewings/:id', () => {
         payload: expect.objectContaining({ viewingId: 'v1' }),
       }),
     );
+  });
+
+  it("links to the viewing page in the buyer's language", async () => {
+    approveMock.mockResolvedValue({ ...updated(), buyerToken: 'token-1' });
+    await POST(makeRequest('approve'), ctx);
+    const { notification } = insertOutboxMock.mock.calls.find(
+      ([, event]) => event.topic === 'viewing-notification',
+    )![1].payload;
+    expect(new URL(notification.manageUrl).pathname).toBe('/es-AR/vi/token-1');
+  });
+
+  it('sends the hidden address only with a confirmation', async () => {
+    const label = () =>
+      insertOutboxMock.mock.calls.find(
+        ([, event]) => event.topic === 'viewing-notification',
+      )![1].payload.notification.listingLabel;
+    await POST(makeRequest('approve'), ctx);
+    expect(label()).toBe('123 Main');
+    insertOutboxMock.mockClear();
+    declineMock.mockResolvedValueOnce({ ...updated(), status: 'declined' });
+    await POST(makeRequest('decline'), ctx);
+    expect(label()).toBe('Palermo');
+  });
+
+  it('says so when the time of the visit has passed', async () => {
+    approveMock.mockResolvedValueOnce(null);
+    const upcoming = ownedRow.startAt;
+    ownedRow.startAt = new Date(Date.now() - 1000);
+    const res = await POST(makeRequest('approve'), ctx);
+    ownedRow.startAt = upcoming;
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ ok: false, error: 'viewing_passed' });
   });
 
   it('does not create a reminder intent inside the lead window', async () => {

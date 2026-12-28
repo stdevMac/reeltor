@@ -20,7 +20,7 @@ const RL_WINDOW_S = 60;
 export async function servePublicImage(
   req: Request,
   resolveKey: () => Promise<string | null>,
-  opts: { defaultWidth?: number; rateLimitScope: string },
+  opts: { defaultWidth?: number; rateLimitScope: string; ipLimit?: number },
 ): Promise<NextResponse> {
   const url = new URL(req.url);
   const width = Number(url.searchParams.get('w') ?? String(opts.defaultWidth ?? 480));
@@ -31,7 +31,7 @@ export async function servePublicImage(
   const ip = clientIpFromHeaders(new Headers(req.headers));
   const rl = await checkRateLimit(
     `public-image:${opts.rateLimitScope}:ip:${ip}`,
-    RL_IP_LIMIT,
+    opts.ipLimit ?? RL_IP_LIMIT,
     RL_WINDOW_S,
   );
   if (!rl.allowed) {

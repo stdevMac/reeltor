@@ -3,7 +3,7 @@
  *
  * Each inbound WhatsApp message arrives on its own `messages.upsert` event and
  * the Baileys adapter dispatches them fire-and-forget (`void handle(...)`), so
- * two messages from the SAME buyer can run `handleBuyer` concurrently. That
+ * two messages from the SAME buyer can run `respond` concurrently. That
  * races the mode read (a takeover landing between the two reads is missed) and
  * can double-reply. This mutex chains work per key so messages for one buyer are
  * processed strictly in order, while different buyers still run in parallel.

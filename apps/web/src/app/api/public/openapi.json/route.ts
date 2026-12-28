@@ -53,7 +53,7 @@ export async function GET() {
             { name: 'minPrice', in: 'query', schema: { type: 'number' } },
             { name: 'maxPrice', in: 'query', schema: { type: 'number' } },
             { name: 'minBeds', in: 'query', schema: { type: 'integer' } },
-            { name: 'minBaths', in: 'query', schema: { type: 'integer' } },
+            { name: 'minBaths', in: 'query', schema: { type: 'number' } },
             { name: 'minM2', in: 'query', schema: { type: 'number' } },
             { name: 'acceptsViewings', in: 'query', schema: { type: 'boolean' } },
             { name: 'locale', in: 'query', schema: { type: 'string', enum: ['en', 'es-AR', 'pt-BR'] } },

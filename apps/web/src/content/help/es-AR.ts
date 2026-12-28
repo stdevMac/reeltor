@@ -30,7 +30,7 @@ export const ES_AR_HELP: HelpCatalog = {
     sections: [
       {
         heading: 'Portales soportados y texto pegado',
-        body: 'Pegá la URL pública de una publicación de un portal soportado, o pegá el texto del aviso en la pestaña Pegar texto. Si un portal no está soportado o bloquea la lectura automática, la importación se detiene con un mensaje claro y siempre podés pegar el texto o cargarla a mano.',
+        body: 'Pegá la URL pública de una publicación de un portal soportado, o pegá el texto del aviso en la pestaña Pegar texto de publicación. Si un portal no está soportado o bloquea la lectura automática, la importación se detiene con un mensaje claro y siempre podés pegar el texto o cargarla a mano.',
       },
       {
         heading: 'Qué se importa',
@@ -51,7 +51,7 @@ export const ES_AR_HELP: HelpCatalog = {
     sections: [
       {
         heading: 'Los disparadores',
-        body: 'La IA deriva cuando el comprador pregunta algo que tus propiedades no responden, cuando no tiene confianza suficiente en la respuesta que daría, cuando el comprador pide hablar con una persona, cuando la charla se vuelve negociación o consulta legal o de pago, y cuando llega un mensaje fuera de tu horario que necesita una decisión que solo podés tomar vos.',
+        body: 'La IA deriva cuando el comprador pregunta algo que tus propiedades no responden, cuando no tiene confianza suficiente en la respuesta que daría, cuando el comprador pide hablar con una persona, y cuando la charla se vuelve negociación o consulta legal o de pago. Fuera de tu horario, las derivaciones que no son urgentes esperan hasta que vuelvas a estar disponible.',
       },
       {
         heading: 'Por dónde te llega',
@@ -76,7 +76,7 @@ export const ES_AR_HELP: HelpCatalog = {
       },
       {
         heading: 'Qué no toca',
-        body: 'Pausar una conversación no cambia nada para los demás compradores. Si querés la IA apagada en todas a la vez, usá Pausar todo en el encabezado de la bandeja.',
+        body: 'Pausar una conversación no cambia nada para los demás compradores. Si querés la IA apagada en todas a la vez, usá el botón de pausa en el encabezado de la bandeja.',
       },
       {
         heading: 'Las bajas son otra cosa',

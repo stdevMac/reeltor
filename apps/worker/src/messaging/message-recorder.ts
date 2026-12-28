@@ -1,22 +1,31 @@
-import { and, eq, isNull, like, or, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, like, ne, or, sql, type SQL } from 'drizzle-orm';
 import {
   actorRecordPredicate,
   attachAdReferral,
   conversations,
   db,
+  followMergedLead,
   leads,
   listings,
+  lockBuyers,
   lockWorkspaceTransition,
   mergeConversations,
   mergeLeads,
   messages,
   pickConversationMergeSurvivor,
   resolveWorkspaceScope,
+  touchLead,
   workspaceOrgId,
   type AdReferral,
 } from '@reeltor/db';
+import { aiReplySql } from '@reeltor/db/message-kind';
 import { isTelegramPeerJid } from './transport';
-import { extractWebSessionRefFromText } from './listing-anchor';
+import { extractListingSlugFromText, extractWebSessionRefFromText } from './listing-anchor';
+import { ownThreadId } from './thread-holder';
+import { readOpenThread, type OpenThread } from './unanswered';
+
+/** Far more than a buyer writes while one question waits. */
+const UNANSWERED_SCAN_LIMIT = 100;
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -93,6 +102,8 @@ export interface MessageRecorder {
       businessScopedUserId?: string | null;
       parentBusinessScopedUserId?: string | null;
       username?: string | null;
+      /** Whose number got the message, when a teammate holds the thread. */
+      receivedBy?: string | null;
     },
   ): Promise<boolean>;
   /**
@@ -109,14 +120,28 @@ export interface MessageRecorder {
     text: string,
     direction: RecordedOutboundDirection,
     aiMeta?: Record<string, unknown> | null,
+    /** Without it, throws when the thread belongs to a teammate. */
+    whoeverHoldsIt?: boolean,
   ): Promise<string | null>;
   /**
+   * The row is written before the message goes out, so that nobody else answers
+   * the same question meanwhile. Afterwards: keep it with the provider's id, or
+   * take it away because the message did not go out.
+   */
+  settleOutbound?(messageId: string, providerMessageId: string): Promise<void>;
+  discardOutbound?(messageId: string): Promise<void>;
+  /**
    * D4 (AI disclosure): true when this thread already received at least one
-   * AI-authored outbound (direction='out' AND aiMeta.source='ai_assist').
+   * AI-authored message that was not lost on the way.
    * Used to decide whether the next automated outbound must carry the AI
    * identification lines.
    */
   hasPriorAiOutbound(buyerJid: string): Promise<boolean>;
+  /**
+   * What is still open in the thread. Read from the transcript so a restart
+   * does not lose it.
+   */
+  openThread?(buyerJid: string): Promise<OpenThread>;
   /**
    * Mark an already-inserted outbound row as not-delivered
    * (jsonb aiMeta.delivery='failed'). Used when an agent_reply the web route
@@ -136,6 +161,29 @@ export interface MessageRecorder {
    * not keep showing "not delivered".
    */
   markOutboundRecoveredViaTemplate?(messageId: string): Promise<void>;
+}
+
+export async function loadOpenThread(
+  whichConversation: SQL | undefined,
+): Promise<OpenThread> {
+  const rows = await db
+    .select({
+      direction: messages.direction,
+      waMessageId: messages.waMessageId,
+      bodyText: messages.bodyText,
+      aiMeta: messages.aiMeta,
+      media: messages.media,
+    })
+    .from(messages)
+    .innerJoin(conversations, eq(messages.conversationId, conversations.id))
+    .where(whichConversation)
+    .orderBy(desc(messages.createdAt))
+    .limit(UNANSWERED_SCAN_LIMIT);
+  return readOpenThread(
+    rows
+      .reverse()
+      .map(({ media, ...row }) => ({ ...row, hasMedia: media !== null })),
+  );
 }
 
 export class DrizzleMessageRecorder implements MessageRecorder {
@@ -162,6 +210,7 @@ export class DrizzleMessageRecorder implements MessageRecorder {
       businessScopedUserId?: string | null;
       parentBusinessScopedUserId?: string | null;
       username?: string | null;
+      receivedBy?: string | null;
     },
   ): Promise<boolean> {
     const conversationId = await this.ensureConversation(
@@ -194,7 +243,7 @@ export class DrizzleMessageRecorder implements MessageRecorder {
         bodyText: text,
         waMessageId,
         media: meta?.media ?? null,
-        aiMeta: meta?.aiMeta ?? null,
+        aiMeta: await this.withReceiver(buyerJid, meta),
       })
       .onConflictDoNothing({
         target: [messages.conversationId, messages.waMessageId],
@@ -211,7 +260,16 @@ export class DrizzleMessageRecorder implements MessageRecorder {
     if (meta?.buyerName != null) {
       await db
         .update(conversations)
-        .set({ buyerName: meta.buyerName })
+        .set({
+          // The name the agent imported for them goes before that of their profile.
+          buyerName: sql`COALESCE((
+            SELECT NULLIF(TRIM(l.preferences->>'name'), '') FROM leads l
+            WHERE l.buyer_jid = conversations.buyer_jid
+              AND l.merged_into_lead_id IS NULL
+              AND COALESCE(l.org_id, l.user_id) = COALESCE(conversations.org_id, conversations.user_id)
+            LIMIT 1
+          ), ${meta.buyerName})`,
+        })
         .where(
           and(
             eq(conversations.id, conversationId),
@@ -232,6 +290,7 @@ export class DrizzleMessageRecorder implements MessageRecorder {
     }
 
     // Keep lead CRM rows re-keyable on identity_changed (same BSUID as the thread).
+    // It belongs to the address, so a merged lead is stamped on its own row.
     const leadBsuid = meta?.businessScopedUserId?.trim();
     if (leadBsuid || meta?.username) {
       const leadScope = actorRecordPredicate(
@@ -260,7 +319,57 @@ export class DrizzleMessageRecorder implements MessageRecorder {
         );
     }
 
+    if (inserted.length > 0) await this.touchLeadOf(conversationId, buyerJid);
     return inserted.length > 0;
+  }
+
+  /**
+   * The buyer is there, whoever answers them: the lead must not read as cold or
+   * fall asleep. The message is stored already, so a failure must not lose the
+   * reply to it.
+   */
+  private async touchLeadOf(conversationId: string, buyerJid: string): Promise<void> {
+    try {
+      const [row] = await db
+        .select({ lead: leads })
+        .from(leads)
+        .innerJoin(conversations, eq(conversations.id, conversationId))
+        .where(
+          and(
+            eq(leads.buyerJid, buyerJid),
+            sql`COALESCE(${leads.orgId}, ${leads.userId}) = COALESCE(${conversations.orgId}, ${conversations.userId})`,
+          ),
+        )
+        .limit(1);
+      if (!row) return;
+      await touchLead(db, row.lead, {
+        userId: this.userId,
+        conversationId: null,
+        replaceThread: false,
+        now: new Date(),
+      });
+    } catch (err) {
+      console.warn('[message-recorder] lead activity not stamped', err);
+    }
+  }
+
+  /**
+   * In a team, note whose number the buyer wrote to: the thread can go to a
+   * teammate, and replies still have to leave from there (threadNumberAgent).
+   */
+  private async withReceiver(
+    buyerJid: string,
+    meta?: {
+      aiMeta?: Record<string, unknown> | null;
+      receivedBy?: string | null;
+    },
+  ): Promise<Record<string, unknown> | null> {
+    const aiMeta = meta?.aiMeta ?? null;
+    if (isTelegramPeerJid(buyerJid)) return aiMeta;
+    const { kind } = await resolveWorkspaceScope(this.userId);
+    return kind === 'organization'
+      ? { ...aiMeta, receivedBy: meta?.receivedBy ?? this.userId }
+      : aiMeta;
   }
 
   async recordOutbound(
@@ -268,19 +377,55 @@ export class DrizzleMessageRecorder implements MessageRecorder {
     text: string,
     direction: RecordedOutboundDirection,
     aiMeta?: Record<string, unknown> | null,
+    whoeverHoldsIt = false,
   ): Promise<string | null> {
-    const conversationId = await this.ensureConversation(buyerJid);
-    const [row] = await db
-      .insert(messages)
-      .values({
-        conversationId,
-        direction,
-        senderJid: null,
-        bodyText: text,
-        aiMeta: aiMeta ?? null,
+    return db.transaction(async (tx) => {
+      const conversationId = await this.ensureConversation(
+        buyerJid,
+        null,
+        null,
+        undefined,
+        tx,
+      );
+      // Same transaction, same lock: it cannot change hands in between.
+      if (!whoeverHoldsIt) await ownThreadId(this.userId, buyerJid, tx);
+      const [row] = await tx
+        .insert(messages)
+        .values({
+          conversationId,
+          direction,
+          senderJid: null,
+          bodyText: text,
+          aiMeta: aiMeta ?? null,
+        })
+        .returning({ id: messages.id });
+      return row?.id ?? null;
+    });
+  }
+
+  async settleOutbound(
+    messageId: string,
+    providerMessageId: string,
+  ): Promise<void> {
+    await db
+      .update(messages)
+      .set({
+        aiMeta: sql`COALESCE(${messages.aiMeta}, '{}'::jsonb) || ${JSON.stringify(
+          { providerMessageId },
+        )}::jsonb`,
       })
-      .returning({ id: messages.id });
-    return row?.id ?? null;
+      .where(eq(messages.id, messageId));
+  }
+
+  async discardOutbound(messageId: string): Promise<void> {
+    await db.delete(messages).where(eq(messages.id, messageId));
+  }
+
+  async openThread(buyerJid: string): Promise<OpenThread> {
+    const { conversationId } = await ownThreadId(this.userId, buyerJid);
+    return conversationId
+      ? loadOpenThread(eq(conversations.id, conversationId))
+      : readOpenThread([]);
   }
 
   async loadOutboundConversation(
@@ -394,7 +539,8 @@ export class DrizzleMessageRecorder implements MessageRecorder {
       .where(
         and(
           eq(messages.conversationId, conversationId),
-          eq(messages.direction, 'out'),
+          aiReplySql(),
+          // On the website the buyer was told on another channel.
           sql`${messages.aiMeta}->>'source' = 'ai_assist'`,
         ),
       )
@@ -425,8 +571,9 @@ export class DrizzleMessageRecorder implements MessageRecorder {
       parentBusinessScopedUserId?: string | null;
       username?: string | null;
     },
+    executor?: Transaction,
   ): Promise<string> {
-    return db.transaction(async (tx) => {
+    const ensure = async (tx: Transaction): Promise<string> => {
       await lockWorkspaceTransition(tx, this.userId);
       const scope = await resolveWorkspaceScope(this.userId, tx);
       let orgId = workspaceOrgId(scope);
@@ -436,21 +583,22 @@ export class DrizzleMessageRecorder implements MessageRecorder {
           .from(listings)
           .where(eq(listings.id, listingId))
           .limit(1);
-        if (!listing || listing.userId !== this.userId) {
+        const teammates = orgId !== null && listing?.orgId === orgId;
+        if (!listing || (listing.userId !== this.userId && !teammates)) {
           throw new Error('listing not found for conversation');
         }
         orgId = listing.orgId;
       }
+      await lockBuyers(tx, { orgId, userId: this.userId });
+      // A team has one thread per buyer. It can move to a teammate while this
+      // message is on its way, and then the message belongs there too.
       const identityPred =
         orgId === null
           ? and(
               eq(conversations.userId, this.userId),
               sql`${conversations.orgId} IS NULL`,
             )
-          : and(
-              eq(conversations.userId, this.userId),
-              eq(conversations.orgId, orgId),
-            );
+          : eq(conversations.orgId, orgId);
 
       const bsuid = identity?.businessScopedUserId?.trim() || null;
       let existing:
@@ -496,8 +644,8 @@ export class DrizzleMessageRecorder implements MessageRecorder {
       };
 
       if (existing) {
-        // KB-1: anchor first-time-only — set listingId only when the row is still
-        // unanchored and we now have one. Never overwrite an existing anchor.
+        // KB-1: a guessed listing (a number, a neighborhood) anchors the thread
+        // only once. One named by its link replaces it, see `ensureAbout`.
         const set: {
           lastMessageAt: Date;
           listingId?: string;
@@ -695,7 +843,25 @@ export class DrizzleMessageRecorder implements MessageRecorder {
           .where(eq(conversations.id, winner.id));
       }
       return winner.id;
-    });
+    };
+    const ensureAbout = async (tx: Transaction): Promise<string> => {
+      const conversationId = await ensure(tx);
+      // The button on a listing's page names that listing ("[#slug]"), so the
+      // buyer now asks about it, whatever the thread was about.
+      if (listingId && inboundText && extractListingSlugFromText(inboundText)) {
+        await tx
+          .update(conversations)
+          .set({ listingId })
+          .where(
+            and(
+              eq(conversations.id, conversationId),
+              sql`${conversations.listingId} IS DISTINCT FROM ${listingId}`,
+            ),
+          );
+      }
+      return conversationId;
+    };
+    return executor ? ensureAbout(executor) : db.transaction(ensureAbout);
   }
 
   /**
@@ -721,13 +887,14 @@ export class DrizzleMessageRecorder implements MessageRecorder {
         ? and(eq(leads.userId, this.userId), sql`${leads.orgId} IS NULL`)
         : and(eq(leads.userId, this.userId), eq(leads.orgId, args.orgId));
 
-    const [bsuidLead] = await tx
-      .select({ id: leads.id })
+    // The row that holds the address may since have been merged into another
+    // lead. It keeps the address, and what we know of the buyer is on the other.
+    const [bsuidRow] = await tx
+      .select()
       .from(leads)
       .where(
         and(
           leadIdentity,
-          sql`${leads.mergedIntoLeadId} IS NULL`,
           args.buyerBsuid
             ? or(
                 eq(leads.buyerJid, args.previousBuyerJid),
@@ -736,56 +903,52 @@ export class DrizzleMessageRecorder implements MessageRecorder {
             : eq(leads.buyerJid, args.previousBuyerJid),
         ),
       )
+      .orderBy(sql`${leads.mergedIntoLeadId} IS NOT NULL`)
       .limit(1);
-    if (!bsuidLead) return;
+    if (!bsuidRow) return;
 
-    const [phoneLead] = await tx
-      .select({ id: leads.id })
+    const [phoneRow] = await tx
+      .select()
       .from(leads)
       .where(
         and(
-          leadIdentity,
+          args.orgId === null ? leadIdentity : eq(leads.orgId, args.orgId),
           eq(leads.buyerJid, args.phoneJid),
-          sql`${leads.id} <> ${bsuidLead.id}`,
-          sql`${leads.mergedIntoLeadId} IS NULL`,
         ),
       )
       .limit(1);
+    // A teammate holds this number: both leads stay as they are.
+    if (phoneRow && phoneRow.userId !== this.userId) return;
 
-    if (phoneLead) {
+    const addressRow = phoneRow ?? bsuidRow;
+    const lead = await followMergedLead(tx, addressRow);
+    const bsuidLead = await followMergedLead(tx, bsuidRow);
+    // Two agents each keep their own lead.
+    if (lead.id !== bsuidLead.id && lead.userId === bsuidLead.userId) {
       await mergeLeads({
-        survivorId: phoneLead.id,
+        survivorId: lead.id,
         mergedId: bsuidLead.id,
         actorUserId: this.userId,
         executor: tx,
       });
+    }
+
+    // The BSUID is unique per workspace, merged leads included.
+    if (args.buyerBsuid) {
       await tx
         .update(leads)
         .set({ buyerBsuid: null, buyerParentBsuid: null })
-        .where(eq(leads.id, bsuidLead.id));
-      await tx
-        .update(leads)
-        .set({
-          conversationId: args.conversationId,
-          buyerJid: args.phoneJid,
-          ...(args.buyerBsuid
-            ? {
-                buyerBsuid: args.buyerBsuid,
-                buyerParentBsuid: args.buyerParentBsuid,
-              }
-            : {}),
-          ...(args.buyerWaUsername
-            ? { buyerWaUsername: args.buyerWaUsername }
-            : {}),
-        })
-        .where(eq(leads.id, phoneLead.id));
-      return;
+        .where(
+          and(
+            leadIdentity,
+            eq(leads.buyerBsuid, args.buyerBsuid),
+            ne(leads.id, addressRow.id),
+          ),
+        );
     }
-
     await tx
       .update(leads)
       .set({
-        conversationId: args.conversationId,
         buyerJid: args.phoneJid,
         ...(args.buyerBsuid
           ? {
@@ -797,7 +960,12 @@ export class DrizzleMessageRecorder implements MessageRecorder {
           ? { buyerWaUsername: args.buyerWaUsername }
           : {}),
       })
-      .where(eq(leads.id, bsuidLead.id));
+      .where(eq(leads.id, addressRow.id));
+    // A lead and its thread share one agent, so a teammate's lead keeps its own.
+    await tx
+      .update(leads)
+      .set({ conversationId: args.conversationId })
+      .where(and(eq(leads.id, lead.id), eq(leads.userId, this.userId)));
   }
 
   /**
@@ -934,12 +1102,15 @@ export class DrizzleMessageRecorder implements MessageRecorder {
       orgId === null
         ? and(eq(leads.userId, this.userId), sql`${leads.orgId} IS NULL`)
         : and(eq(leads.userId, this.userId), eq(leads.orgId, orgId));
-    const [lead] = await tx
-      .select({ conversationId: leads.conversationId })
+    const [row] = await tx
+      .select()
       .from(leads)
       .where(and(identity, eq(leads.buyerJid, buyerJid)))
       .limit(1);
-    if (!lead?.conversationId) return null;
+    if (!row) return null;
+    const lead = row.conversationId ? row : await followMergedLead(tx, row);
+    // Never take over the thread of a lead that now belongs to a teammate.
+    if (!lead.conversationId || lead.userId !== this.userId) return null;
     const [conv] = await tx
       .select({
         id: conversations.id,

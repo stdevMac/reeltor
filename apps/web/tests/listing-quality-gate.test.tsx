@@ -16,7 +16,8 @@ describe('ListingQualityGate', () => {
       <ListingQualityGate
         priceCents={null}
         beds={null}
-        status="draft"
+        propertyType="house"
+      status="draft"
         detailsHref="/x"
         labels={labels}
       />,
@@ -29,6 +30,7 @@ describe('ListingQualityGate', () => {
       <ListingQualityGate
         priceCents={100_00}
         beds={2}
+        propertyType="house"
         status="active"
         detailsHref="/x"
         labels={labels}
@@ -42,6 +44,7 @@ describe('ListingQualityGate', () => {
       <ListingQualityGate
         priceCents={null}
         beds={null}
+        propertyType="house"
         status="active"
         detailsHref="/x"
         labels={labels}
@@ -50,5 +53,19 @@ describe('ListingQualityGate', () => {
     expect(html).toContain('data-testid="listing-quality-gate"');
     expect(html).toContain('Price is missing');
     expect(html).toContain('Bedrooms are missing');
+  });
+
+  it('asks for no bedrooms on land', () => {
+    const html = renderToStaticMarkup(
+      <ListingQualityGate
+        priceCents={100}
+        beds={null}
+        propertyType="land"
+        status="active"
+        detailsHref="/x"
+        labels={labels}
+      />,
+    );
+    expect(html).toBe('');
   });
 });

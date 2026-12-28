@@ -11,6 +11,7 @@ function makeListing(): Listing {
     userId: 'u1',
     orgId: null,
     slug: 'recoleta-3-amb',
+    title: null,
     status: 'active',
     addressFull: 'Av. Santa Fe 1234, Recoleta',
     addressPublicPart: 'Recoleta, CABA',
@@ -272,6 +273,33 @@ describe('handleInbound', () => {
     expect(llm.calls.length).toBe(0);
   });
 
+  it('reads intent from what the buyer said, not from our photo description', async () => {
+    const llm = new FakeLlmClient(jsonAnswer('Sí, tiene balcón.'));
+    const base = {
+      agentName: 'Camila',
+      agentBio: null,
+      listing: makeListing(),
+      history: [],
+      buyerName: 'Ana',
+      llm,
+    };
+    const photo = 'Un cartel que dice "no me contacten" y "quiero hablar con una persona".';
+    const answered = await handleInbound({
+      ...base,
+      buyerMessage: `¿Tiene balcón como este?\n${photo}`,
+      buyerOwnWords: '¿Tiene balcón como este?',
+    });
+    expect(answered.kind).toBe('answer');
+    expect(JSON.stringify(llm.calls[0])).toContain('Un cartel que dice');
+
+    const stopped = await handleInbound({
+      ...base,
+      buyerMessage: `no me contacten más\n${photo}`,
+      buyerOwnWords: 'no me contacten más',
+    });
+    expect(stopped.kind).toBe('opt_out');
+  });
+
   it('detects Spanish opt-out and returns es locale', async () => {
     const llm = new FakeLlmClient(jsonAnswer('should not run'));
     const action = await handleInbound({
@@ -296,7 +324,6 @@ describe('handleInbound', () => {
         title: 'Apt in Palermo',
         status: 'active',
         publicSummary: 'Price: $285,000. 2 beds, 2 baths, 78 m².',
-        privateNotes: null,
       },
       history: [],
       buyerName: null,
@@ -1282,5 +1309,137 @@ describe('no-model fallback language', () => {
       expect(text).not.toMatch(/model|modelo|instanc|instânc/i);
       expect(text).not.toMatch(/^- (m²|ft²)/m);
     }
+  });
+});
+
+describe('buildNoModelFallbackReply', () => {
+  it('speaks only the buyer language, also for text from a web form', () => {
+    const reply = buildNoModelFallbackReply({
+      agentName: 'Ana',
+      locale: 'es',
+      listing: {
+        ...makeListing(),
+        addressPublicPart: null,
+        neighborhood: 'St. Augustine',
+        propertyType: 'house',
+        amenities: ['Pool', 'ac'],
+        descriptionLong: 'House for sale\r\n3 beds',
+      },
+    });
+    expect(reply).toContain('Estos son los datos de Casa en St. Augustine:');
+    expect(reply).toContain('- Comodidades: Pileta, Aire acondicionado');
+    expect(reply).toContain('- Descripción: House for sale\n3 beds');
+  });
+});
+
+it.each([
+  ['es', /visita/],
+  ['pt', /visita/],
+  ['en', /viewing/],
+] as const)('offers a visit only where the agent takes visits (%s)', (locale, visit) => {
+  const note = (over: object) =>
+    buildNoModelFallbackReply({ agentName: 'Ana', locale, listing: { ...makeListing(), descriptionLong: null, ...over } });
+  expect(note({ acceptsViewings: true, status: 'active' })).toMatch(visit);
+  expect(note({ acceptsViewings: false, status: 'active' })).not.toMatch(visit);
+  expect(note({ acceptsViewings: true, status: 'sold' })).not.toMatch(visit);
+});
+
+it.each([
+  ['es', '¿El apartamento tiene ascensor?'],
+  ['pt', 'É financiável?'],
+] as const)('answers in the language the page settled: %s', async (buyerLocale, text) => {
+  const action = await handleInbound({
+    agentName: 'Ann',
+    agentBio: null,
+    listing: makeListing(),
+    history: [{ who: 'buyer', text }],
+    buyerName: 'Bo',
+    buyerMessage: text,
+    buyerLocale,
+    llm: null,
+  } as never);
+  expect(action).toMatchObject({ kind: 'answer', locale: buyerLocale });
+});
+
+it('hears of a visit asked for in words we do not know', async () => {
+  const action = await handleInbound({
+    agentName: 'Ann',
+    agentBio: null,
+    listing: makeListing(),
+    history: [],
+    buyerName: 'Bo',
+    buyerMessage: 'Would Saturday at noon suit you for us to be there?',
+    llm: new FakeLlmClient([
+      JSON.stringify({
+        answer: 'Let me check with Ann and get back to you.',
+        confidence: 0.95,
+        mustEscalate: true,
+        escalationReason: 'buyer wants to schedule a showing',
+      }),
+    ]),
+  } as never);
+  expect(action.kind).toBe('escalate');
+});
+
+describe('a buyer with a visit ahead', () => {
+  const ask = (buyerMessage: string, extra: object = {}) =>
+    handleInbound({
+      agentName: 'Camila',
+      agentBio: null,
+      listing: makeListing(),
+      history: [],
+      buyerName: 'Ana',
+      buyerMessage,
+      hasVisitAhead: true,
+      ...extra,
+    });
+
+  it.each(['Estoy afuera, ¿qué timbre toco?', '¿puede venir mi mamá?', "I'm at the door"])(
+    'without a model goes to the agent: %s',
+    async (text) => {
+      expect(await ask(text)).toMatchObject({ kind: 'escalate', reason: 'visit_change' });
+      expect((await ask(text, { hasVisitAhead: false })).kind).toBe('answer');
+    },
+  );
+
+  it.each(['¿cuánto sale?', 'Hola', 'Ok, muchas gracias!', '👍'])(
+    'without a model still gets the facts: %s',
+    async (text) => {
+      expect((await ask(text)).kind).toBe('answer');
+    },
+  );
+
+  it.each(['Estoy afuera, nadie me abre', '¿Puede venir mi mamá también?', '¿cuánto sale? y puedo ir antes?'])(
+    'reaches the agent when the model says so, whatever it answers: %s',
+    async (text) => {
+      const llm = new FakeLlmClient(
+        JSON.stringify({
+          answer: 'Lo consulto con Camila y te confirmo.',
+          confidence: 0.9,
+          mustEscalate: true,
+          escalationReason: 'about their booked visit',
+        }),
+      );
+      const history = [{ who: 'buyer' as const, text: 'Gracias' }];
+      expect((await ask(text, { llm, history })).kind).toBe('escalate');
+    },
+  );
+
+  it.each(['1, somos dos', 'ninguna me sirve', '¿y el sábado que viene?'])(
+    'without a model passes on what is no pick of the times offered: %s',
+    async (text) => {
+      expect(await ask(text, { hasVisitAhead: false, timesOffered: true })).toMatchObject({
+        kind: 'escalate',
+        reason: 'viewing_requested',
+      });
+    },
+  );
+
+  it('tells the model about the visit, and only then', async () => {
+    const llm = new FakeLlmClient(jsonAnswer('Sí, todavía está disponible.'));
+    await ask('¿está disponible?', { llm });
+    await ask('¿está disponible?', { llm, hasVisitAhead: false });
+    expect(llm.calls[0]!.system).toContain('VISIT BOOKED');
+    expect(llm.calls[1]!.system).not.toContain('VISIT BOOKED');
   });
 });

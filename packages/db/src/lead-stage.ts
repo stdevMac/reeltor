@@ -25,6 +25,12 @@ function rank(stage: LeadStage): number {
   return LEAD_STAGES.indexOf(stage);
 }
 
+/** The stage two merged leads share: the further open one, unless `kept` is closed or lost. */
+export function furtherStage(kept: LeadStage, other: LeadStage): LeadStage {
+  if (TERMINAL.has(kept) || TERMINAL.has(other)) return kept;
+  return rank(other) > rank(kept) ? other : kept;
+}
+
 /**
  * Automatic (AI / sweep) stage move. Returns whether the lead actually moved.
  * A move ALWAYS writes a one-sentence justification to the timeline: a stage

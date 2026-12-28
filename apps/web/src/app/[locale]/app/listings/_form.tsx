@@ -1,9 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import type { AmenityKey } from '@reeltor/i18n/amenities';
+import { useState, useRef } from 'react';
 import { useFormStatus } from 'react-dom';
 import { formatPrice } from '@/lib/format-price';
-import { useUnsavedChanges } from '@/lib/use-unsaved-changes';
+import { AMOUNT_PATTERN, parseAmount } from '@/lib/typed-amount';
+import { useSaveForm, type SaveAction } from '@/lib/use-save-form';
+import { SaveRefused } from '@/components/save-form';
 import { CaretRight } from '@phosphor-icons/react';
 import type { Listing } from '@reeltor/db';
 // Import from the dependency-free `/markets` subpath, NOT the package root:
@@ -12,6 +15,7 @@ import type { Listing } from '@reeltor/db';
 import { getMarketProfile, M2_TO_SQFT, DEFAULT_MARKET, type MarketCode } from '@reeltor/listings/markets';
 import { PhotoUpload } from './new/_photo-upload';
 import { AmenitiesInput } from './_amenities-input';
+import { useImportPhotosWait } from './_import-photos-wait';
 import { LocationPicker, type LocationPickerLabels } from './_location-picker';
 import { SubmitButton } from '@/components/submit-button';
 import { Select, selectCls } from '@/components/select';
@@ -25,7 +29,15 @@ import {
 const STATUSES = ['draft', 'active', 'pending', 'sold', 'rented', 'held'] as const;
 const OPERATION_TYPES = ['sale', 'rent', 'temporary'] as const;
 const PROPERTY_TYPES = ['apartment', 'house', 'ph', 'land', 'office', 'commercial', 'warehouse'] as const;
-const CURRENCIES = ['USD', 'ARS', 'BRL', 'AED', 'MXN', 'EUR', 'GBP', 'COP', 'CLP', 'UYU'] as const;
+const CURRENCIES = ['USD', 'ARS', 'BRL', 'AED', 'MXN', 'EUR', 'GBP', 'COP', 'CLP', 'UYU', 'PEN'] as const;
+
+/**
+ * `current` first when the list lacks it: a select without a matching option
+ * would show, and save, its first one.
+ */
+function currencyOptions(list: readonly string[], current: string | undefined): readonly string[] {
+  return current && !list.includes(current) ? [current, ...list] : list;
+}
 const MARKETS = ['AR', 'BR', 'UAE', 'US', 'MX', 'ES', 'UK'] as const;
 
 interface FormLabels {
@@ -49,10 +61,14 @@ interface FormLabels {
     orientation: string;
     disposition: string;
     operationType: string;
+    monthlyRent: string;
+    monthlyRentHint: string;
     descriptionLong: string;
     notes: string;
   };
   fees: Record<string, string>;
+  /** Why a save was refused, by error code. */
+  errors: Record<string, string>;
   perMonth: string;
   perYear: string;
   marketOptions: Record<string, string>;
@@ -97,23 +113,22 @@ interface FormLabels {
     uploading: string;
     remove: string;
     tooLarge: string;
+    unsupportedType: string;
     tooMany: string;
     uploadFailed: string;
   };
   save: string;
   createAndPublish?: string;
+  importingPhotos?: string;
   saveAsDraft?: string;
   saving: string;
   cancel: string;
 }
 
-// The create form's "title" input is a slug/display label, not a Listing
-// column (Listing has no `title`), so the import seed carries it as an extra
-// field alongside the Partial<Listing> values.
-type FormSeed = Partial<Listing> & { title?: string | null };
+type FormSeed = Partial<Listing>;
 
 interface ListingFormProps {
-  action: (formData: FormData) => Promise<void>;
+  action: SaveAction;
   labels: FormLabels;
   initial?: Listing | null;
   defaultValues?: FormSeed | null;
@@ -248,8 +263,14 @@ export function ListingForm({
   const initialProfile = getMarketProfile(initialMarket);
   const [market, setMarket] = useState<MarketCode>(initialMarket);
   const [currency, setCurrency] = useState<string>(
-    seed?.currency ?? initialProfile.defaultCurrency,
+    // An import that found a price but no currency leaves it for the agent to say.
+    seed?.currency || (seed?.priceCents != null ? '' : initialProfile.defaultCurrency),
   );
+  // A price that came with its currency, or one the agent picked, outlives a
+  // change of market.
+  const currencyKnown = useRef(Boolean(seed?.currency) && seed?.priceCents != null);
+  // Empty until typed in: the stored area then follows the unit of the market.
+  const [areaTyped, setAreaTyped] = useState<{ m2?: string; m2Covered?: string }>({});
   // Mirror the raw price as a grouped figure ("ARS 24.500.000") so an extra
   // or missing zero on an eight-digit peso price is caught before saving.
   const [priceRaw, setPriceRaw] = useState<string>(
@@ -257,12 +278,13 @@ export function ListingForm({
   );
   // Long form, easy to wander off half-way through: let the browser ask
   // before a reload/close discards edits.
-  const { dirty, markDirty, markClean } = useUnsavedChanges();
+  const { refusal, formProps } = useSaveForm(action);
   const [photosUploading, setPhotosUploading] = useState(false);
+  const { waiting: importingPhotos } = useImportPhotosWait();
 
-  const priceNumber = Number(priceRaw);
+  const priceNumber = parseAmount(priceRaw);
   const pricePreview =
-    priceRaw.trim() !== '' && Number.isFinite(priceNumber) && priceNumber > 0
+    priceRaw.trim() !== '' && Number.isFinite(priceNumber) && priceNumber > 0 && currency
       ? formatPrice(Math.round(priceNumber * 100), currency, locale)
       : null;
   const profile = getMarketProfile(market);
@@ -293,12 +315,10 @@ export function ListingForm({
 
   return (
     <form
-      action={action}
-      onChange={markDirty}
-      onSubmit={markClean}
-      data-dirty={dirty || undefined}
+      {...formProps}
       className="max-w-[680px] space-y-10"
     >
+      <SaveRefused refusal={refusal} messages={labels.errors} fields={labels.fields} />
       {mode === 'create' && labels.photoUpload && labels.sections.photos && (
         <Section title={labels.sections.photos}>
           <PhotoUpload labels={labels.photoUpload} onBusyChange={setPhotosUploading} />
@@ -306,18 +326,27 @@ export function ListingForm({
       )}
 
       <Section title={labels.sections.basics}>
-        {mode === 'create' && (
-          <Field label={labels.title} htmlFor="title" required requiredLabel={req} hint={labels.titleHint}>
-            <input
-              id="title"
-              name="title"
-              required
-              placeholder={ph.title}
-              defaultValue={seed?.title ?? seed?.addressPublicPart ?? ''}
-              className={inputCls}
-            />
-          </Field>
-        )}
+        {/* Listings saved before titles were stored have none, so editing one
+            must not demand it; the address stands in. */}
+        <Field
+          label={labels.title}
+          htmlFor="title"
+          required={mode === 'create'}
+          requiredLabel={req}
+          hint={labels.titleHint}
+        >
+          <input
+            id="title"
+            name="title"
+            required={mode === 'create'}
+            maxLength={200}
+            placeholder={ph.title}
+            defaultValue={
+              seed?.title ?? (mode === 'create' ? (seed?.addressPublicPart ?? '') : '')
+            }
+            className={inputCls}
+          />
+        </Field>
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <Field label={labels.fields.operationType} htmlFor="operationType">
             <Select
@@ -404,7 +433,9 @@ export function ListingForm({
             onChange={(e) => {
               const next = e.target.value as MarketCode;
               setMarket(next);
-              setCurrency(getMarketProfile(next).defaultCurrency);
+              if (currency !== '' && !currencyKnown.current) {
+                setCurrency(getMarketProfile(next).defaultCurrency);
+              }
             }}
             className={`${selectCls} bg-canvas`}
           >
@@ -416,13 +447,22 @@ export function ListingForm({
           </Select>
         </Field>
         <div className="grid grid-cols-1 gap-5 md:grid-cols-[1fr_140px]">
-          <Field label={labels.fields.priceCents} htmlFor="price" hint={pricePreview ?? undefined}>
+          <Field
+            label={operationType === 'rent' ? labels.fields.monthlyRent : labels.fields.priceCents}
+            htmlFor="price"
+            hint={
+              pricePreview
+                ? `${pricePreview}${operationType === 'rent' ? ` ${labels.perMonth}` : ''}`
+                : operationType === 'rent'
+                  ? labels.fields.monthlyRentHint
+                  : undefined
+            }
+          >
             <input
               id="price"
               name="price"
-              type="number"
-              step="any"
-              min="0"
+              type="text"
+              pattern={AMOUNT_PATTERN}
               inputMode="decimal"
               placeholder={ph.priceCents}
               defaultValue={seed?.priceCents != null ? seed.priceCents / 100 : ''}
@@ -435,11 +475,16 @@ export function ListingForm({
               wrapperClassName="w-full"
               id="currency"
               name="currency"
+              required
               value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
+              onChange={(e) => {
+                currencyKnown.current = true;
+                setCurrency(e.target.value);
+              }}
               className={`${selectCls} bg-canvas`}
             >
-              {CURRENCIES.map((c) => (
+              {currency === '' && <option value="" className="bg-canvas">—</option>}
+              {currencyOptions(CURRENCIES, currency).map((c) => (
                 <option key={c} value={c} className="bg-canvas">{c}</option>
               ))}
             </Select>
@@ -456,9 +501,8 @@ export function ListingForm({
                 <input
                   id={`fee_${def.key}_amount`}
                   name={`fee_${def.key}_amount`}
-                  type="number"
-                  step="any"
-                  min="0"
+                  type="text"
+                  pattern={AMOUNT_PATTERN}
                   inputMode="decimal"
                   defaultValue={existing ? existing.amountCents / 100 : ''}
                   className={inputCls}
@@ -472,7 +516,7 @@ export function ListingForm({
                   defaultValue={existing?.currency ?? profile.defaultCurrency}
                   className={`${selectCls} bg-canvas`}
                 >
-                  {profile.priceCurrencies.map((c) => (
+                  {currencyOptions(profile.priceCurrencies, existing?.currency).map((c) => (
                     <option key={c} value={c} className="bg-canvas">{c}</option>
                   ))}
                 </Select>
@@ -488,15 +532,15 @@ export function ListingForm({
             <input id="beds" name="beds" type="number" min="0" placeholder={ph.beds} defaultValue={seed?.beds ?? ''} className={inputCls} />
           </Field>
           <Field label={labels.fields.baths} htmlFor="baths">
-            <input id="baths" name="baths" type="number" min="0" placeholder={ph.baths} defaultValue={seed?.baths ?? ''} className={inputCls} />
+            <input id="baths" name="baths" type="number" min="0" step="0.5" placeholder={ph.baths} defaultValue={seed?.baths ?? ''} className={inputCls} />
           </Field>
           <Field label={`${labels.fields.m2} (${areaUnit})`} htmlFor="m2">
-            <input id="m2" name="m2" type="number" min="0" placeholder={ph.m2} defaultValue={areaToDisplay(seed?.m2)} className={inputCls} />
+            <input id="m2" name="m2" type="number" min="0" step="any" placeholder={ph.m2} value={areaTyped.m2 ?? areaToDisplay(seed?.m2)} onChange={(e) => setAreaTyped({ ...areaTyped, m2: e.target.value })} className={inputCls} />
           </Field>
         </div>
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <Field label={`${labels.fields.m2Covered} (${areaUnit})`} htmlFor="m2Covered">
-            <input id="m2Covered" name="m2Covered" type="number" min="0" defaultValue={areaToDisplay(seed?.m2Covered)} className={inputCls} />
+            <input id="m2Covered" name="m2Covered" type="number" min="0" step="any" value={areaTyped.m2Covered ?? areaToDisplay(seed?.m2Covered)} onChange={(e) => setAreaTyped({ ...areaTyped, m2Covered: e.target.value })} className={inputCls} />
           </Field>
           <Field label={labels.fields.neighborhood} htmlFor="neighborhood">
             <input id="neighborhood" name="neighborhood" placeholder={ph.neighborhood} defaultValue={seed?.neighborhood ?? ''} className={inputCls} />
@@ -540,7 +584,7 @@ export function ListingForm({
       <CollapsibleSection title={labels.sections.amenities} defaultOpen={hasAmenities}>
         <AmenitiesInput
           initial={seed?.amenities ?? []}
-          presetLabels={labels.amenityLabels as Record<'pool' | 'gym' | 'balcony' | 'elevator' | 'laundry' | 'security' | 'storage' | 'rooftop' | 'garden' | 'ac' | 'heating' | 'furnished', string>}
+          presetLabels={labels.amenityLabels as Record<AmenityKey, string>}
           addCustomLabel={labels.amenityAddCustom}
         />
       </CollapsibleSection>
@@ -562,7 +606,7 @@ export function ListingForm({
             publishLabel={labels.createAndPublish ?? labels.save}
             draftLabel={labels.saveAsDraft ?? labels.save}
             savingLabel={labels.saving}
-            blocked={photosUploading}
+            blocked={photosUploading || importingPhotos}
           />
         ) : (
           <SubmitButton
@@ -578,6 +622,11 @@ export function ListingForm({
         >
           {labels.cancel}
         </a>
+        {importingPhotos && labels.importingPhotos && (
+          <p role="status" className="text-xs text-neutral-400">
+            {labels.importingPhotos}
+          </p>
+        )}
       </div>
     </form>
   );

@@ -1,3 +1,4 @@
+import { uprightPhoto } from '@reeltor/media/photo-location';
 import {
   getObjectBuffer,
   guessContentTypeFromKey,
@@ -53,7 +54,8 @@ export async function loadStorageImageDataUri(
     if (buf.length === 0 || buf.length > MAX_OG_IMAGE_BYTES) return null;
     const mime = detectImageMime(buf, key);
     if (!mime) return null;
-    return `data:${mime};base64,${buf.toString('base64')}`;
+    const upright = await uprightPhoto(buf);
+    return `data:${mime};base64,${upright.toString('base64')}`;
   } catch {
     return null;
   }

@@ -7,6 +7,8 @@ import {
   leads,
   listings,
   messages,
+  organizations,
+  orgMembers,
   users,
 } from '@reeltor/db';
 import { getDashboardData, countLeads } from '../src/lib/dashboard';
@@ -77,6 +79,43 @@ describe('dashboard aggregations', () => {
     expect(data.metrics.activeListings).toBe(2);
     expect(data.metrics.awaitingReplyThreads).toBe(1);
     expect(data.recent.listings.length).toBeLessThanOrEqual(3);
+  });
+
+  it('points a manager’s shortcuts at their own newest listing', async () => {
+    const managerId = await createUser();
+    const agentId = await createUser();
+    userIds.push(managerId, agentId);
+    const orgId = randomUUID();
+    await db.insert(organizations).values({
+      id: orgId,
+      ownerUserId: managerId,
+      name: 'Team',
+      slug: `team-${orgId}`,
+    });
+    await db.insert(orgMembers).values([
+      { orgId, userId: managerId, role: 'manager', status: 'active' },
+      { orgId, userId: agentId, role: 'agent', status: 'active' },
+    ]);
+    await db.update(users).set({ activeOrgId: orgId }).where(eq(users.id, managerId));
+    const mk = async (userId: string, createdAt: Date) => {
+      const [row] = await db
+        .insert(listings)
+        .values({ userId, orgId, slug: `own-${randomUUID()}`, addressFull: '1 St', createdAt })
+        .returning();
+      return row!.id;
+    };
+    const own = await mk(managerId, new Date('2026-01-01'));
+    const teammates = await mk(agentId, new Date('2026-02-01'));
+    try {
+      const { recent } = await getDashboardData(managerId);
+      expect(recent.listings[0]?.id).toBe(teammates);
+      expect(recent.ownListingId).toBe(own);
+    } finally {
+      await db.delete(listings).where(eq(listings.orgId, orgId));
+      await db.update(users).set({ activeOrgId: null }).where(eq(users.id, managerId));
+      await db.delete(orgMembers).where(eq(orgMembers.orgId, orgId));
+      await db.delete(organizations).where(eq(organizations.id, orgId));
+    }
   });
 
   it('recent conversations include last message preview, capped at 5', async () => {

@@ -56,7 +56,11 @@ Enforced by `bash scripts/licenses/check.sh` and `scripts/licenses/pnpm-licenses
 
 ## Patched dependencies
 
-- `patches/next@15.5.31.patch` backports [facebook/react#36134](https://github.com/facebook/react/pull/36134)
-  into the React bundled with Next 15. Without it, saving Settings or changing a
-  page's query string can hang or go blank. When bumping Next, keep the patch
-  until `apps/web/tests/server-form-actions.test.ts` passes without it.
+- `patches/next@15.5.31.patch` backports two fixes into the React bundled with
+  Next 15. When bumping Next, keep each one until its test passes without it.
+  - [facebook/react#36134](https://github.com/facebook/react/pull/36134): saving
+    Settings or changing a page's query string could hang or go blank
+    (`apps/web/tests/server-form-actions.test.ts`).
+  - `popHydrationStateOnInterruptedWork` from React's main branch: a page that
+    arrived in parts was sometimes discarded and rendered again, with error #418
+    (`apps/web/tests/late-content-hydration.test.ts`).

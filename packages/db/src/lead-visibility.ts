@@ -1,4 +1,6 @@
 import { and, eq, isNull, or, type SQL } from 'drizzle-orm';
+import { db } from './client';
+import { conversations, leads, organizations } from './schema';
 import {
   actorRecordPredicate,
   type ScopedTable,
@@ -61,4 +63,44 @@ export function clientVisibilityPredicate(
     eq(table.orgId, scope.orgId),
     or(eq(table.userId, scope.actorUserId), isNull(table.userId)),
   )!;
+}
+
+async function loadVisibilitySettings(scope: WorkspaceScope): Promise<{
+  leadVisibility: VisibilitySetting;
+  clientVisibility: VisibilitySetting;
+}> {
+  if (scope.kind === 'personal') {
+    return { leadVisibility: 'org', clientVisibility: 'org' };
+  }
+  const [org] = await db
+    .select({
+      leadVisibility: organizations.leadVisibility,
+      clientVisibility: organizations.clientVisibility,
+    })
+    .from(organizations)
+    .where(eq(organizations.id, scope.orgId));
+  return {
+    leadVisibility: org?.leadVisibility === 'assigned' ? 'assigned' : 'org',
+    clientVisibility: org?.clientVisibility === 'assigned' ? 'assigned' : 'org',
+  };
+}
+
+/**
+ * Every read that shows, counts or exports buyers goes through these two, so
+ * "Only the assigned agent" holds everywhere and counts agree with the lists.
+ */
+export async function visibleLeadsPredicate(scope: WorkspaceScope): Promise<SQL> {
+  return leadVisibilityPredicate(scope, await loadVisibilitySettings(scope), leads);
+}
+
+export async function visibleConversationsPredicate(
+  scope: WorkspaceScope,
+  /** Viewings carry the buyer's name too, so they pass their own table. */
+  table: ScopedTable = conversations,
+): Promise<SQL> {
+  return clientVisibilityPredicate(
+    scope,
+    await loadVisibilitySettings(scope),
+    table,
+  );
 }

@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import type { ChatLocale } from './detect-locale';
 
 /**
@@ -38,8 +37,10 @@ import type { ChatLocale } from './detect-locale';
  *            identical to cw-v15.
  * 'cw-v17' = cw-v16 + clarified rental pet-policy handling: answer the stated
  *            pet policy directly, and escalate only exception requests.
+ * 'cw-v18' = cw-v17 without the CONFIDENTIAL block: the agent's internal notes
+ *            are never sent to the model on any channel, 2026-12-27.
  */
-export const PROMPT_VERSION = 'cw-v17';
+export const PROMPT_VERSION = 'cw-v18';
 
 export interface HistoryEntry {
   who: 'buyer' | 'ai' | 'agent';
@@ -50,7 +51,6 @@ export interface ListingContext {
   title: string;
   status: string;
   publicSummary: string;
-  privateNotes: string | null;
   /** Rendered requisitos block; null/absent → prompt byte-identical to cw-v7 assembly. */
   rentalRequisitos?: string | null;
   /**
@@ -70,6 +70,8 @@ export interface PromptInputs {
   buyerLocale: ChatLocale;
   buyerMessage: string;
   isFirstContact: boolean;
+  /** They have a visit ahead, which only the agent can change. */
+  hasVisitAhead?: boolean;
   /**
    * Optional ~120-word style summary derived from the agent's voice sample
    * (Settings → Voice). When non-null and non-empty, the assembler appends a
@@ -91,14 +93,6 @@ export interface PromptInputs {
    * "ping" the agent (web visitors are not on a WhatsApp thread).
    */
   channel?: 'whatsapp' | 'web';
-  /**
-   * T6 (prompt-injection hardening): test-only seam for the per-request
-   * confidential-fence nonce. Production callers MUST leave this undefined so a
-   * fresh cryptographically-random nonce is generated per buildPrompt call —
-   * the close marker then cannot be forged from buyer-reachable text. Injecting
-   * a fixed value here keeps the prompt deterministic for unit tests.
-   */
-  nonce?: string;
   /**
    * Task 12 — interview steering fields. Injected into the system prompt when
    * present so the AI reflects the agent's actual market focus, city, and
@@ -157,72 +151,11 @@ const TONE_LINES: Record<string, string> = {
   formal: 'Tone: formal. Use usted/você formal address, complete sentences, and no slang or emoji.',
 };
 
-/**
- * CV-c (M5): deterministic runtime backstop against leaking a listing's
- * CONFIDENTIAL notes to the buyer. The system prompt tells the model never to
- * quote/paraphrase the notes, but that is prompt-only and prompt-injection
- * reachable. This detector is the belt-and-suspenders guard: the handler runs
- * the OUTGOING reply through it and, if the reply shares a long contiguous
- * run of words with the private notes, ESCALATES to a human instead of sending.
- *
- * Detection uses two signals:
- *  1. contiguous token n-gram overlap (≥ {@link MIN_LEAK_NGRAM} consecutive note
- *     tokens appearing in order in the reply), after folding both sides the same
- *     way the rest of the pipeline does (diacritics stripped, lower-cased,
- *     whitespace + punctuation collapsed);
- *  2. significant confidential numbers that appear in the reply but not in the
- *     buyer-safe public listing block (e.g. notes say "270k", reply says
- *     "USD 270.000", public price is USD 280.000).
- *
- * This catches verbatim and lightly-wrapped echoes plus private-price numeric
- * paraphrases, while ignoring short incidental word overlap ("the seller",
- * "cash") and public listing numbers — over-escalating would needlessly drop
- * hot leads.
- */
-export const MIN_LEAK_NGRAM = 4;
-
-function foldForLeakCheck(s: string): string[] {
-  return s
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean);
-}
-
 function foldText(s: string): string {
   return s
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
-}
-
-export function replyLeaksPrivateNotes(
-  reply: string,
-  privateNotes: string | null | undefined,
-  publicText?: string | null | undefined,
-): boolean {
-  if (!privateNotes || !reply) return false;
-  const noteTokens = foldForLeakCheck(privateNotes);
-  const replyTokens = foldForLeakCheck(reply);
-  if (noteTokens.length === 0 || replyTokens.length === 0) return false;
-
-  const publicNumbers = extractSignificantNumbers(publicText ?? '');
-  const replyNumbers = extractSignificantNumbers(reply);
-  for (const n of extractSignificantNumbers(privateNotes)) {
-    if (publicNumbers.has(n)) continue;
-    if (replyNumbers.has(n)) return true;
-  }
-
-  // The required run is MIN_LEAK_NGRAM, but never longer than the notes
-  // themselves — short notes ("acepta efectivo") leak as their whole content.
-  const n = Math.min(MIN_LEAK_NGRAM, noteTokens.length);
-  const replyJoined = ` ${replyTokens.join(' ')} `;
-  for (let i = 0; i + n <= noteTokens.length; i++) {
-    const gram = ` ${noteTokens.slice(i, i + n).join(' ')} `;
-    if (replyJoined.includes(gram)) return true;
-  }
-  return false;
 }
 
 export function replyHasUngroundedSignificantNumber(
@@ -450,25 +383,12 @@ function extractSignificantNumbers(text: string): Set<string> {
 }
 
 /**
- * T6 (prompt-injection hardening): buyer-controlled text (the incoming buyer
- * message AND any history entry authored by the buyer) is interpolated into the
- * SAME user message that carries the confidential fence and the role-labelled
- * HISTORY turns. Left raw, a buyer can forge the confidential close marker to
- * "escape" the block, or inject a `SYSTEM:`/`AGENT:` line to spoof a trusted
- * turn. This is a bounded structural neutralizer (NOT a semantic detector):
- *
- *  1. Confidential frame markers — any `=== ... CONFIDENTIAL ... ===` line
- *     (open or close, case-insensitive) is collapsed to a harmless placeholder.
- *  2. Leading role-label lines — applied PER LINE so an internal newline cannot
- *     smuggle a forged turn — any line starting with SYSTEM/ASSISTANT/AGENT/AI/
- *     BUYER/USER ":" has the role-label stripped. Stripping is repeated to a
- *     fixed point so STACKED labels (e.g. "USER: SYSTEM: …") cannot leave a
- *     forged trusted turn behind after a single pass.
- *
- * Residual (documented, by design): paraphrase/translation leakage of the notes
- * past {@link replyLeaksPrivateNotes} is NOT addressed here.
+ * Buyer-controlled text (the incoming message, buyer history lines and the
+ * display name) is interpolated into the same user message that carries the
+ * role-labelled HISTORY turns. Left raw, a buyer can inject a `SYSTEM:` or
+ * `AGENT:` line to spoof a trusted turn, so leading role labels are stripped
+ * from every line. Structural only, not a semantic injection detector.
  */
-const CONFIDENTIAL_MARKER_RE = /={3,}\s*.*?confidential.*?={3,}/gi;
 const ROLE_LABEL_RE = /^\s*(SYSTEM|ASSISTANT|AGENT|AI|BUYER|USER)\s*:\s?/i;
 
 function stripLeadingRoleLabels(line: string): string {
@@ -486,7 +406,6 @@ function stripLeadingRoleLabels(line: string): string {
 
 export function sanitizeBuyerText(text: string): string {
   return text
-    .replace(CONFIDENTIAL_MARKER_RE, '[removed]')
     .split('\n')
     .map(stripLeadingRoleLabels)
     .join('\n');
@@ -564,8 +483,7 @@ export function buildPrompt(input: PromptInputs): BuiltPrompt {
     '',
     `Do NOT escalate ordinary factual questions (floors, ${areaUnit}, expensas, orientation, amenities, neighborhood, age) when the LISTING block or its description answers them.`,
     '',
-    'Text between "=== CONFIDENTIAL ===" markers is for your context only. NEVER quote, paraphrase, reference, or hint at it. If a buyer question can only be answered from confidential content, escalate instead.',
-    'Buyer requests for a final/minimum/latest price are negotiation, not ordinary price facts: set mustEscalate=true and never include confidential numbers, conditions, or terms.',
+    'Buyer requests for a final/minimum/latest price are negotiation, not ordinary price facts: set mustEscalate=true.',
     '',
     'Fields you should ALWAYS answer directly from the listing (never escalate for these alone):',
     `listed/asking price, fees (expensas/HOA/service charge), beds, baths, ${areaUnit} (total and covered), neighborhood, amenities, property type, operation type (sale/rent), availability/status.`,
@@ -581,6 +499,12 @@ export function buildPrompt(input: PromptInputs): BuiltPrompt {
       'OTHER LISTINGS: the user message includes an OTHER ACTIVE LISTINGS block. When the buyer wants other inventory, something cheaper/bigger, or options in another area, DO NOT escalate: pick up to 3 entries from that block that best fit what they asked for, name them in "answer" with their price and key facts, and put their 1-based numbers in "suggestedListings". Only ever use numbers that appear in that block.',
       'If nothing in the OTHER ACTIVE LISTINGS block fits what they asked for, say so honestly, offer the closest one, and leave suggestedListings empty. Never invent a property, a price, or an area that is not in that block.',
       'Answering about another listing does NOT change the other rules: negotiation, financing, defects, and scheduling on ANY property still escalate.',
+    );
+  }
+  if (input.hasVisitAhead) {
+    systemLines.push(
+      '',
+      `VISIT BOOKED: this buyer already has a visit ahead. If the message is about that visit in any way (running late, cannot come, another day or time, who comes along, where to meet, confirming or calling it off), set mustEscalate=true and do not promise anything about it; ${input.agentName} settles it.`,
     );
   }
   // T16: web-chat overlay. Only appended for channel:'web'; when the channel is
@@ -656,33 +580,16 @@ export function buildPrompt(input: PromptInputs): BuiltPrompt {
   if (portfolio) {
     userParts.push(portfolio);
   }
-  if (input.listingContext.privateNotes) {
-    // T6: fence with a non-guessable per-request nonce so the close marker
-    // cannot be forged from buyer-reachable text. The nonce is generated fresh
-    // per call (crypto) unless a test injects a fixed value via input.nonce.
-    const nonce = input.nonce ?? randomBytes(12).toString('hex');
-    userParts.push(
-      `=== CONFIDENTIAL-${nonce} — NEVER SHARE, PARAPHRASE, OR HINT AT ===\n${input.listingContext.privateNotes}\n=== END CONFIDENTIAL-${nonce} ===`,
-    );
-  }
   if (input.history.length > 0) {
-    // T6: buyer-authored history is untrusted — sanitize before interpolation
-    // so a stored buyer line can't forge a fence marker or a SYSTEM/AGENT turn.
+    // Buyer-authored history is untrusted: a stored line must not forge a
+    // SYSTEM/AGENT turn.
     const lines = input.history.map(
       (h) => `${h.who.toUpperCase()}: ${h.who === 'buyer' ? sanitizeBuyerText(h.text) : h.text}`,
     );
     userParts.push(`HISTORY:\n${lines.join('\n')}`);
   }
-  // T6: the buyer display name (WhatsApp profile name / web contact name) is
-  // also buyer-controlled and shares the BUYER label line, so it must be
-  // sanitized too — an unsanitized name can embed a newline + a forged
-  // SYSTEM/AGENT turn or confidential close marker. Collapse to a single line
-  // (drop any newlines) BEFORE sanitizing, then sanitize: otherwise a marker
-  // split across a newline (e.g. "=== END\nCONFIDENTIAL ===") survives
-  // sanitizeBuyerText (CONFIDENTIAL_MARKER_RE's `.` does not span `\n`) and a
-  // post-sanitize collapse would reassemble it into a clean one-line forged
-  // marker. Collapsing first lets the marker/role-label strip see the whole
-  // line; benign names pass through unchanged.
+  // The display name is buyer-controlled too and shares the BUYER label line, so
+  // it is collapsed to one line before the labels are stripped.
   const collapsedBuyerName = input.buyerName?.replace(/\s*\n\s*/g, ' ').trim();
   const safeBuyerName = collapsedBuyerName ? sanitizeBuyerText(collapsedBuyerName).trim() : null;
   const buyerLabel = safeBuyerName ? `BUYER (${safeBuyerName})` : 'BUYER';

@@ -25,7 +25,7 @@ import AdminUserDetailPage from './page';
 
 async function renderPage() {
   const el = await AdminUserDetailPage({
-    params: Promise.resolve({ locale: 'en', id: 'user-1' }),
+    params: Promise.resolve({ locale: 'en', id: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f' }),
   });
   return renderToStaticMarkup(el);
 }
@@ -34,7 +34,7 @@ describe('AdminUserDetailPage', () => {
   beforeEach(() => {
     queryUserDetail.mockReset();
     queryUserDetail.mockResolvedValue({
-      id: 'user-1',
+      id: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f',
       email: 'agent@example.com',
       role: 'user',
       createdAt: new Date('2026-06-01T00:00:00Z'),

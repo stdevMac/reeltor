@@ -1,5 +1,5 @@
 import { hkdfSync } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db as defaultDb } from './client';
 import { instanceSettings } from './schema';
 import { decryptSecretWithRotation, encryptSecret } from './secret-crypto';
@@ -266,16 +266,30 @@ export function resolveSettingsEncryptionKey(
 export function resolvePreviousSettingsEncryptionKey(
   envSource: Record<string, string | undefined> = process.env,
 ): string | null {
+  return resolvePreviousSettingsEncryptionKeys(envSource)[0] ?? null;
+}
+
+/**
+ * Every key that older rows may be encrypted with. An AUTH_SECRET is always run
+ * through HKDF, even when it is itself a valid raw key (`openssl rand -base64 32`),
+ * so an old AUTH_SECRET passed as PREVIOUS has to be tried in both forms.
+ */
+export function resolvePreviousSettingsEncryptionKeys(
+  envSource: Record<string, string | undefined> = process.env,
+): string[] {
+  const keys: string[] = [];
   const prev = envSource.APP_ENCRYPTION_KEY_PREVIOUS?.trim();
-  if (prev && prev !== 'placeholder') return normalizeKeyMaterial(prev);
+  if (prev && prev !== 'placeholder') {
+    keys.push(normalizeKeyMaterial(prev), resolveSettingsEncryptionKey({ AUTH_SECRET: prev }));
+  }
   // APP_ENCRYPTION_KEY was added to an instance that had been encrypting with
   // the AUTH_SECRET-derived key: keep reading what is already stored.
   const explicit = envSource.APP_ENCRYPTION_KEY?.trim();
   const authSecret = envSource.AUTH_SECRET?.trim();
   if (explicit && explicit !== 'placeholder' && authSecret && authSecret !== 'placeholder') {
-    return resolveSettingsEncryptionKey({ AUTH_SECRET: authSecret });
+    keys.push(resolveSettingsEncryptionKey({ AUTH_SECRET: authSecret }));
   }
-  return null;
+  return [...new Set(keys)];
 }
 
 /** True when GitOps env-only lock is active (SETTINGS_LOCK_ENV=true|1). */
@@ -375,7 +389,7 @@ function decodeStoredValue(
   const previous =
     previousKeyB64 !== undefined
       ? previousKeyB64
-      : resolvePreviousSettingsEncryptionKey(envSource);
+      : resolvePreviousSettingsEncryptionKeys(envSource);
   return decryptSecretWithRotation(raw, primary, previous);
 }
 
@@ -385,6 +399,70 @@ export interface SettingsStoreOptions {
   encryptionKeyB64?: string;
   previousKeyB64?: string | null;
   bypassCache?: boolean;
+}
+
+/** Written by deploy/backup/backup.sh after each successful backup. */
+const BACKUP_HEARTBEAT_KEY = 'system.backup_heartbeat';
+
+/** JSON `{ at, offsite }` of the last successful backup, or null if none reported. */
+export async function readBackupHeartbeat(
+  database: typeof defaultDb = defaultDb,
+): Promise<string | null> {
+  const [row] = await database
+    .select({ value: instanceSettings.valueEncrypted })
+    .from(instanceSettings)
+    .where(eq(instanceSettings.key, BACKUP_HEARTBEAT_KEY))
+    .limit(1);
+  return row?.value ?? null;
+}
+
+/** The daily job runs only while the `backup` Compose profile is on. */
+export function isBackupScheduled(
+  envSource: Record<string, string | undefined> = process.env,
+): boolean {
+  return (envSource.COMPOSE_PROFILES ?? '')
+    .split(',')
+    .some((profile) => profile.trim() === 'backup');
+}
+
+/**
+ * Store every secret that still needs a previous key under the current one, so
+ * the previous key can be removed. Runs on worker start. The update is skipped
+ * when an admin saved a new value in the meantime.
+ */
+export async function reencryptSettings(
+  opts: Pick<SettingsStoreOptions, 'db' | 'env'> = {},
+): Promise<{ reencrypted: number; unreadable: string[] }> {
+  const database = opts.db ?? defaultDb;
+  const envSource = opts.env ?? process.env;
+  const primary = resolveSettingsEncryptionKey(envSource);
+  const previous = resolvePreviousSettingsEncryptionKeys(envSource);
+  const unreadable: string[] = [];
+  let reencrypted = 0;
+
+  for (const row of await database.select().from(instanceSettings)) {
+    const stored = row.valueEncrypted;
+    if (!stored || !looksLikeCryptoEnvelope(stored)) continue;
+    try {
+      decryptSecretWithRotation(stored, primary);
+      continue;
+    } catch {
+      // Not under the current key.
+    }
+    let plain: string;
+    try {
+      plain = decryptSecretWithRotation(stored, primary, previous);
+    } catch {
+      unreadable.push(row.key);
+      continue;
+    }
+    await database
+      .update(instanceSettings)
+      .set({ valueEncrypted: encryptSecret(plain, primary) })
+      .where(and(eq(instanceSettings.key, row.key), eq(instanceSettings.valueEncrypted, stored)));
+    reencrypted += 1;
+  }
+  return { reencrypted, unreadable };
 }
 
 async function loadDbSettingsMap(
@@ -437,6 +515,9 @@ async function loadDbSettingsMap(
 
   if (useSharedCache) {
     _cache = { rows: map, loadedAt: now };
+    // See applyLiveAppUrl().
+    const url = resolveFromMap('APP_URL', map, process.env).value;
+    if (url) process.env.LIVE_APP_URL = url;
   }
   return map;
 }
@@ -547,6 +628,25 @@ export async function getSettings<const K extends readonly string[]>(
     result[key as K[number]] = resolveFromMap(key, dbMap, envSource).value;
   }
   return result;
+}
+
+/**
+ * Every successful settings load copies the public address saved in Settings to
+ * `LIVE_APP_URL`, for the code that builds links and emails without a database
+ * lookup. This makes sure of a recent load. `APP_URL` itself stays as
+ * started: the request guard trusts it, and a typo in Settings must not lock
+ * admins out.
+ */
+export async function applyLiveAppUrl(): Promise<void> {
+  // A failed read leaves the last known address in place.
+  await getSetting('APP_URL').catch(() => undefined);
+}
+
+/** The public address for links, following Settings. */
+export function liveAppUrl(): string {
+  return (
+    process.env.LIVE_APP_URL?.trim() || process.env.APP_URL?.trim() || 'http://localhost:3000'
+  );
 }
 
 /**

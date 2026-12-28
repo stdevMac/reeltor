@@ -20,9 +20,11 @@ import {
   declineViewing,
   type ViewingNotification,
 } from '@reeltor/scheduling';
+import { viewingLabelForBuyer } from '@reeltor/listings';
 import { assertNotViewer, ViewerReadOnlyError } from '@/lib/org-context';
 import { handleApiError } from '@/lib/api';
 import { env } from '@/env';
+import { viewingPagePath } from '@/lib/chat-locale';
 
 export const runtime = 'nodejs';
 
@@ -86,7 +88,7 @@ async function handlePost(req: Request, ctx: Ctx) {
     await afterViewingDecisionLockForTests?.();
 
     const [owned] = await tx
-      .select({ userId: viewings.userId })
+      .select({ status: viewings.status, startAt: viewings.startAt })
       .from(viewings)
       .where(and(eq(viewings.id, id), actorRecordPredicate(scope, viewings)))
       .limit(1);
@@ -99,15 +101,22 @@ async function handlePost(req: Request, ctx: Ctx) {
           ? declineViewing
           : cancelViewing;
     const updated = await fn(id, scope, tx);
-    if (!updated) return { kind: 'invalid-transition' as const };
+    if (!updated) {
+      const open =
+        owned.status === 'pending' ||
+        (owned.status === 'confirmed' && parsed.data.action === 'cancel');
+      return open && owned.startAt <= new Date()
+        ? { kind: 'viewing-passed' as const }
+        : { kind: 'invalid-transition' as const };
+    }
 
     const [listing] = updated.listingId
       ? await tx
-          .select({ label: listings.addressPublicPart })
+          .select()
           .from(listings)
           .where(eq(listings.id, updated.listingId))
           .limit(1)
-      : [{ label: null as string | null }];
+      : [];
     const [profile] = await tx
       .select({ timezone: agentProfile.timezone })
       .from(agentProfile)
@@ -134,7 +143,7 @@ async function handlePost(req: Request, ctx: Ctx) {
           : 'cancelled';
     const manageUrl =
       decision === 'confirmed' && updated.buyerToken
-        ? `${env.APP_URL}/${owner?.locale ?? 'en'}/vi/${updated.buyerToken}`
+        ? `${env.APP_URL}${viewingPagePath(updated.buyerToken, convo?.buyerLocale, owner?.locale)}`
         : null;
     const notification: ViewingNotification = {
       kind: 'buyer_decision',
@@ -147,7 +156,13 @@ async function handlePost(req: Request, ctx: Ctx) {
       ...(decision === 'cancelled' ? { cancelReason: 'agent' as const } : {}),
       ...(manageUrl ? { manageUrl } : {}),
       startAtIso: updated.startAt.toISOString(),
-      listingLabel: listing?.label ?? null,
+      listingLabel: listing
+        ? viewingLabelForBuyer(
+            listing,
+            decision === 'confirmed',
+            convo?.buyerLocale ?? owner?.locale,
+          )
+        : null,
       agentTimezone: profile?.timezone ?? null,
       locale: owner?.locale ?? null,
       buyerLocale: convo?.buyerLocale ?? null,
@@ -196,6 +211,11 @@ async function handlePost(req: Request, ctx: Ctx) {
   if (outcome.kind === 'invalid-transition')
     return NextResponse.json(
       { ok: false, error: 'invalid_transition' },
+      { status: 409 },
+    );
+  if (outcome.kind === 'viewing-passed')
+    return NextResponse.json(
+      { ok: false, error: 'viewing_passed' },
       { status: 409 },
     );
   return NextResponse.json({ ok: true, status: outcome.status });

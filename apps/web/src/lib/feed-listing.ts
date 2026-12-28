@@ -12,7 +12,6 @@ import {
   projectPublic,
   publicListingTitle,
   resolveAgentSlugLookup,
-  workJidToE164,
   type MarketCode,
 } from '@reeltor/listings';
 import type { FeedAgent, FeedListing } from '@reeltor/listings/feeds';
@@ -21,11 +20,11 @@ import {
   db,
   listingPhotos,
   listings,
-  whatsappSessions,
+  loadWhatsappPairing,
 } from '@reeltor/db';
-import { publicAssetUrl } from '@reeltor/storage-notify/r2';
 import { defaultLocale } from '@reeltor/i18n';
-import { publicListingUrlAbsolute } from '@/lib/public-url';
+import { feedPhotoUrl } from '@/lib/public-cover';
+import { publicListingUrlAbsolute, publicOrigin } from '@/lib/public-url';
 
 export interface FeedBundle {
   agent: FeedAgent;
@@ -48,10 +47,8 @@ export async function loadFeedBundle(slug: string): Promise<FeedBundle | null> {
       displayName: agentProfile.displayName,
       market: agentProfile.market,
       enabled: agentProfile.portalFeedEnabled,
-      workJid: whatsappSessions.workJid,
     })
     .from(agentProfile)
-    .leftJoin(whatsappSessions, eq(whatsappSessions.userId, agentProfile.userId))
     .where(eq(agentProfile.slug, lookup.canonicalSlug))
     .limit(1);
   if (!profile) return null;
@@ -63,7 +60,7 @@ export async function loadFeedBundle(slug: string): Promise<FeedBundle | null> {
     email: null,
     // The BUSINESS number that is already public on /u/{slug}, never the
     // agent's personal WhatsApp.
-    phoneE164: workJidToE164(profile.workJid ?? undefined),
+    phoneE164: (await loadWhatsappPairing(profile.userId)).publicE164,
     market: (profile.market as MarketCode | null) ?? null,
   };
 
@@ -81,6 +78,7 @@ export async function loadFeedBundle(slug: string): Promise<FeedBundle | null> {
   if (visible.length > 0) {
     const photoRows = await db
       .select({
+        id: listingPhotos.id,
         listingId: listingPhotos.listingId,
         r2Key: listingPhotos.r2Key,
         touchedUpR2Key: listingPhotos.touchedUpR2Key,
@@ -97,12 +95,11 @@ export async function loadFeedBundle(slug: string): Promise<FeedBundle | null> {
       )
       .orderBy(listingPhotos.orderIndex);
     for (const p of photoRows) {
-      // publicAssetUrl, never publicDownload: a presigned URL expires long
-      // before the next portal pull.
-      const url = publicAssetUrl(p.touchedUpR2Key ?? p.r2Key);
-      if (!url) continue;
+      // Served by the app: a presigned URL expires long before the next portal
+      // pull, and storage needs no public address of its own this way.
+      const path = feedPhotoUrl(p.listingId, p.id, p.touchedUpR2Key ?? p.r2Key);
       const list = photosByListing.get(p.listingId) ?? [];
-      list.push(url);
+      list.push(`${publicOrigin()}${path}`);
       photosByListing.set(p.listingId, list);
     }
   }
@@ -119,7 +116,6 @@ export async function loadFeedBundle(slug: string): Promise<FeedBundle | null> {
         addressPublicPart: pub.addressPublicPart,
         neighborhood: pub.neighborhood,
         propertyType: pub.propertyType,
-        slug: pub.slug,
       }),
       status: pub.status as FeedListing['status'],
       operationType: pub.operationType,
@@ -129,7 +125,8 @@ export async function loadFeedBundle(slug: string): Promise<FeedBundle | null> {
       beds: pub.beds,
       baths: pub.baths,
       m2: pub.m2,
-      market: pub.market,
+      // A listing without its own market follows its agent's, as on its page.
+      market: pub.market ?? agent.market,
       neighborhood: pub.neighborhood,
       addressPublicPart: pub.addressPublicPart,
       descriptionLong: pub.descriptionLong,

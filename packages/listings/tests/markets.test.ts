@@ -1,5 +1,21 @@
 import { describe, it, expect } from 'vitest';
-import { MARKET_PROFILES, MARKET_CODES, getMarketProfile } from '../src/markets';
+import {
+  MARKET_PROFILES,
+  MARKET_CODES,
+  getMarketProfile,
+  knownMarket,
+  resolveMarket,
+} from '../src/markets';
+
+describe('knownMarket', () => {
+  it("is the listing's, then the agent's, and never a guess", () => {
+    expect(knownMarket('US', 'AR')).toBe('US');
+    expect(knownMarket(null, 'BR')).toBe('BR');
+    expect(knownMarket(null, undefined)).toBeNull();
+    expect(knownMarket('XX', null)).toBeNull();
+    expect(resolveMarket(null, null)).toBe('AR');
+  });
+});
 
 describe('new markets', () => {
   it('MARKET_CODES includes the 7 markets', () =>

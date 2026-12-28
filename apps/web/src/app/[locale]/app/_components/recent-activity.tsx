@@ -1,3 +1,4 @@
+import { listingLabel } from '@/lib/listing-label';
 import Link from 'next/link';
 import { ArrowRight, House } from '@phosphor-icons/react/dist/ssr';
 import type { Listing } from '@reeltor/db';
@@ -67,7 +68,9 @@ export function RecentConversations({
     webBuyer: string;
     waBuyer: string;
     awaiting: string;
-    aiHandling: string;
+    /** Null when no assistant answers buyers. */
+    aiHandling: string | null;
+    idle: string;
   };
 }) {
   return (
@@ -161,7 +164,11 @@ export function RecentConversations({
                             c.awaitingReply ? 'bg-sand-300' : 'bg-emerald-300'
                           }`}
                         />
-                        {c.awaitingReply ? labels.awaiting : labels.aiHandling}
+                        {c.awaitingReply
+                          ? labels.awaiting
+                          : c.automatic && labels.aiHandling
+                            ? labels.aiHandling
+                            : labels.idle}
                       </span>
                       {c.lastMessagePreview && (
                         <span className="line-clamp-1 min-w-0 text-xs text-neutral-300">
@@ -239,7 +246,7 @@ export function RecentListings({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-neutral-50 transition-colors duration-150 ease-out group-hover:text-sand-100">
-                      {publicListingTitle(l, locale)}
+                      {listingLabel(l) ?? publicListingTitle(l, locale)}
                     </span>
                     <span className="mt-0.5 flex items-center gap-2 text-xs text-neutral-400">
                       {price !== '—' && (

@@ -15,11 +15,18 @@ vi.mock('@reeltor/media/thumbnail', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@reeltor/media/thumbnail')>();
   return { ...actual, renderThumbnail };
 });
+const checkRateLimit = vi.hoisted(() =>
+  vi.fn(async (_key: string, _limit: number, _windowS: number) => ({
+    allowed: true,
+    retryAfter: 0,
+  })),
+);
 vi.mock('@/lib/rate-limit', () => ({
-  checkRateLimit: async () => ({ allowed: true, retryAfter: 0 }),
+  checkRateLimit,
   clientIpFromHeaders: () => '203.0.113.9',
 }));
 
+import { feedPhotoUrl } from '@/lib/public-cover';
 import { GET } from './route';
 
 const LISTING = '0b9f2b7e-3c1a-4d2e-9f00-1234567890ab';
@@ -49,6 +56,19 @@ describe('GET /api/public/listings/[id]/photos/[photoId]', () => {
     const res = await call(PHOTO, 'w=160');
     expect(res.headers.get('content-type')).toBe('image/webp');
     expect(renderThumbnail).toHaveBeenCalledWith(expect.any(Buffer), 160);
+  });
+
+  it('gives portal feed photos their own higher limit, only with a valid signature', async () => {
+    const query = feedPhotoUrl(LISTING, PHOTO, 'k').split('?')[1]!;
+    await call(PHOTO, query);
+    await call(PHOTO, 'w=1600&feed=forged');
+    await call('demo-catalogue-x-photo-1', query);
+    const [feed, forged, otherPhoto] = checkRateLimit.mock.calls;
+    expect(feed![0]).toContain('feed-photo');
+    expect(feed![1]).toBeGreaterThan(forged![1] * 10);
+    for (const plain of [forged!, otherPhoto!]) {
+      expect(plain[0]).not.toContain('feed-photo');
+    }
   });
 
   it('404s when the photo is not public on a public listing', async () => {

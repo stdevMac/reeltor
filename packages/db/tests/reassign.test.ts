@@ -33,6 +33,8 @@ import {
   reassignLead,
   reassignListing,
 } from "../src/reassign";
+import { mergeConversations } from "../src/conversation-merge";
+import { mergeLeads } from "../src/lead-merge";
 import { lockWorkspaceTransition } from "../src/workspace-scope";
 
 async function seedUser(): Promise<string> {
@@ -294,12 +296,11 @@ describe("reassignment", () => {
     const listingId = await seedListing(agentAId, org.id);
     const convId = await seedConversation(agentAId, jid(), listingId, org.id);
 
-    const res = await reassignListing({
+    await reassignListing({
       orgId: org.id,
       listingId,
       toUserId: agentBId,
     });
-    expect(res.skippedConversations).toBe(0);
 
     const [c] = await db
       .select()
@@ -400,12 +401,11 @@ describe("reassignment", () => {
     const leadId = await seedLead(agentAId, convId, j, org.id);
     await forceRemovedMembershipFixture({ orgId: org.id, userId: agentAId });
 
-    const res = await reassignLead({
+    await reassignLead({
       orgId: org.id,
       leadId,
       toUserId: agentBId,
     });
-    expect(res.skippedLeads).toBe(0);
 
     const [lead] = await db.select().from(leads).where(eq(leads.id, leadId));
     const [conv] = await db
@@ -555,12 +555,11 @@ describe("reassignment", () => {
     // The target's Personal thread is a different immutable scope.
     const targetConvId = await seedConversation(agentBId, sharedJid);
 
-    const res = await reassignListing({
+    await reassignListing({
       orgId: org.id,
       listingId,
       toUserId: agentBId,
     });
-    expect(res.skippedConversations).toBe(0);
 
     const [l] = await db
       .select()
@@ -585,13 +584,11 @@ describe("reassignment", () => {
     const convId = await seedConversation(agentAId, j, undefined, org.id);
     const leadId = await seedLead(agentAId, convId, j, org.id);
 
-    const res = await reassignLead({
+    await reassignLead({
       orgId: org.id,
       leadId,
       toUserId: agentBId,
     });
-    expect(res.skippedLeads).toBe(0);
-    expect(res.skippedConversations).toBe(0);
 
     const [lead] = await db.select().from(leads).where(eq(leads.id, leadId));
     const [conv] = await db
@@ -615,13 +612,11 @@ describe("reassignment", () => {
     await seedConversation(agentBId, sharedJid);
     await seedLead(agentBId, null, sharedJid);
 
-    const res = await reassignLead({
+    await reassignLead({
       orgId: org.id,
       leadId: leadA,
       toUserId: agentBId,
     });
-    expect(res.skippedLeads).toBe(0);
-    expect(res.skippedConversations).toBe(0);
 
     const [lead] = await db.select().from(leads).where(eq(leads.id, leadA));
     const [conv] = await db
@@ -644,13 +639,11 @@ describe("reassignment", () => {
     const leadA = await seedLead(agentAId, convA, sharedJid, org.id);
     await seedConversation(agentBId, sharedJid);
 
-    const res = await reassignLead({
+    await reassignLead({
       orgId: org.id,
       leadId: leadA,
       toUserId: agentBId,
     });
-    expect(res.skippedLeads).toBe(0);
-    expect(res.skippedConversations).toBe(0);
 
     const [lead] = await db.select().from(leads).where(eq(leads.id, leadA));
     const [conv] = await db
@@ -659,6 +652,222 @@ describe("reassignment", () => {
       .where(eq(conversations.id, convA));
     expect(lead?.userId).toBe(agentBId);
     expect(conv?.userId).toBe(agentBId);
+  });
+
+  it("moves every thread and merged lead of the buyer, whoever held them", async () => {
+    const { org, agentAId, agentBId } = await seedTeam();
+    const phone = jid();
+    const listingId = await seedListing(agentAId, org.id);
+    const chat = await seedConversation(
+      agentAId,
+      `web:${randomUUID()}`,
+      listingId,
+      org.id,
+    );
+    const whatsapp = await seedConversation(agentAId, phone, undefined, org.id);
+    const leadId = await seedLead(agentAId, chat, phone, org.id);
+    const aliasThread = await seedConversation(
+      agentBId,
+      jid(),
+      undefined,
+      org.id,
+    );
+    const aliasLead = await seedLead(agentBId, aliasThread, jid(), org.id);
+    await db
+      .update(leads)
+      .set({ mergedIntoLeadId: leadId })
+      .where(eq(leads.id, aliasLead));
+    const stranger = await seedLead(agentAId, null, jid(), org.id);
+
+    // From the merged lead too: it stands for the same person.
+    await reassignLead({ orgId: org.id, leadId: aliasLead, toUserId: agentBId });
+
+    const threads = await db
+      .select({ id: conversations.id, userId: conversations.userId })
+      .from(conversations);
+    for (const id of [chat, whatsapp, aliasThread]) {
+      expect(threads.find((t) => t.id === id)?.userId).toBe(agentBId);
+    }
+    const people = await db
+      .select({ id: leads.id, userId: leads.userId })
+      .from(leads);
+    expect(people.find((l) => l.id === leadId)?.userId).toBe(agentBId);
+    expect(people.find((l) => l.id === aliasLead)?.userId).toBe(agentBId);
+    expect(people.find((l) => l.id === stranger)?.userId).toBe(agentAId);
+  });
+
+  it("reassignLead joins a lead and a thread that had different agents", async () => {
+    const { org, agentAId, agentBId, ownerId } = await seedTeam();
+    const buyer = jid();
+    const thread = await seedConversation(agentAId, buyer, undefined, org.id);
+    const leadId = await seedLead(agentBId, thread, buyer, org.id);
+
+    await reassignLead({ orgId: org.id, leadId, toUserId: agentBId });
+    const [first] = await db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.id, thread));
+    expect(first?.userId).toBe(agentBId);
+
+    await reassignLead({ orgId: org.id, leadId, toUserId: ownerId });
+    const [second] = await db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.id, thread));
+    expect(second?.userId).toBe(ownerId);
+  });
+
+  it("reassignListing takes its videos and buyers along, but no buyer of a teammate", async () => {
+    const { org, agentAId, agentBId, ownerId } = await seedTeam();
+    const listingId = await seedListing(agentAId, org.id);
+    const [video] = await db
+      .insert(videos)
+      .values({
+        userId: agentAId,
+        orgId: org.id,
+        listingId,
+        inputType: "upload",
+      })
+      .returning();
+    const mine = jid();
+    const thread = await seedConversation(agentAId, mine, listingId, org.id);
+    const leadId = await seedLead(agentAId, thread, mine, org.id);
+    const theirs = jid();
+    const heldThread = await seedConversation(
+      ownerId,
+      theirs,
+      listingId,
+      org.id,
+    );
+    const heldLead = await seedLead(ownerId, heldThread, theirs, org.id);
+    const startAt = new Date(Date.now() + 86_400_000);
+    const [visit] = await db
+      .insert(viewings)
+      .values({
+        userId: agentAId,
+        orgId: org.id,
+        listingId,
+        conversationId: thread,
+        startAt,
+        endAt: new Date(startAt.getTime() + 1_800_000),
+        status: "confirmed",
+        source: "public_page",
+      })
+      .returning();
+
+    await reassignListing({ orgId: org.id, listingId, toUserId: agentBId });
+
+    const owner = async (
+      table: typeof conversations | typeof leads | typeof videos | typeof viewings,
+      id: string,
+    ) =>
+      (
+        await db
+          .select({ userId: table.userId })
+          .from(table)
+          .where(eq(table.id, id))
+      )[0]?.userId;
+    expect(await owner(videos, video!.id)).toBe(agentBId);
+    expect(await owner(conversations, thread)).toBe(agentBId);
+    expect(await owner(leads, leadId)).toBe(agentBId);
+    expect(await owner(conversations, heldThread)).toBe(ownerId);
+    expect(await owner(leads, heldLead)).toBe(ownerId);
+    expect(await owner(viewings, visit!.id)).toBe(agentAId);
+  });
+
+  it("merging a teammate's lead gives the whole buyer to the lead that stays", async () => {
+    const { org, agentAId, agentBId } = await seedTeam();
+    const survivorId = await seedLead(agentAId, null, jid(), org.id);
+    const buyer = jid();
+    const thread = await seedConversation(agentBId, buyer, undefined, org.id);
+    const mergedId = await seedLead(agentBId, thread, buyer, org.id);
+
+    await mergeLeads({ survivorId, mergedId, actorUserId: agentAId });
+
+    const [conversation] = await db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.id, thread));
+    expect(conversation?.userId).toBe(agentAId);
+    const [merged] = await db
+      .select()
+      .from(leads)
+      .where(eq(leads.id, mergedId));
+    expect(merged?.userId).toBe(agentAId);
+  });
+
+  it("joining two threads keeps a teammate's lead on the one that is left", async () => {
+    const { org, agentAId, agentBId } = await seedTeam();
+    const survivorId = await seedConversation(
+      agentAId,
+      jid(),
+      undefined,
+      org.id,
+    );
+    const mergedId = await seedConversation(agentBId, jid(), undefined, org.id);
+    const leadId = await seedLead(agentBId, mergedId, jid(), org.id);
+
+    await mergeConversations({ survivorId, mergedId, actorUserId: agentAId });
+
+    const [lead] = await db.select().from(leads).where(eq(leads.id, leadId));
+    expect(lead).toMatchObject({
+      userId: agentBId,
+      conversationId: survivorId,
+    });
+  });
+
+  it("offboarding reports the visits it cancelled", async () => {
+    const { org, ownerId, agentAId, agentBId } = await seedTeam();
+    const startAt = new Date(Date.now() + 86_400_000);
+    const visit = (userId: string) => ({
+      userId,
+      orgId: org.id,
+      startAt,
+      endAt: new Date(startAt.getTime() + 1_800_000),
+      status: "confirmed" as const,
+      source: "public_page" as const,
+    });
+    const [lost] = await db
+      .insert(viewings)
+      .values(visit(agentAId))
+      .returning();
+    await db.insert(viewings).values(visit(agentBId));
+
+    const heard: string[] = [];
+    await offboardOrganizationMember({
+      orgId: org.id,
+      memberUserId: agentAId,
+      actorUserId: ownerId,
+      targetUserId: agentBId,
+      onViewingsCancelled: async (cancelled) => {
+        heard.push(...cancelled.map((v) => `${v.id} ${v.userId}`));
+      },
+    });
+    expect(heard).toEqual([`${lost!.id} ${agentBId}`]);
+  });
+
+  it("queues the calendars of the visits that stay booked", async () => {
+    const { org, agentAId, agentBId } = await seedTeam();
+    const visit = (days: number, status: "confirmed" | "completed") => {
+      const startAt = new Date(Date.now() + days * 86_400_000);
+      return {
+        userId: agentAId,
+        orgId: org.id,
+        startAt,
+        endAt: new Date(startAt.getTime() + 1_800_000),
+        status,
+        source: "public_page" as const,
+      };
+    };
+    const [ahead, past] = await db
+      .insert(viewings)
+      .values([visit(1, "confirmed"), visit(-1, "completed")])
+      .returning();
+    await reassignAllFromAgent({ orgId: org.id, fromUserId: agentAId, toUserId: agentBId });
+    const queued = await db.execute<{ id: string }>(sql`
+      SELECT payload->>'viewingId' AS id FROM job_outbox
+      WHERE topic = 'calendar-event-sync' AND payload->>'viewingId' IN (${ahead!.id}, ${past!.id})`);
+    expect([...queued].map((row) => row.id)).toEqual([ahead!.id]);
   });
 
   it("reassignAllFromAgent moves every asset from a departing agent", async () => {

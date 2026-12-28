@@ -18,6 +18,7 @@ export async function ingestFromUpload(
     city: override?.city,
     country: override?.country,
     price: override?.price?.trim() || PRICE_ON_REQUEST[lang],
+    operationType: override?.operationType,
     currency: override?.currency,
     beds: override?.beds,
     baths: override?.baths,

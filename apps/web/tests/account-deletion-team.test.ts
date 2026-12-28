@@ -87,6 +87,33 @@ describe('deleteAccount — team owner settlement', () => {
     await db.delete(users);
   });
 
+  it('asks an owner with teammates to remove them first', async () => {
+    const owner = await seedUser();
+    const member = await seedUser();
+    const { org } = await createOrganization({ ownerUserId: owner.id, name: 'Busy Team' });
+    const { ownsTeamWithMembers } = await import('../src/lib/account-deletion');
+    await expect(ownsTeamWithMembers(owner.id)).resolves.toBe(false);
+    await db.insert(orgMembers).values({ orgId: org.id, userId: member.id, role: 'agent' });
+    await expect(ownsTeamWithMembers(owner.id)).resolves.toBe(true);
+    await expect(ownsTeamWithMembers(member.id)).resolves.toBe(false);
+
+    await db
+      .update(orgMembers)
+      .set({ status: 'removed' })
+      .where(and(eq(orgMembers.orgId, org.id), eq(orgMembers.userId, member.id)));
+    await expect(ownsTeamWithMembers(owner.id)).resolves.toBe(false);
+  });
+
+  it('keeps the last administrator', async () => {
+    const admin = await seedUser();
+    const other = await seedUser();
+    await db.update(users).set({ role: 'admin' }).where(eq(users.id, admin.id));
+    const { deleteAccount } = await import('../src/lib/account-deletion');
+    await expect(deleteAccount(admin.id)).resolves.toEqual({ ok: false, reason: 'last_admin' });
+    await db.update(users).set({ role: 'admin' }).where(eq(users.id, other.id));
+    await expect(deleteAccount(admin.id)).resolves.toEqual({ ok: true });
+  });
+
   it('refuses to delete an owned workspace while any member has an open mutation', async () => {
     const owner = await seedUser();
     const member = await seedUser();

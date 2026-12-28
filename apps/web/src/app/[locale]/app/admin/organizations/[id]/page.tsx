@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getAdminOrganizationDetail } from '@reeltor/db';
+import { isUuid } from '@/lib/uuid';
 import { requireAdmin } from '@/lib/admin';
 import { APP_CARD, APP_EYEBROW } from '@/components/app-chrome';
 
@@ -40,6 +41,7 @@ export default async function AdminOrganizationDetailPage({
 }) {
   await requireAdmin();
   const { locale, id } = await params;
+  if (!isUuid(id)) notFound();
   const d = await getAdminOrganizationDetail(id);
   if (!d) notFound();
 

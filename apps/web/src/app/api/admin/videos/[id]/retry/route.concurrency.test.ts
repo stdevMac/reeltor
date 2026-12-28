@@ -4,6 +4,7 @@ import {
   adminAuditLog,
   db,
   jobOutbox,
+  listings,
   lockWorkspaceTransition,
   users,
   videos,
@@ -128,6 +129,34 @@ describe('POST /api/admin/videos/:id/retry concurrency', () => {
         attemptToken: retriedVideo?.attemptToken,
       },
     });
+  });
+
+  it('refuses while another video of the same listing is on its way', async () => {
+    const [admin] = await db
+      .insert(users)
+      .values({ email: `admin-busy-${Date.now()}@test.local` })
+      .returning();
+    state.actor = { id: admin!.id, email: admin!.email };
+    const [listing] = await db
+      .insert(listings)
+      .values({ userId: admin!.id, slug: `busy-${Date.now()}`, addressFull: 'Honduras 4800' })
+      .returning();
+    const base = { userId: admin!.id, listingId: listing!.id, inputType: 'upload' as const };
+    const [failed, running] = await db
+      .insert(videos)
+      .values([
+        { ...base, status: 'failed' },
+        { ...base, status: 'processing' },
+      ])
+      .returning();
+
+    const refused = await callRetry(failed!.id);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'video_in_progress' });
+    expect(await db.select().from(jobOutbox)).toEqual([]);
+
+    await db.update(videos).set({ status: 'ready' }).where(eq(videos.id, running!.id));
+    expect((await callRetry(failed!.id)).status).toBe(200);
   });
 
   it('waits on the workspace transition lock before claiming the failed video row', async () => {

@@ -1,4 +1,5 @@
-import type { ListingScraper, ScrapedListing } from './types';
+import type { ListingScraper, NormalizedListing, ScrapedListing } from './types';
+import { normalizeListing } from './normalize-listing';
 import { pinPhotoHosts, PHOTO_CDN_DOMAINS } from './pin-photo-host';
 import { fetchUnlockedHtml } from './web-unlocker';
 import { usableListingOrThrow } from './challenge';
@@ -38,6 +39,13 @@ const UNIT_TYPES: Record<string, ScrapedListing['propertyType']> = {
   BUSINESS: 'commercial',
   COMMERCIAL_PROPERTY: 'commercial',
   SHED_DEPOSIT_WAREHOUSE: 'warehouse',
+};
+
+const RENTAL_PERIODS: Record<string, ScrapedListing['pricePeriod']> = {
+  DAILY: 'day',
+  WEEKLY: 'week',
+  MONTHLY: 'month',
+  YEARLY: 'year',
 };
 
 /**
@@ -81,16 +89,16 @@ export class GrupoOlxScraper implements ListingScraper {
     return urlHostInAllowlist(url, HOSTS[this.source]);
   }
 
-  static parseHtml(html: string, source: GrupoOlxSource): ScrapedListing {
+  static parseHtml(html: string, source: GrupoOlxSource): NormalizedListing {
     const empty: ScrapedListing = { source, address: 'Unknown address', photos: [] };
     const data = extractNextData(html);
-    if (!data) return empty;
+    if (!data) return normalizeListing(empty);
 
     const node = findNodeByShape(
       data,
       (o) => Array.isArray(o.pricingInfos) && (o.pricingInfos as unknown[]).length > 0,
     );
-    if (!node) return empty;
+    if (!node) return normalizeListing(empty);
 
     const pricing = (node.pricingInfos as Array<Record<string, unknown>>)[0] ?? {};
     const business = String(pricing.businessType ?? '').toUpperCase();
@@ -100,6 +108,11 @@ export class GrupoOlxScraper implements ListingScraper {
     const priceCents = parseBrlAmountCents(
       pricing.price as string | number | undefined,
     );
+
+    // `rentalInfo.period` is MONTHLY, or DAILY / YEARLY for the odd ad.
+    const rental = pricing.rentalInfo as Record<string, unknown> | undefined;
+    const period = String(rental?.period ?? '').toUpperCase();
+    const pricePeriod = RENTAL_PERIODS[period];
 
     const fees: NonNullable<ScrapedListing['fees']> = [];
     const condo = parseBrlAmountCents(pricing.monthlyCondoFee as string | number | undefined);
@@ -128,7 +141,7 @@ export class GrupoOlxScraper implements ListingScraper {
       .filter((u): u is string => !!u)
       .map(upsize);
 
-    return {
+    return normalizeListing({
       source,
       title: str(node.title),
       address,
@@ -137,6 +150,7 @@ export class GrupoOlxScraper implements ListingScraper {
       operationType,
       priceCents,
       currency: priceCents != null ? 'BRL' : undefined,
+      pricePeriod,
       fees: fees.length > 0 ? fees : undefined,
       beds: firstPositive(node.bedrooms),
       baths: firstPositive(node.bathrooms),
@@ -150,10 +164,10 @@ export class GrupoOlxScraper implements ListingScraper {
       lat: hasGeo ? lat : undefined,
       lng: hasGeo ? lng : undefined,
       photos: pinPhotoHosts(rawPhotos, PHOTO_CDN_DOMAINS[source]),
-    };
+    });
   }
 
-  async scrape(url: string): Promise<ScrapedListing> {
+  async scrape(url: string): Promise<NormalizedListing> {
     const html = await fetchUnlockedHtml(url, {
       country: 'BR',
       languages: ['pt-BR', 'pt'],

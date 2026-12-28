@@ -25,6 +25,8 @@ export interface PlatformHealthInput {
   waRunnerHeartbeatAt: string | null;
   /** False when no external channel is configured, so no runner is expected. */
   messagingEnabled?: boolean;
+  /** False when no daily backup runs, so an old one is no outage. */
+  backupScheduled?: boolean;
   backup: {
     at: string;
     offsite: boolean;
@@ -33,7 +35,8 @@ export interface PlatformHealthInput {
     redisStatus?: string | null;
   } | null;
   queues: Record<string, { oldestWaitingAgeMs: number | null; lastActivityAt?: string | null }>;
-  releaseSha: string | null;
+  /** Commit SHA or version of the running release, when the deploy sets one. */
+  release: string | null;
 }
 
 /**
@@ -89,17 +92,31 @@ export function summarizePlatformHealth(input: PlatformHealthInput): {
   const backupRedisIncluded = REDIS_STATUS_NOT_APPLICABLE.has(input.backup?.redisStatus ?? '')
     ? null
     : (input.backup?.redisIncluded ?? null);
-  const backupStale = backupAge == null || backupAge > BACKUP_MAX_AGE_MS;
+  const backupOld = backupAge != null && backupAge > BACKUP_MAX_AGE_MS;
+  const unscheduled = input.backupScheduled === false;
   rows.push({
     key: 'backup',
     label: 'Backups',
+    // Nothing reported is a warning, not an outage: the backup profile may be
+    // off because the hosting platform takes the backups.
     // A missing/absent redis_included (old-format heartbeat) must not
     // downgrade an otherwise-ok backup — only an explicit false does.
-    state: backupStale ? 'down' : input.backup?.offsite && backupRedisIncluded !== false ? 'ok' : 'warn',
+    state:
+      backupOld && !unscheduled
+        ? 'down'
+        : !unscheduled && input.backup?.offsite && backupRedisIncluded !== false
+          ? 'ok'
+          : 'warn',
     detail:
       backupAge == null
-        ? 'no verified backup'
-        : `${mins(backupAge)} ago, ${input.backup?.offsite ? 'offsite copy present' : 'local only'}`,
+        ? 'no backup reported'
+        : `${mins(backupAge)} ago, ${
+            unscheduled
+              ? 'no daily backup'
+              : input.backup?.offsite
+                ? 'off-site copies working'
+                : 'local only'
+          }`,
     backupRedisIncluded,
   });
 
@@ -121,8 +138,8 @@ export function summarizePlatformHealth(input: PlatformHealthInput): {
   rows.push({
     key: 'release',
     label: 'Release',
-    state: input.releaseSha ? 'ok' : 'warn',
-    detail: input.releaseSha ?? 'RELEASE_SHA not injected',
+    state: 'ok',
+    detail: input.release ?? 'not reported',
   });
 
   const overall: HealthState = rows.some((r) => r.state === 'down')

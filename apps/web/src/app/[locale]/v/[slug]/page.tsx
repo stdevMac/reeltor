@@ -36,7 +36,7 @@ import { turnstileLang } from '@/lib/turnstile-lang';
 import {
   buildTelegramDeepLink,
   resolveIsAiVideo,
-  resolveTelegramBotUsername,
+  telegramBotOf,
 } from '@/lib/public-page-loaders';
 import { LISTING_CARD, LISTING_EYEBROW } from '@/components/public/listing-chrome';
 import { WhatsAppGlyph } from '@/components/public/whatsapp-glyph';
@@ -56,8 +56,8 @@ export const revalidate = 1800; // < 3600s R2 presign TTL
 // area-unit resolution happen here so @reeltor/listings keeps no pipeline dep.
 // Wrap the whole loader (DB read + presigning + area-unit resolution) in
 // cache() so generateMetadata and the body dedupe to a single execution.
-const getVideoData = cache(async (slug: string) => {
-  const data = await getPublicVideoBySlug(slug);
+const getVideoData = cache(async (slug: string, locale: string) => {
+  const data = await getPublicVideoBySlug(slug, locale);
   if (!data) return null;
 
   // Presign the master video URL (prefer a hosted streamable embed when set).
@@ -156,7 +156,7 @@ export async function generateMetadata({
     getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
   ]);
   const brand = instance.productName || 'Realtor';
-  const data = await getVideoData(slug);
+  const data = await getVideoData(slug, locale);
   // Suffixless: the root layout's title.template ('%s · Realtor') appends the
   // brand once at render, so a literal '… · Realtor' here would double it.
   if (!data) return { title: t('metaTitleFallback'), robots: { index: false } };
@@ -200,17 +200,16 @@ export default async function PublicVideoPage({
 }) {
   const { locale, slug } = await params;
   setRequestLocale(locale);
-  const [t, tPublic, tListings, tBooking, tPublicListing, instance, telegramUsername] = await Promise.all([
+  const [t, tPublic, tListings, tBooking, tPublicListing, instance] = await Promise.all([
     getTranslations({ locale, namespace: 'videoPage' }),
     getTranslations({ locale, namespace: 'publicSite' }),
     getTranslations({ locale, namespace: 'listings' }),
     getTranslations({ locale, namespace: 'booking' }),
     getTranslations({ locale, namespace: 'publicListing' }),
     getInstanceConfig().catch(() => DEFAULT_PUBLIC_INSTANCE_CONFIG),
-    resolveTelegramBotUsername().catch(() => null),
   ]);
   const brand = instance.productName || 'Realtor';
-  const data = await getVideoData(slug);
+  const data = await getVideoData(slug, locale);
 
   if (!data) notFound();
 
@@ -219,6 +218,9 @@ export default async function PublicVideoPage({
     data.readyVideoForBadge,
     instance.capabilities.videoEngine,
   );
+  const telegramUsername = await telegramBotOf(
+    (agent.agentSlug as string | null | undefined) ?? null,
+  ).catch(() => null);
   const telegramUrl = telegramUsername
     ? buildTelegramDeepLink(telegramUsername, data.listingSlug ?? slug)
     : null;
@@ -256,7 +258,9 @@ export default async function PublicVideoPage({
   // (c/d) CTA: WhatsApp(business) > agent profile link > hidden. The account
   //       email is never exposed on this indexable public surface.
   const agentSlug = (agent.agentSlug as string | null | undefined) ?? null;
-  const phone = (agent.phone as string | null | undefined) ?? null;
+  // A sold or rented home is no longer to be asked about: lead to the others.
+  const isClosed = listing.status === 'sold' || listing.status === 'rented';
+  const phone = isClosed ? null : ((agent.phone as string | null | undefined) ?? null);
 
   // Same listing-anchored prefill the listing page uses: the address gives the
   // buyer a ready first message, and the `[#slug]` token lets the wa-runner tie
@@ -286,7 +290,11 @@ export default async function PublicVideoPage({
   // The phone/WhatsApp branch deep-links to a chat (wa.me), so a "schedule a
   // viewing" verb mislabeled it — use the chat-accurate contactAgent label.
   // The profile-link branch keeps visitProfile.
-  const ctaLabel: string = agentSlug && !phone ? t('visitProfile') : t('contactAgent');
+  const ctaLabel: string = isClosed
+    ? tPublic('seeAgentActiveListings', { agent: agent.displayName ?? brand })
+    : agentSlug && !phone
+      ? t('visitProfile')
+      : t('contactAgent');
   const canChat = Boolean(
     data.listingId && data.listingSlug && listing.status === 'active',
   );
@@ -362,9 +370,19 @@ export default async function PublicVideoPage({
               />
             )}
           </div>
+          {isClosed && (
+            <p className="mt-3 inline-flex rounded-full border border-amber-300/30 bg-amber-300/10 px-3 py-1 text-xs font-semibold text-amber-100">
+              {tListings(`status.${listing.status}`)}
+            </p>
+          )}
           {priceText && (
             <p className="mt-2 font-display text-2xl font-semibold tabular-nums tracking-tight text-sand-200">
               {priceText}
+              {listing.priceCents != null && listing.operationType === 'rent' && (
+                <span className="ml-2 font-sans text-sm font-normal text-neutral-400">
+                  {tPublicListing('perMonth')}
+                </span>
+              )}
               {pricePerAreaText && (
                 <>
                   {' '}
@@ -493,10 +511,10 @@ export default async function PublicVideoPage({
         <div
           data-cookie-consent-avoid-bottom="true"
           data-testid="video-mobile-cta"
-          className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-white/[0.08] bg-canvas/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-white/[0.08] bg-canvas/95 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
         >
           {priceText && (
-            <div className="min-w-0 shrink">
+            <div className="min-w-0 max-w-full">
               <div className="truncate font-display text-base font-semibold tabular-nums tracking-tight text-sand-200">
                 {priceText}
               </div>
@@ -505,11 +523,12 @@ export default async function PublicVideoPage({
               )}
             </div>
           )}
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          {/* On a narrow phone the buttons take a line of their own. */}
+          <div className="flex min-w-0 flex-1 basis-60 items-stretch gap-2">
             {canBook && (
               <Link
                 href={`/${locale}/p/${listing.publicSlug}/book`}
-                className="inline-flex min-h-11 items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-4 text-sm font-semibold text-neutral-100 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-full border border-white/[0.14] bg-surface-elevated px-3 py-1.5 text-center leading-tight text-sm font-semibold text-neutral-100 transition-colors duration-150 ease-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
               >
                 {tBooking('bookViewing')}
               </Link>
@@ -519,7 +538,7 @@ export default async function PublicVideoPage({
                 href={ctaHref}
                 videoSlug={slug}
                 isWaCta
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#15803d] px-4 text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-[#15803d] px-3 py-1.5 text-center leading-tight text-sm font-semibold text-white transition-colors duration-150 ease-out hover:bg-[#166534] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
               >
                 <WhatsAppGlyph />
                 {ctaLabel}
@@ -529,13 +548,13 @@ export default async function PublicVideoPage({
                 listingId={data.listingId}
                 label={t('askAboutProperty')}
                 data-testid="video-mobile-open-chat-cta"
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-sand-200 px-4 text-sm font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-sand-200 px-3 py-1.5 text-center leading-tight text-sm font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
               />
             ) : ctaHref ? (
               <TrackedVideoCtaLink
                 href={ctaHref}
                 videoSlug={slug}
-                className="inline-flex min-h-11 items-center justify-center rounded-full bg-sand-200 px-4 text-sm font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
+                className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-full bg-sand-200 px-3 py-1.5 text-center leading-tight text-sm font-semibold text-neutral-950 transition-colors duration-150 ease-out hover:bg-sand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50"
               >
                 {ctaLabel}
               </TrackedVideoCtaLink>
@@ -557,7 +576,7 @@ export default async function PublicVideoPage({
           labels={{
             bubble: tPublicListing('chat.bubble'),
             close: tPublicListing('chat.close'),
-            greeting: data.agentWebChatAiEnabled
+            greeting: data.agentWebChatAiEnabled && instance.capabilities.ai
               ? tPublicListing('chat.greeting', { agent: agent.displayName ?? brand })
               : tPublicListing('chat.greetingAiOff', { agent: agent.displayName ?? brand }),
             placeholder: tPublicListing('chat.placeholder'),

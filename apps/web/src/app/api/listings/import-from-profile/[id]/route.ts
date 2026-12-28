@@ -3,6 +3,7 @@
  * foreign id reads as status: null. Per-URL rows carry the closed failure
  * taxonomy only, never the raw provider message.
  */
+import { isUuid } from '@/lib/uuid';
 import { NextResponse } from 'next/server';
 import {
   listImportBatchItems,
@@ -26,6 +27,9 @@ export async function GET(
   }
 
   const { id } = await params;
+  if (!isUuid(id)) {
+    return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  }
   const scope = await resolveWorkspaceScope(user.id);
   const batch = await loadImportBatch(id, user.id, workspaceOrgId(scope));
   if (!batch) {

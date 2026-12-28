@@ -1,3 +1,4 @@
+import { listingLabel } from '@/lib/listing-label';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ImageSquare } from '@phosphor-icons/react/dist/ssr';
@@ -141,7 +142,7 @@ export default async function CompanyListingsPage({
                   <div className="flex min-w-0 flex-1 flex-col gap-2 sm:grid sm:grid-cols-[1fr_auto_auto_auto] sm:items-center sm:gap-6">
                     <div className="min-w-0">
                       <div className="truncate text-base text-neutral-100">
-                        {listing.addressPublicPart ?? listing.addressFull}
+                        {listingLabel(listing)}
                       </div>
                       <div className={`mt-0.5 truncate ${APP_EYEBROW} text-neutral-400`}>
                         {t('company.ownerColumn')}:{' '}

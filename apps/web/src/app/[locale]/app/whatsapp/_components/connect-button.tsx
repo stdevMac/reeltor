@@ -20,7 +20,7 @@ export function ConnectButton({
   locale: string;
   label: string;
   redirectingLabel: string;
-  /** Shown after a successful direct OSS connect ({ ok: true, mode }). */
+  /** Shown when the number works from now on; Evolution still waits for a phone. */
   connectedLabel?: string;
   errorLabel: string;
   /** Shown when the server reports an operator misconfig (missing Meta/Evolution settings). */
@@ -78,7 +78,9 @@ export function ConnectButton({
         return;
       }
       if (json.ok) {
-        setConnectedMessage(connectedLabel ?? json.message ?? label);
+        if (json.mode !== 'evolution') {
+          setConnectedMessage(connectedLabel ?? json.message ?? label);
+        }
         setPending(false);
         router.refresh();
         return;

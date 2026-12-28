@@ -8,7 +8,9 @@ import {
 } from '@reeltor/db';
 import { ensureUser } from '@/lib/ensure-user';
 import { assertNotViewer } from '@/lib/org-context';
-import { parseLeadImport } from '@/lib/lead-import-parse';
+import { getAgentProfileByUserId } from '@reeltor/listings';
+import { decodeImportFile, parseLeadImport } from '@/lib/lead-import-parse';
+import { marketFromLocale } from '@/lib/market-inference';
 import { upsertLead } from '@/lib/leads';
 
 export interface ImportLeadsResult {
@@ -45,9 +47,16 @@ export async function importLeadsAction(
     return { ok: false, error: 'file_too_large' };
   }
 
-  const text = await file.text();
+  const [text, profile] = await Promise.all([
+    file.arrayBuffer().then(decodeImportFile),
+    getAgentProfileByUserId(user.id),
+  ]);
   const mime = file.type || file.name || 'text/csv';
-  const parsed = parseLeadImport(text, mime);
+  const parsed = parseLeadImport(
+    text,
+    mime,
+    profile?.market ?? marketFromLocale(locale),
+  );
 
   let created = 0;
   let mergedIntoExisting = 0;
@@ -60,10 +69,6 @@ export async function importLeadsAction(
   for (const contact of parsed.contacts) {
     const digits = contact.phoneE164.replace(/\D/g, '');
     const buyerJid = `${digits}@s.whatsapp.net`;
-    const agentNotesParts = [
-      contact.name ? `Name: ${contact.name}` : null,
-      contact.notes,
-    ].filter(Boolean);
     try {
       const lead = await upsertLead({
         userId: user.id,
@@ -72,10 +77,8 @@ export async function importLeadsAction(
         preferences: {
           source: 'import',
           phone: contact.phoneE164,
-          agentNotes:
-            agentNotesParts.length > 0
-              ? agentNotesParts.join('\n').slice(0, 4000)
-              : undefined,
+          name: contact.name?.trim().slice(0, 120) || undefined,
+          agentNotes: contact.notes?.slice(0, 4000) || undefined,
         },
         state: 'soft',
       });

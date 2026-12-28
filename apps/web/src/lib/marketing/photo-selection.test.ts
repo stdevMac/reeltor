@@ -92,4 +92,10 @@ describe('selectMarketingHeroPhoto', () => {
 
     expect(selected?.id).toBe('first');
   });
+
+  it('never picks a photo the agent hid, even when it is the only one', () => {
+    const hidden = photo('hidden', { isPublic: false });
+    expect(selectMarketingHeroPhoto([hidden])).toBeNull();
+    expect(selectMarketingHeroPhoto([hidden], 'hidden')).toBeNull();
+  });
 });

@@ -191,12 +191,12 @@ describe('deleteListingAction transition fencing', () => {
     expect(viewing?.status).toBe('confirmed');
     // Scope to this viewing: the shared test DB carries outbox rows from other
     // suites, and cleanup() only removes the ones this file seeded.
-    expect(
-      await db
-        .select()
-        .from(jobOutbox)
-        .where(like(jobOutbox.dedupeKey, `%${seeded.viewingId}%`)),
-    ).toHaveLength(0);
+    const queued = await db
+      .select({ key: jobOutbox.dedupeKey })
+      .from(jobOutbox)
+      .where(like(jobOutbox.dedupeKey, `%${seeded.viewingId}%`));
+    // The hand-over moves the visit between calendars; the deletion adds nothing.
+    expect(queued.map((row) => row.key)).toEqual([expect.stringContaining('_moved_')]);
     expect(
       await db
         .select()

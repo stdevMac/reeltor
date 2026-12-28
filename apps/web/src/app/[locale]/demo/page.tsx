@@ -116,6 +116,7 @@ export default async function DemoHubPage({
       demo={buildDemoCtaConfig(locale, tDemo)}
       demoAgentCopy={buildDemoAgentCopy(tDemo)}
       brand={brand}
+      aiConfigured={instance.capabilities.ai}
     />
   );
 }

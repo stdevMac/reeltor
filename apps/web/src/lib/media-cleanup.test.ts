@@ -9,6 +9,8 @@ import {
   listings,
   marketingPostAssets,
   marketingPosts,
+  organizations,
+  orgMembers,
   users,
   videos,
 } from '@reeltor/db';
@@ -16,7 +18,6 @@ import {
   R2_DELETE_BATCH_SIZE,
   buildR2DeleteJobs,
   collectListingMediaKeys,
-  collectPhotoMediaKeys,
   enqueueMediaKeyCleanup,
   isAllowedMediaKey,
   sanitizeMediaKeys,
@@ -70,27 +71,27 @@ describe('isAllowedMediaKey / sanitizeMediaKeys', () => {
   const other = 'user-bbb';
 
   it('accepts user namespace + uploads + known legacy prefixes', () => {
-    expect(isAllowedMediaKey(me, `uploads/${me}/uuid-photo.jpg`)).toBe(true);
-    expect(isAllowedMediaKey(me, `uploads/${me}/imports/i/0-ab.jpg`)).toBe(true);
+    expect(isAllowedMediaKey([me], `uploads/${me}/uuid-photo.jpg`)).toBe(true);
+    expect(isAllowedMediaKey([me], `uploads/${me}/imports/i/0-ab.jpg`)).toBe(true);
     expect(
-      isAllowedMediaKey(me, `users/${me}/listings/l/photos/p.touchup.jpg`),
+      isAllowedMediaKey([me], `users/${me}/listings/l/photos/p.touchup.jpg`),
     ).toBe(true);
-    expect(isAllowedMediaKey(me, `users/${me}/marketing/p/1x1.png`)).toBe(true);
-    expect(isAllowedMediaKey(me, 'photos/legacy.jpg')).toBe(true);
-    expect(isAllowedMediaKey(me, 'videos/vid/master.mp4')).toBe(true);
-    expect(isAllowedMediaKey(me, 'marketing/hero.png')).toBe(true);
+    expect(isAllowedMediaKey([me], `users/${me}/marketing/p/1x1.png`)).toBe(true);
+    expect(isAllowedMediaKey([me], 'photos/legacy.jpg')).toBe(true);
+    expect(isAllowedMediaKey([me], 'videos/vid/master.mp4')).toBe(true);
+    expect(isAllowedMediaKey([me], 'marketing/hero.png')).toBe(true);
   });
 
   it('rejects foreign tenant namespaces and traversal', () => {
-    expect(isAllowedMediaKey(me, `uploads/${other}/x.jpg`)).toBe(false);
-    expect(isAllowedMediaKey(me, `users/${other}/marketing/x.png`)).toBe(false);
-    expect(isAllowedMediaKey(me, `uploads/${me}/../../etc/passwd`)).toBe(false);
-    expect(isAllowedMediaKey(me, `users/${me}/..\\secret`)).toBe(false);
-    expect(isAllowedMediaKey(me, '')).toBe(false);
+    expect(isAllowedMediaKey([me], `uploads/${other}/x.jpg`)).toBe(false);
+    expect(isAllowedMediaKey([me], `users/${other}/marketing/x.png`)).toBe(false);
+    expect(isAllowedMediaKey([me], `uploads/${me}/../../etc/passwd`)).toBe(false);
+    expect(isAllowedMediaKey([me], `users/${me}/..\\secret`)).toBe(false);
+    expect(isAllowedMediaKey([me], '')).toBe(false);
   });
 
   it('deduplicates and drops null/empty/foreign keys', () => {
-    const keys = sanitizeMediaKeys(me, [
+    const keys = sanitizeMediaKeys([me], [
       `uploads/${me}/a.jpg`,
       `uploads/${me}/a.jpg`,
       null,
@@ -119,39 +120,6 @@ describe('buildR2DeleteJobs', () => {
     expect(jobs[0]?.userIdSnapshot).toBe('u1');
     expect((jobs[0]?.payload.keys as string[]).length).toBe(R2_DELETE_BATCH_SIZE);
     expect((jobs[1]?.payload.keys as string[]).length).toBe(3);
-  });
-});
-
-describe('collectPhotoMediaKeys', () => {
-  it('includes original and touched-up keys when present', () => {
-    const me = 'user-photo';
-    expect(
-      collectPhotoMediaKeys(me, {
-        r2Key: `uploads/${me}/orig.jpg`,
-        touchedUpR2Key: `users/${me}/listings/l/photos/p.touchup.jpg`,
-      }).sort(),
-    ).toEqual(
-      [
-        `uploads/${me}/orig.jpg`,
-        `users/${me}/listings/l/photos/p.touchup.jpg`,
-      ].sort(),
-    );
-  });
-
-  it('omits missing touch-up and foreign keys', () => {
-    const me = 'user-photo';
-    expect(
-      collectPhotoMediaKeys(me, {
-        r2Key: `uploads/${me}/only.jpg`,
-        touchedUpR2Key: null,
-      }),
-    ).toEqual([`uploads/${me}/only.jpg`]);
-    expect(
-      collectPhotoMediaKeys(me, {
-        r2Key: 'uploads/other/x.jpg',
-        touchedUpR2Key: null,
-      }),
-    ).toEqual([]);
   });
 });
 
@@ -194,6 +162,8 @@ describe('collectListingMediaKeys', () => {
       outputPortraitR2Key: `videos/${videoId}/portrait.mp4`,
       r2Key9x16: `videos/${videoId}/9x16.mp4`,
       r2Key1x1: `videos/${videoId}/1x1.mp4`,
+      r2KeyWhatsapp: `videos/${videoId}/whatsapp.mp4`,
+      r2Key16x9Unbranded: `videos/${videoId}/unbranded.mp4`,
     });
     // Video on other listing — must not appear.
     await db.insert(videos).values({
@@ -244,6 +214,8 @@ describe('collectListingMediaKeys', () => {
         `videos/${videoId}/portrait.mp4`,
         `videos/${videoId}/9x16.mp4`,
         `videos/${videoId}/1x1.mp4`,
+        `videos/${videoId}/whatsapp.mp4`,
+        `videos/${videoId}/unbranded.mp4`,
         `users/${userId}/marketing/${postId}/just_listed.1x1.png`,
         `users/${userId}/marketing/${postId}/just_listed.9x16.png`,
         `users/${userId}/marketing/${postId}/asset.1x1.png`,
@@ -254,6 +226,64 @@ describe('collectListingMediaKeys', () => {
     expect(keys).not.toContain(
       `users/${userId}/marketing/${otherPostId}/other.1x1.png`,
     );
+  });
+
+  it('keeps the keys a former teammate uploaded before the listing was reassigned', async () => {
+    const manager = await seedUser();
+    const previousAgent = await seedUser();
+    const [org] = await db
+      .insert(organizations)
+      .values({ name: 'Team', slug: `team-${rnd()}`, ownerUserId: manager })
+      .returning();
+    await db.insert(orgMembers).values([
+      { orgId: org!.id, userId: manager, role: 'manager', status: 'active' },
+      { orgId: org!.id, userId: previousAgent, role: 'agent', status: 'removed' },
+    ]);
+    await db.update(users).set({ activeOrgId: org!.id }).where(eq(users.id, manager));
+    const listingId = await seedListing(manager);
+    await db.insert(listingPhotos).values([
+      { listingId, r2Key: `uploads/${previousAgent}/front.jpg` },
+      { listingId, r2Key: 'uploads/foreign-user/steal.jpg' },
+    ]);
+
+    const keys = await collectListingMediaKeys(manager, listingId);
+    expect(keys).toEqual([`uploads/${previousAgent}/front.jpg`]);
+    await db.transaction((tx) => enqueueMediaKeyCleanup(tx, manager, keys));
+    const [job] = await db.select().from(dataCleanupJobs);
+    expect(job?.payload).toEqual({ keys });
+
+    await db.update(users).set({ activeOrgId: null });
+    await db.delete(listingPhotos);
+    await db.delete(listings);
+    await db.delete(orgMembers).where(eq(orgMembers.orgId, org!.id));
+    await db.delete(organizations).where(eq(organizations.id, org!.id));
+  });
+
+  it('collects the keys of a teammate who deleted their account, not of a living stranger', async () => {
+    const owner = await seedUser();
+    const deleted = await seedUser();
+    const stranger = await seedUser();
+    const listingId = await seedListing(owner);
+    await db.insert(listingPhotos).values([
+      {
+        listingId,
+        r2Key: `uploads/${deleted}/front.jpg`,
+        touchedUpR2Key: `users/${deleted}/front.touchup.jpg`,
+      },
+      { listingId, r2Key: `uploads/${stranger}/theirs.jpg` },
+    ]);
+    await db.delete(users).where(eq(users.id, deleted));
+
+    const keys = await collectListingMediaKeys(owner, listingId);
+    expect([...keys].sort()).toEqual([
+      `uploads/${deleted}/front.jpg`,
+      `users/${deleted}/front.touchup.jpg`,
+    ]);
+    await db.transaction((tx) =>
+      enqueueMediaKeyCleanup(tx, owner, [...keys, `uploads/${stranger}/theirs.jpg`]),
+    );
+    const [job] = await db.select().from(dataCleanupJobs);
+    expect(job?.payload).toEqual({ keys });
   });
 
   it('drops foreign-namespace keys poisoned onto owned rows', async () => {
@@ -283,7 +313,7 @@ describe('enqueueMediaKeyCleanup (atomic with caller tx)', () => {
       .returning();
     if (!photo) throw new Error('photo seed failed');
 
-    const keys = collectPhotoMediaKeys(userId, photo);
+    const keys = [photo.r2Key, photo.touchedUpR2Key!];
     await db.transaction(async (tx) => {
       await tx.delete(listingPhotos).where(eq(listingPhotos.id, photo.id));
       await enqueueMediaKeyCleanup(tx, userId, keys);

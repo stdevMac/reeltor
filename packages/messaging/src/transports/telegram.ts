@@ -1,5 +1,12 @@
 import { timingSafeEqual } from 'node:crypto';
 import {
+  answerFailure,
+  foreignAddress,
+  NotSentError,
+  requestFailure,
+  retryRateLimited,
+} from '../send-failure';
+import {
   DeliveryUnknownError,
   isTelegramPeerJid,
   jidToTelegramChatId,
@@ -102,6 +109,7 @@ export interface TelegramMessage {
     first_name?: string;
     last_name?: string;
     username?: string;
+    language_code?: string;
   };
   text?: string;
   caption?: string;
@@ -132,6 +140,21 @@ export function verifyTelegramWebhookSecret(
 }
 
 /**
+ * The Start button sends "/start", with the listing's slug when they came from
+ * its page. In words, and with the slug the way the WhatsApp button writes it.
+ */
+function startAsWords(text: string, language = ''): string {
+  const start = /^\/start(?:@\w+)?(?:\s+([a-z0-9][a-z0-9-]{0,63}))?$/i.exec(text);
+  if (!start) return text;
+  const [hello, interested] = language.startsWith('es')
+    ? ['Hola', 'Hola, me interesa esta propiedad.']
+    : language.startsWith('pt')
+      ? ['Olá', 'Olá, tenho interesse neste imóvel.']
+      : ['Hi', "Hi, I'm interested in this property."];
+  return start[1] ? `${interested} [#${start[1].toLowerCase()}]` : hello;
+}
+
+/**
  * Parse a Telegram Bot API Update object into an `InboundWireMessage`.
  * Ignores group/channel messages and bot messages; returns null for non-message updates.
  */
@@ -150,7 +173,7 @@ export function parseTelegramUpdate(payload: unknown): InboundWireMessage | null
 
   let nonTextKind: InboundWireMessage['nonTextKind'] = null;
   let media: InboundWireMessage['media'] = null;
-  let text = (msg.text ?? msg.caption ?? '').trim();
+  let text = startAsWords((msg.text ?? msg.caption ?? '').trim(), msg.from?.language_code);
 
   if (msg.photo && msg.photo.length > 0) {
     const largest = msg.photo[msg.photo.length - 1]!;
@@ -323,14 +346,7 @@ export class TelegramTransport implements MessagingTransport {
         signal,
       });
     } catch (err) {
-      const name = err && typeof err === 'object' ? (err as { name?: string }).name : '';
-      if (name === 'TimeoutError' || name === 'AbortError') {
-        throw new DeliveryUnknownError(
-          `Telegram API ${method} timed out or aborted`,
-          'telegram_timeout',
-        );
-      }
-      throw err;
+      throw requestFailure('telegram', `Telegram API ${method}`, err);
     }
 
     const json = (await res.json().catch(() => null)) as {
@@ -351,14 +367,12 @@ export class TelegramTransport implements MessagingTransport {
           : retryAfterFromHeader && Number.isFinite(retryAfterFromHeader)
             ? retryAfterFromHeader
             : undefined;
-      throw Object.assign(
-        new Error(
-          `Telegram API ${method} failed (${res.status}): ${json?.description ?? 'unknown error'}`,
-        ),
+      throw answerFailure(
+        'telegram',
+        `Telegram API ${method} failed (${res.status}): ${json?.description ?? 'unknown error'}`,
         {
-          status: res.status,
-          errorCode: json?.error_code ?? res.status,
-          ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+          status: json?.error_code ?? res.status,
+          retryAfterSeconds,
         },
       );
     }
@@ -390,8 +404,11 @@ export class TelegramTransport implements MessagingTransport {
     });
   }
 
-  async disconnect(): Promise<void> {
-    this.connected = false;
+  /**
+   * Stop receiving but keep sending, so replies to messages already taken can
+   * still go out. Resolves once the updates being handled are done.
+   */
+  async stopInbound(): Promise<void> {
     if (this.pollAbort) {
       this.pollAbort.abort();
       this.pollAbort = null;
@@ -399,7 +416,21 @@ export class TelegramTransport implements MessagingTransport {
     if (this.pollLoopPromise) {
       await this.pollLoopPromise.catch(() => {});
       this.pollLoopPromise = null;
+      // Telegram only forgets updates when asked for the next ones. Without this
+      // the next start would run the agent's last commands a second time.
+      if (this.pollOffset > 0) {
+        await this.apiCall(
+          'getUpdates',
+          { offset: this.pollOffset, timeout: 0, limit: 1 },
+          { timeoutMs: 5_000 },
+        ).catch(() => {});
+      }
     }
+  }
+
+  async disconnect(): Promise<void> {
+    this.connected = false;
+    await this.stopInbound();
     if (this.mode === 'webhook' && this.subscriber?.offInbound && this.userId) {
       await this.subscriber.offInbound(this.userId).catch(() => {});
     }
@@ -427,13 +458,21 @@ export class TelegramTransport implements MessagingTransport {
     );
     let processed = 0;
     for (const update of updates) {
-      if (update.update_id >= this.pollOffset) {
-        this.pollOffset = update.update_id + 1;
-      }
+      // The offset tells Telegram to forget everything before it, so it only
+      // moves past updates that were handled; the rest are served again.
+      if (signal?.aborted || !this.connected) break;
       const wire = parseTelegramUpdate(update);
       if (wire) {
-        await this.dispatchWire(wire);
+        try {
+          await this.dispatchWire(wire);
+        } catch (err) {
+          // One bad update must not block the ones behind it.
+          this.onError?.(err);
+        }
         processed += 1;
+      }
+      if (update.update_id >= this.pollOffset) {
+        this.pollOffset = update.update_id + 1;
       }
     }
     return processed;
@@ -445,6 +484,12 @@ export class TelegramTransport implements MessagingTransport {
     this.pollLoopPromise = (async () => {
       let consecutiveErrors = 0;
       while (this.connected && !controller.signal.aborted) {
+        // Asking for more confirms the last batch, which would only sit in
+        // memory while nobody listens.
+        if (this.messageHandlers.length === 0) {
+          await abortableSleep(250, controller.signal);
+          continue;
+        }
         try {
           await this.pollOnce(controller.signal);
           consecutiveErrors = 0;
@@ -483,11 +528,17 @@ export class TelegramTransport implements MessagingTransport {
     });
   }
 
+  private sendMessage(
+    method: string,
+    body: Record<string, unknown>,
+  ): Promise<{ message_id: number }> {
+    return retryRateLimited(() => this.apiCall(method, body));
+  }
+
   private resolveChatId(peerId: string): string {
-    const fromJid = jidToTelegramChatId(peerId);
-    if (fromJid) return fromJid;
-    if (/^-?\d+$/.test(peerId.trim())) return peerId.trim();
-    throw new Error(`TelegramTransport: invalid Telegram peerId "${peerId}"`);
+    const chatId = jidToTelegramChatId(peerId);
+    if (!chatId) throw foreignAddress(this.kind);
+    return chatId;
   }
 
   async sendText(peerId: string, text: string): Promise<void> {
@@ -498,16 +549,25 @@ export class TelegramTransport implements MessagingTransport {
     peerId: string,
     text: string,
   ): Promise<OutboundTextReceipt> {
-    if (!this.connected) throw new Error('TelegramTransport.sendText while disconnected');
+    if (!this.connected) throw new NotSentError('TelegramTransport.sendText while disconnected');
     const chatId = this.resolveChatId(peerId);
     const chunks = splitTelegramMessage(text, TELEGRAM_MAX_TEXT_LEN);
     let lastMessageId: number | null = null;
     for (const chunk of chunks) {
-      const res = await this.apiCall<{ message_id: number }>('sendMessage', {
-        chat_id: chatId,
-        text: chunk,
-      });
-      lastMessageId = res.message_id;
+      try {
+        const res = await this.sendMessage('sendMessage', {
+          chat_id: chatId,
+          text: chunk,
+        });
+        lastMessageId = res.message_id;
+      } catch (err) {
+        if (lastMessageId === null) throw err;
+        // They have the beginning, so it must not go out again.
+        throw new DeliveryUnknownError(
+          'Telegram took only part of the message',
+          'telegram_partial',
+        );
+      }
     }
     return {
       providerMessageId:
@@ -524,9 +584,9 @@ export class TelegramTransport implements MessagingTransport {
     link: string,
     caption?: string,
   ): Promise<OutboundTextReceipt> {
-    if (!this.connected) throw new Error('TelegramTransport.sendImage while disconnected');
+    if (!this.connected) throw new NotSentError('TelegramTransport.sendImage while disconnected');
     const chatId = this.resolveChatId(peerId);
-    const res = await this.apiCall<{ message_id: number }>('sendPhoto', {
+    const res = await this.sendMessage('sendPhoto', {
       chat_id: chatId,
       photo: link,
       ...(caption ? { caption } : {}),
@@ -542,10 +602,10 @@ export class TelegramTransport implements MessagingTransport {
     peerId: string,
     link: string,
   ): Promise<OutboundTextReceipt> {
-    if (!this.connected) throw new Error('TelegramTransport.sendAudio while disconnected');
+    if (!this.connected) throw new NotSentError('TelegramTransport.sendAudio while disconnected');
     const chatId = this.resolveChatId(peerId);
     const useVoice = isOpusVoiceLink(link);
-    const res = await this.apiCall<{ message_id: number }>(
+    const res = await this.sendMessage(
       useVoice ? 'sendVoice' : 'sendAudio',
       useVoice
         ? { chat_id: chatId, voice: link }
@@ -555,9 +615,9 @@ export class TelegramTransport implements MessagingTransport {
   }
 
   async sendVideo(peerId: string, link: string, caption?: string): Promise<void> {
-    if (!this.connected) throw new Error('TelegramTransport.sendVideo while disconnected');
+    if (!this.connected) throw new NotSentError('TelegramTransport.sendVideo while disconnected');
     const chatId = this.resolveChatId(peerId);
-    await this.apiCall('sendVideo', {
+    await this.sendMessage('sendVideo', {
       chat_id: chatId,
       video: link,
       ...(caption ? { caption } : {}),
@@ -577,7 +637,7 @@ export class TelegramTransport implements MessagingTransport {
   async sendEscalation(text: string, chatId?: string): Promise<OutboundTextReceipt> {
     const target = chatId ?? this.escalationChatId;
     if (!target) {
-      throw new Error('TelegramTransport.sendEscalation: no escalation chat ID configured');
+      throw new NotSentError('TelegramTransport.sendEscalation: no escalation chat ID configured');
     }
     return this.sendTextTracked(telegramChatIdToJid(target), text);
   }

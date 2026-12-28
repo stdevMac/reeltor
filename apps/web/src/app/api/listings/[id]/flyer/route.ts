@@ -10,10 +10,11 @@ import {
   resolveBrandName,
   resolveWorkspaceScope,
   users,
+  loadWhatsappPairing,
 } from "@reeltor/db";
 import { renderFlyer } from "@reeltor/media/flyer-poster";
 import { getObjectBuffer } from "@reeltor/storage-notify/r2";
-import { getMarketProfile } from "@reeltor/listings/markets";
+import { getMarketProfile, knownMarket } from "@reeltor/listings/markets";
 import { publicListingTitle } from "@reeltor/listings/public-title";
 import { withAuth } from "@/lib/api";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -69,6 +70,7 @@ export const POST = withAuth(async (user, _req, ctx: RouteContext) => {
       addressPublicPart: listings.addressPublicPart,
       neighborhood: listings.neighborhood,
       propertyType: listings.propertyType,
+      operationType: listings.operationType,
       slug: listings.slug,
       beds: listings.beds,
       baths: listings.baths,
@@ -92,7 +94,6 @@ export const POST = withAuth(async (user, _req, ctx: RouteContext) => {
     .select({
       market: agentProfile.market,
       displayName: agentProfile.displayName,
-      personalWhatsappE164: agentProfile.personalWhatsappE164,
       palette: agentProfile.palette,
     })
     .from(agentProfile)
@@ -108,7 +109,12 @@ export const POST = withAuth(async (user, _req, ctx: RouteContext) => {
       touched: listingPhotos.touchedUpR2Key,
     })
     .from(listingPhotos)
-    .where(eq(listingPhotos.listingId, listing.id))
+    .where(
+      and(
+        eq(listingPhotos.listingId, listing.id),
+        eq(listingPhotos.isPublic, true),
+      ),
+    )
     .orderBy(asc(listingPhotos.orderIndex))
     .limit(1);
 
@@ -133,7 +139,7 @@ export const POST = withAuth(async (user, _req, ctx: RouteContext) => {
   }
 
   const lang = resolvePostLanguage(
-    listing.market ?? profile?.market ?? null,
+    knownMarket(listing.market, profile?.market),
     owner?.locale ?? null,
   );
   const posterLang = posterLangForDialect(lang);
@@ -145,14 +151,15 @@ export const POST = withAuth(async (user, _req, ctx: RouteContext) => {
     buildFlyerPosterInput({
       lang: posterLang,
       heroPhoto,
-      price: formatPostPrice(listing.priceCents, listing.currency, lang),
+      price: formatPostPrice(listing.priceCents, listing.currency, lang, listing.operationType),
       addressPublic: publicListingTitle({
         addressPublicPart: listing.addressPublicPart,
         neighborhood: listing.neighborhood,
         propertyType: listing.propertyType,
-        slug: listing.slug,
-      }, owner?.locale),
-      areaUnit: getMarketProfile(listing.market ?? profile?.market ?? null).areaUnit,
+      }, lang),
+      where:
+        listing.addressPublicPart?.trim() || listing.neighborhood?.trim() || undefined,
+      areaUnit: getMarketProfile(knownMarket(listing.market, profile?.market)).areaUnit,
       stats: {
         beds: listing.beds ?? undefined,
         baths: listing.baths ?? undefined,
@@ -160,7 +167,8 @@ export const POST = withAuth(async (user, _req, ctx: RouteContext) => {
       },
       description: listing.descriptionLong ?? undefined,
       agentName: profile?.displayName ?? undefined,
-      agentPhone: profile?.personalWhatsappE164 ?? undefined,
+      // The number buyers write to; the personal one is private.
+      agentPhone: (await loadWhatsappPairing(user.id)).publicE164 ?? undefined,
       agentEmail: owner?.email ?? undefined,
       brandName,
       brandLogo,

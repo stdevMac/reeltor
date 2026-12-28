@@ -13,7 +13,7 @@
  * only when `workJid` is set, `lastConnectedAt` is non-null, and
  * `lastDisconnectReason` is empty.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import {
   agentProfile,
@@ -25,6 +25,10 @@ import {
   type User,
 } from '@reeltor/db';
 import { getActivationState } from '@/lib/activation';
+
+vi.stubEnv('WA_TRANSPORT', 'evolution');
+vi.stubEnv('EVOLUTION_API_URL', 'http://evolution.test');
+vi.stubEnv('EVOLUTION_API_KEY', 'k');
 
 function rnd(): string {
   return Math.random().toString(36).slice(2);
@@ -129,6 +133,7 @@ describe('getActivationState', () => {
       addressFull: '123 Real St',
       isSample: false,
       status: 'active',
+      isPublished: true,
     }).returning();
     await db.insert(whatsappSessions).values({
       userId: user.id,
@@ -174,6 +179,7 @@ describe('getActivationState', () => {
       addressFull: '123 Real St',
       isSample: false,
       status: 'active',
+      isPublished: true,
     });
 
     const state = await getActivationState(user.id);
@@ -190,6 +196,7 @@ describe('getActivationState', () => {
       addressFull: '123 Real St',
       isSample: false,
       status: 'active',
+      isPublished: true,
     }).returning();
     await db.insert(videos).values({
       userId: user.id,
@@ -226,6 +233,7 @@ describe('getActivationState', () => {
       addressFull: '456 Real St',
       isSample: false,
       status: 'active',
+      isPublished: true,
     });
     await db.insert(whatsappSessions).values({
       userId: user.id,
@@ -264,6 +272,7 @@ describe('getActivationState', () => {
       addressFull: '789 Real St',
       isSample: false,
       status: 'active',
+      isPublished: true,
     });
     await db.insert(whatsappSessions).values({
       userId: user.id,
@@ -305,11 +314,11 @@ describe('getActivationState', () => {
       addressFull: '123 Real St',
       isSample: false,
       status: 'active',
+      isPublished: true,
     });
     await db.insert(whatsappSessions).values({
       userId: user.id,
       workJid: '15555550100@s.whatsapp.net',
-      displayPhoneNumber: '+15555550100',
       lastConnectedAt: new Date(),
       lastDisconnectReason: null,
     });
@@ -333,6 +342,7 @@ describe('firstVideo milestone (A6)', () => {
         slug: `l-${rnd()}`,
         addressFull: 'Honduras 4800',
         status: 'active',
+        isPublished: true,
       })
       .returning();
 
@@ -361,6 +371,7 @@ describe('firstVideo milestone (A6)', () => {
         slug: `s-${rnd()}`,
         addressFull: 'Sample 1',
         status: 'active',
+        isPublished: true,
         isSample: true,
       })
       .returning();
@@ -373,5 +384,16 @@ describe('firstVideo milestone (A6)', () => {
     const state = await getActivationState(u.id);
     expect(state.firstVideo).toBe(false);
     expect(state.latestListingId).toBeNull();
+  });
+
+  it('waits for a listing buyers can see', async () => {
+    const [u] = await db.insert(users).values({ email: `${rnd()}@test.local` }).returning();
+    await db.insert(listings).values({
+      userId: u!.id,
+      slug: `draft-${rnd()}`,
+      addressFull: 'Sin fotos 1',
+      status: 'active',
+    });
+    expect((await getActivationState(u!.id)).listing).toBe(false);
   });
 });

@@ -5,15 +5,22 @@
  * object-storage / messaging-provider teardown, and marks each job succeeded or
  * requeues with exponential backoff.
  */
+import { inArray, or, sql } from 'drizzle-orm';
 import {
   claimCleanupJobs,
   completeCleanupJob,
+  db,
+  enqueueCleanupJobs,
   failCleanupJob,
+  listingPhotos,
   MAX_CLEANUP_ATTEMPTS,
+  videos,
   type DataCleanupJob,
 } from '@reeltor/db';
 import { deleteObjects as r2DeleteObjects } from '@reeltor/storage-notify/r2';
 import { reportJobFailure } from './report-failure.js';
+
+const RENDER_RECHECK_MS = 15 * 60 * 1000;
 
 export interface DataCleanupSweepDeps {
   claimCleanupJobs(args: {
@@ -26,6 +33,12 @@ export interface DataCleanupSweepDeps {
   deleteObjects(
     keys: Array<string | null | undefined>,
   ): Promise<{ failed: string[] }>;
+  /** The subset of `keys` that a listing photo still points at. */
+  findKeysInUse(keys: string[]): Promise<Set<string>>;
+  /** The subset of `keys` that a queued or running render still has to read. */
+  findKeysBeingRendered(keys: string[]): Promise<Set<string>>;
+  /** Try these keys again later, in a new job. */
+  postponeKeys(userIdSnapshot: string, keys: string[], until: Date): Promise<void>;
   deleteProvider(payload: Record<string, unknown>): Promise<void>;
   now(): Date;
   workerId: string;
@@ -92,7 +105,7 @@ async function processCleanupJob(
 ): Promise<void> {
   switch (job.kind) {
     case 'r2_delete':
-      await processR2Delete(job.payload, deps);
+      await processR2Delete(job, deps);
       return;
     case 'provider_delete':
       await deps.deleteProvider(job.payload);
@@ -103,7 +116,7 @@ async function processCleanupJob(
 }
 
 async function processR2Delete(
-  payload: Record<string, unknown>,
+  { payload, userIdSnapshot }: DataCleanupJob,
   deps: DataCleanupSweepDeps,
 ): Promise<void> {
   const keys = Array.isArray(payload.keys)
@@ -113,12 +126,63 @@ async function processR2Delete(
     : [];
   if (keys.length === 0) return;
 
-  const { failed } = await deps.deleteObjects(keys);
+  // One import can fill several listings, so a deleted listing's photo may
+  // still be on show in another. That listing queues the key when it goes.
+  const inUse = await deps.findKeysInUse(keys);
+  const unshown = keys.filter((key) => !inUse.has(key));
+  if (unshown.length === 0) return;
+
+  // A new job rather than a failed attempt: a long render queue must not use
+  // up the retries and leave the file behind for good.
+  const rendering = await deps.findKeysBeingRendered(unshown);
+  if (rendering.size > 0) {
+    await deps.postponeKeys(
+      userIdSnapshot,
+      [...rendering],
+      new Date(deps.now().getTime() + RENDER_RECHECK_MS),
+    );
+  }
+  const orphaned = unshown.filter((key) => !rendering.has(key));
+  if (orphaned.length === 0) return;
+
+  const { failed } = await deps.deleteObjects(orphaned);
   if (failed.length === 0) return;
 
   throw new Error(
     `r2_delete failed for ${failed.length} key(s): ${failed.slice(0, 5).join(', ')}`,
   );
+}
+
+export async function findListingPhotoKeysInUse(
+  keys: string[],
+): Promise<Set<string>> {
+  // One array parameter: deleting a large account asks about more keys than a
+  // query can have parameters.
+  const wanted = sql`ANY(${sql.param(keys)}::text[])`;
+  const rows = await db
+    .select({
+      r2Key: listingPhotos.r2Key,
+      touchedUpR2Key: listingPhotos.touchedUpR2Key,
+    })
+    .from(listingPhotos)
+    .where(
+      or(
+        sql`${listingPhotos.r2Key} = ${wanted}`,
+        sql`${listingPhotos.touchedUpR2Key} = ${wanted}`,
+      ),
+    );
+  return new Set(
+    rows.flatMap((r) => [r.r2Key, r.touchedUpR2Key]).filter((k) => k !== null),
+  );
+}
+
+export async function findRenderingKeys(keys: string[]): Promise<Set<string>> {
+  const rows = await db
+    .select({ sourcePhotos: videos.sourcePhotos })
+    .from(videos)
+    .where(inArray(videos.status, ['queued', 'processing']));
+  const used = new Set(rows.flatMap((r) => r.sourcePhotos ?? []));
+  return new Set(keys.filter((key) => used.has(key)));
 }
 
 export function isPermanentMissing(err: unknown): boolean {
@@ -153,6 +217,14 @@ export const defaultDataCleanupSweepDeps: DataCleanupSweepDeps = {
   completeCleanupJob,
   failCleanupJob,
   deleteObjects: r2DeleteObjects,
+  findKeysInUse: findListingPhotoKeysInUse,
+  findKeysBeingRendered: findRenderingKeys,
+  postponeKeys: (userIdSnapshot, keys, until) =>
+    db.transaction((tx) =>
+      enqueueCleanupJobs(tx, [
+        { userIdSnapshot, kind: 'r2_delete', payload: { keys }, availableAt: until },
+      ]),
+    ),
   deleteProvider: defaultDeleteProvider,
   now: () => new Date(),
   workerId: `worker-${process.pid}`,

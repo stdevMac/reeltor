@@ -2,14 +2,12 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import * as Sentry from '@sentry/nextjs';
 import {
-  checkAndIncrementUsage,
+  countMemberUsage,
   db,
-  getOrgContext,
   insertOutbox,
   lockWorkspaceTransition,
   notifyMemberCapReached,
   resolveWorkspaceScope,
-  utcMonthPeriodKey,
   videos,
   workspaceOrgId,
 } from '@reeltor/db';
@@ -108,25 +106,9 @@ export const POST = withAuth(async (user, req) => {
       const currentScope = await resolveWorkspaceScope(user.id, tx);
       const orgId = workspaceOrgId(currentScope);
 
-      if (orgId) {
-        const orgCtx = await getOrgContext(user.id);
-        const cap = orgCtx?.membership.monthlyVideoCap ?? null;
-        if (cap !== null) {
-          const usage = await checkAndIncrementUsage(
-            {
-              ownerUserId: orgCtx!.org.ownerUserId,
-              orgId,
-              memberUserId: user.id,
-              kind: 'video',
-              periodKey: utcMonthPeriodKey(),
-              cap,
-            },
-            tx,
-          );
-          if (!usage.allowed) {
-            return { capReached: true as const, cap };
-          }
-        }
+      const usage = await countMemberUsage({ userId: user.id, orgId, kind: 'video' }, tx);
+      if (!usage.allowed) {
+        return { capReached: true as const, cap: usage.cap };
       }
 
       const [row] = await tx

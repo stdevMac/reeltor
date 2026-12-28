@@ -9,6 +9,8 @@
 #
 # Every run records its outcome atomically in /backups/.status as:
 #   "ok <epoch>" | "failed <epoch>" | "pending <epoch>"
+# A successful run also stores its time in the database (instance_settings), so
+# the admin Ops page can show it and the worker can alert when it gets old.
 #
 # A backup set is written to a staging directory and renamed into place only
 # when complete:
@@ -39,6 +41,9 @@ ARCHIVE_ATTEMPTS=${BACKUP_ARCHIVE_ATTEMPTS:-3}
 STATUS_FILE=$BACKUP_ROOT/.status
 MAX_AGE_HOURS=${BACKUP_MAX_AGE_HOURS:-26}
 OFFSITE_REMOTE=${BACKUP_RCLONE_REMOTE:-}
+# Written by the backup-offsite service after every upload that succeeded.
+OFFSITE_MARKER=${OFFSITE_MARKER:-/offsite/last-success}
+offsite=false
 
 log() {
 	printf '%s backup: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"
@@ -144,8 +149,32 @@ upload_offsite() {
 		return 0
 	fi
 	log "uploading /backups -> $OFFSITE_REMOTE via rclone"
-	rclone copy "$BACKUP_ROOT" "$OFFSITE_REMOTE" --links ||
+	if rclone copy "$BACKUP_ROOT" "$OFFSITE_REMOTE" --links; then
+		offsite=true
+	else
 		log "WARNING: rclone upload to $OFFSITE_REMOTE failed" >&2
+	fi
+}
+
+offsite_service_works() {
+	[ -f "$OFFSITE_MARKER" ] || return 1
+	read -r copied_at <"$OFFSITE_MARKER" || true
+	is_uint "${copied_at:-}" || return 1
+	[ $(($(date -u +%s) - copied_at)) -lt $((26 * 3600)) ]
+}
+
+# The key is read by readBackupHeartbeat() in packages/db/src/settings-store.ts.
+report_success() {
+	has_schema || return 0
+	! offsite_service_works || offsite=true
+	heartbeat="{\"at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\",\"offsite\":$offsite}"
+	psql -X -q -v ON_ERROR_STOP=1 -v heartbeat="$heartbeat" "$PGDATABASE" <<'SQL' ||
+INSERT INTO public.instance_settings (key, value_encrypted, is_secret, updated_at)
+VALUES ('system.backup_heartbeat', :'heartbeat', false, now())
+ON CONFLICT (key) DO UPDATE
+SET value_encrypted = excluded.value_encrypted, updated_at = excluded.updated_at;
+SQL
+		log "WARNING: could not store the backup time in the database; the admin Ops page will not show this backup" >&2
 }
 
 take_backup() {
@@ -210,6 +239,7 @@ take_backup() {
 	hand_over
 	upload_offsite
 	[ -z "$failed" ] || exit 1
+	report_success
 }
 
 seconds_until() {

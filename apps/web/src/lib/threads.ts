@@ -1,11 +1,16 @@
-import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
-import {
+import { randomUUID } from 'node:crypto';
+import { isTelegramPeerJid, isWhatsappPeerJid } from '@reeltor/messaging';
+import { listingLabel } from '@/lib/listing-label';
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { needsAgentSql, waitsForAgentSql, settleOpenQuestions,
   actorRecordPredicate,
-  aggregateRecordPredicate,
+  visibleConversationsPredicate,
   clientVisibilityPredicate,
   conversations,
   db,
+  insertOutbox,
   listings,
+  lockBuyers,
   lockWorkspaceTransition,
   messages,
   organizations,
@@ -13,11 +18,19 @@ import {
   viewings,
   workspaceOrgId,
   type Conversation,
+  type JobOutboxTransaction,
   type Listing,
   type Message,
   type Viewing,
 } from '@reeltor/db';
+import { aiReplySql, visibleMessageSql } from '@reeltor/db/message-kind';
+import {
+  containsFolded,
+  foldSearchText,
+  phoneSearchDigits,
+} from './search-fold';
 import { demoThreadContent } from './demo-thread-content';
+import { replyChannel, type InboxChannel } from './inbox-channel';
 import { unreadPredicate } from './inbox-read-state';
 import {
   inboxVisibilityCondition,
@@ -50,6 +63,20 @@ export function clampInboxOffset(n: number | undefined): number {
   if (i < 0) return 0;
   return Math.min(i, INBOX_MAX_OFFSET);
 }
+
+// A viewing booked on the listing page creates a phone-keyed thread, so replies
+// go out on WhatsApp, but the buyer has never written there. Plain names, not
+// column refs: drizzle drops their table prefix in a select without joins.
+const onlyBookedOnWeb = sql<boolean>`(
+  EXISTS (
+    SELECT 1 FROM viewings v
+    WHERE v.conversation_id = conversations.id AND v.source = 'public_page'
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM messages m
+    WHERE m.conversation_id = conversations.id AND m.direction = 'in'
+  )
+)`;
 
 async function clientScopePredicate(userId: string) {
   const scope = await resolveWorkspaceScope(userId);
@@ -97,24 +124,32 @@ export interface ConversationListItem extends Conversation {
   // for the last message. null when the conversation has no messages yet.
   lastMessagePreview: string | null;
   lastMessageDirection: string | null;
-  /** aiMeta of the last message — needed to distinguish AI vs human-agent 'out' rows. */
+  /** With the direction and the id, tells who wrote it (messageAuthor). */
   lastMessageAiMeta: Record<string, unknown> | null;
+  lastMessageWaId: string | null;
+  /** 'image', 'audio', ... when it carries a file. */
+  lastMessageMediaKind: string | null;
   aiCreditCount: number;
   /** INBOX-01: a buyer message arrived after THIS user last opened the thread. */
   unread: boolean;
+  /** The mode, or 'awaiting_agent' while the buyer waits for a person. */
+  shownMode: ConversationMode;
+  /** Where the buyer came from, for the channel badge. */
+  originChannel: InboxChannel;
 }
 
 export interface ListConversationsOptions {
   /** Filter to a single mode value. Defaults to all. */
   mode?: ConversationModeFilter;
-  /** Free-text query · ILIKE'd against buyer_name, buyer_jid, and the
-   * most recent message body. Empty/undefined disables the filter. */
+  /** Free-text query against buyer_name, buyer_jid and message bodies. Empty/undefined disables the filter. */
   q?: string;
   /** Rows per page. Clamped to [1, INBOX_MAX_PAGE_SIZE]; default INBOX_PAGE_SIZE. */
   limit?: number;
   /** Rows to skip. Clamped to [0, INBOX_MAX_OFFSET]; default 0. */
   offset?: number;
 }
+
+/** The buyer waits for the agent, or a draft waits for their OK. */
 
 export interface ConversationPage {
   items: ConversationListItem[];
@@ -139,36 +174,26 @@ export async function listConversationsPageForAgent(
   ];
   if (opts.mode) {
     if (opts.mode === 'needs_agent') {
-      conditions.push(
-        inArray(conversations.mode, [
-          'awaiting_agent',
-          'escalated',
-          'reply_pending_approval',
-        ]),
-      );
+      conditions.push(needsAgentSql());
+    } else if (opts.mode === 'auto') {
+      conditions.push(eq(conversations.mode, 'auto'), sql`NOT ${needsAgentSql()}`);
     } else {
       conditions.push(eq(conversations.mode, opts.mode));
     }
   }
   if (trimmedQ) {
-    // ILIKE against buyer_name / buyer_jid (cheap) plus an EXISTS lookup
-    // on messages so the search covers what the buyer actually said.
-    // Escape LIKE metacharacters (% _ \) so a query literally containing one
-    // is matched as text, not as a wildcard (L50) — mirrors search.ts. The
-    // backslash is escaped first so it can't double-escape the % / _ we add.
-    const escaped = trimmedQ
-      .toLowerCase()
-      .replace(/\\/g, '\\\\')
-      .replace(/[%_]/g, (m) => `\\${m}`);
-    const pattern = `%${escaped}%`;
+    // Buyer name / JID (cheap) plus an EXISTS lookup on messages so the search
+    // covers what the buyer actually said.
+    const folded = foldSearchText(trimmedQ);
+    const phoneDigits = phoneSearchDigits(trimmedQ);
     conditions.push(
       sql`(
-        lower(${conversations.buyerName}) ILIKE ${pattern}
-        OR lower(${conversations.buyerJid}) ILIKE ${pattern}
+        ${containsFolded(conversations.buyerName, folded)}
+        OR ${containsFolded(conversations.buyerJid, phoneDigits ?? folded)}
         OR EXISTS (
           SELECT 1 FROM ${messages}
           WHERE ${messages.conversationId} = ${conversations.id}
-            AND lower(${messages.bodyText}) ILIKE ${pattern}
+            AND ${containsFolded(messages.bodyText, folded)}
         )
       )`,
     );
@@ -179,13 +204,16 @@ export async function listConversationsPageForAgent(
       conv: conversations,
       listing: listings,
       unread: unreadPredicate(userId),
+      waiting: waitsForAgentSql(),
+      bookedOnWeb: onlyBookedOnWeb,
     })
     .from(conversations)
     .leftJoin(
       listings,
       and(
         eq(listings.id, conversations.listingId),
-        sql`${listings.userId} = ${conversations.userId}`,
+        // In a team the listing can be a teammate's.
+        sql`(${conversations.orgId} IS NOT NULL OR ${listings.userId} = ${conversations.userId})`,
         sql`${listings.orgId} IS NOT DISTINCT FROM ${conversations.orgId}`,
       ),
     )
@@ -210,6 +238,8 @@ export async function listConversationsPageForAgent(
     conversationId: string;
     bodyText: string | null;
     direction: string;
+    waMessageId: string | null;
+    media: Record<string, unknown> | null;
     aiMeta: Record<string, unknown> | null;
     createdAt: Date;
   };
@@ -221,11 +251,13 @@ export async function listConversationsPageForAgent(
             conversationId: messages.conversationId,
             bodyText: messages.bodyText,
             direction: messages.direction,
+            waMessageId: messages.waMessageId,
+            media: messages.media,
             aiMeta: messages.aiMeta,
             createdAt: messages.createdAt,
           })
           .from(messages)
-          .where(inArray(messages.conversationId, convIds))
+          .where(and(inArray(messages.conversationId, convIds), visibleMessageSql()))
           .orderBy(messages.conversationId, desc(messages.createdAt));
   const byConv = new Map<string, PreviewRow>();
   for (const p of previews) byConv.set(p.conversationId, p);
@@ -242,8 +274,7 @@ export async function listConversationsPageForAgent(
           .where(
             and(
               inArray(messages.conversationId, convIds),
-              eq(messages.direction, 'out'),
-              sql`${messages.aiMeta} IS NOT NULL AND coalesce(${messages.aiMeta}->>'source', '') NOT IN ('system', 'agent', 'agent_reply')`,
+              aiReplySql(),
             ),
           )
           .groupBy(messages.conversationId);
@@ -257,12 +288,17 @@ export async function listConversationsPageForAgent(
         ...r.conv,
         listingSlug: r.listing?.slug ?? null,
         listingTitle:
-          r.listing?.addressPublicPart ?? r.listing?.addressFull ?? null,
+          r.listing ? listingLabel(r.listing) : null,
         lastMessagePreview: p?.bodyText ?? null,
         lastMessageDirection: p?.direction ?? null,
         lastMessageAiMeta: (p?.aiMeta as Record<string, unknown> | null) ?? null,
+        lastMessageWaId: p?.waMessageId ?? null,
+        lastMessageMediaKind:
+          typeof p?.media?.kind === 'string' ? p.media.kind : null,
         aiCreditCount: creditByConv.get(r.conv.id) ?? 0,
         unread: r.unread === true,
+        shownMode: r.waiting ? 'awaiting_agent' : r.conv.mode,
+        originChannel: r.bookedOnWeb ? 'web' : replyChannel(r.conv),
       };
     }),
     hasMore,
@@ -297,6 +333,10 @@ export function clampTranscriptLimit(n: number | undefined): number {
 
 export interface ConversationDetail {
   conversation: Conversation;
+  /** Where the buyer came from, for the channel badge. */
+  originChannel: InboxChannel;
+  /** The mode, or 'awaiting_agent' while the buyer waits for a person. */
+  shownMode: ConversationMode;
   listing: Listing | null;
   messages: Message[];
   viewings: Viewing[];
@@ -311,8 +351,12 @@ export async function getConversationWithMessages(
   limit?: number,
 ): Promise<ConversationDetail | null> {
   const { predicate } = await clientScopePredicate(userId);
-  const [conv] = await db
-    .select()
+  const [row] = await db
+    .select({
+      conv: conversations,
+      bookedOnWeb: onlyBookedOnWeb,
+      waiting: waitsForAgentSql(),
+    })
     .from(conversations)
     .where(
       and(
@@ -321,7 +365,8 @@ export async function getConversationWithMessages(
         notOnSampleListingCondition(),
       ),
     );
-  if (!conv) return null;
+  if (!row) return null;
+  const { conv } = row;
 
   // Always bounded. Previously an absent `limit` meant "the entire transcript",
   // which is how a three-month negotiation turned into a 600-row render on
@@ -332,7 +377,7 @@ export async function getConversationWithMessages(
   const msgsPromise = db
     .select()
     .from(messages)
-    .where(eq(messages.conversationId, conversationId))
+    .where(and(eq(messages.conversationId, conversationId), visibleMessageSql()))
     .orderBy(desc(messages.createdAt), desc(messages.id))
     .limit(windowSize + 1)
     .then((rows) => ({
@@ -348,8 +393,10 @@ export async function getConversationWithMessages(
           .where(
             and(
               eq(listings.id, conv.listingId),
-              eq(listings.userId, conv.userId),
-              sql`${listings.orgId} IS NOT DISTINCT FROM ${conv.orgId}`,
+              // In a team, the lead may be with another agent than the listing.
+              conv.orgId
+                ? eq(listings.orgId, conv.orgId)
+                : and(isNull(listings.orgId), eq(listings.userId, conv.userId)),
             ),
           )
           .then((rows) => rows[0] ?? null)
@@ -369,6 +416,8 @@ export async function getConversationWithMessages(
 
   return {
     conversation: conv,
+    shownMode: row.waiting ? 'awaiting_agent' : conv.mode,
+    originChannel: row.bookedOnWeb ? 'web' : replyChannel(conv),
     listing,
     messages: msgs.items,
     viewings: pendingViewings,
@@ -381,7 +430,16 @@ export async function setConversationMode(
   conversationId: string,
   mode: ConversationMode,
 ): Promise<void> {
-  const scope = await resolveWorkspaceScope(userId);
+  await db.transaction((tx) => setModeIn(tx, userId, conversationId, mode));
+}
+
+async function setModeIn(
+  tx: JobOutboxTransaction,
+  userId: string,
+  conversationId: string,
+  mode: ConversationMode,
+): Promise<void> {
+  const scope = await resolveWorkspaceScope(userId, tx);
   // Opt-out is terminal + durable (CAN-SPAM): once a buyer has said STOP, no
   // mode change may resurrect the AI. Mirror the wa-runner state machine, whose
   // ONLY exit from opted_out is the audited agent take-over (an explicit human
@@ -397,17 +455,23 @@ export async function setConversationMode(
   if (mode !== 'taken_over') {
     conditions.push(sql`${conversations.mode} <> 'opted_out'`);
   }
-  const result = await db
+  const result = await tx
     .update(conversations)
     .set({ mode })
     .where(and(...conditions))
-    .returning({ id: conversations.id });
+    .returning();
+  if (mode === 'auto') await queueUnansweredReplies(tx, userId, result);
+  for (const thread of result) {
+    // Nobody answers a web question after the fact, so it stays with the agent.
+    if (mode === 'auto' && !workerAnswers(thread.buyerJid)) continue;
+    await settleOpenQuestions(tx, thread.id);
+  }
   if (result.length === 0) {
     // No row updated. Distinguish a genuine ownership/not-found error (which
     // existing callers rely on throwing) from a deliberately refused opt-out
     // resurrection (a no-op — the thread stays terminal). We only swallow when
     // the row exists, is owned by this user, and is currently opted_out.
-    const [existing] = await db
+    const [existing] = await tx
       .select({ mode: conversations.mode })
       .from(conversations)
       .where(
@@ -423,6 +487,32 @@ export async function setConversationMode(
   }
 }
 
+const workerAnswers = (buyerJid: string) => isWhatsappPeerJid(buyerJid) || isTelegramPeerJid(buyerJid);
+
+/**
+ * Threads that just went back to the AI: ask the worker to answer what the
+ * buyer wrote meanwhile. It looks up what that is, if anything.
+ */
+async function queueUnansweredReplies(
+  tx: JobOutboxTransaction,
+  userId: string,
+  threads: Conversation[],
+): Promise<void> {
+  for (const { id, orgId, buyerJid } of threads) {
+    // The web chat answers on the page, and a demo thread has no buyer.
+    if (!workerAnswers(buyerJid)) continue;
+    await insertOutbox(tx, {
+      topic: 'wa-outbound',
+      dedupeKey: `wa-resume_${id}_${randomUUID()}`,
+      payload: {
+        userId,
+        orgId,
+        command: { kind: 'resume', buyerJid, conversationId: id },
+      },
+    });
+  }
+}
+
 // Bulk pause / resume for the "Pause Realtor" toggle (MISS-4). Only flips
 // conversations currently in `auto`; never resurrects an agent's manual
 // take-over or an escalation that's waiting for them. Returns the count
@@ -430,37 +520,45 @@ export async function setConversationMode(
 export async function pauseAllAutoConversations(
   userId: string,
 ): Promise<number> {
-  const scope = await resolveWorkspaceScope(userId);
-  const rows = await db
-    .update(conversations)
-    .set({ mode: 'paused' })
-    .where(
-      and(
-        actorRecordPredicate(scope, conversations),
-        eq(conversations.mode, 'auto'),
-      ),
-    )
-    .returning({ id: conversations.id });
-  return rows.length;
+  return db.transaction(async (tx) => {
+    const scope = await resolveWorkspaceScope(userId, tx);
+    await lockBuyers(tx, { orgId: workspaceOrgId(scope), userId });
+    const rows = await tx
+      .update(conversations)
+      .set({ mode: 'paused' })
+      .where(
+        and(
+          actorRecordPredicate(scope, conversations),
+          eq(conversations.mode, 'auto'),
+        ),
+      )
+      .returning({ id: conversations.id });
+    return rows.length;
+  });
 }
 
 export async function resumeAllPausedConversations(
   userId: string,
 ): Promise<number> {
-  const scope = await resolveWorkspaceScope(userId);
-  const rows = await db
-    .update(conversations)
-    .set({ mode: 'auto' })
-    .where(
-      and(
-        actorRecordPredicate(scope, conversations),
-        eq(conversations.mode, 'paused'),
-      ),
-    )
-    .returning({ id: conversations.id });
-  return rows.length;
+  return db.transaction(async (tx) => {
+    const scope = await resolveWorkspaceScope(userId, tx);
+    await lockBuyers(tx, { orgId: workspaceOrgId(scope), userId });
+    const rows = await tx
+      .update(conversations)
+      .set({ mode: 'auto' })
+      .where(
+        and(
+          actorRecordPredicate(scope, conversations),
+          eq(conversations.mode, 'paused'),
+        ),
+      )
+      .returning();
+    await queueUnansweredReplies(tx, userId, rows);
+    return rows.length;
+  });
 }
 
+/** What the bulk pause and resume above would change: this agent's own threads. */
 export async function countPausedConversations(userId: string): Promise<{
   paused: number;
   auto: number;
@@ -477,12 +575,12 @@ export async function countPausedConversations(userId: string): Promise<{
     // Same sample-listing gate as the inbox list.
     .where(
       and(
-        aggregateRecordPredicate(scope, conversations),
+        actorRecordPredicate(scope, conversations),
         inboxVisibilityCondition(),
         notOnSampleListingCondition(),
       ),
     );
-  return { paused: row?.paused ?? 0, auto: row?.auto ?? 0 };
+  return { paused: Number(row?.paused ?? 0), auto: Number(row?.auto ?? 0) };
 }
 
 export interface ConversationModeCounts {
@@ -490,6 +588,8 @@ export interface ConversationModeCounts {
   awaiting_agent: number;
   needs_agent: number;
   auto: number;
+  /** Automatic, and nobody waits for the agent. */
+  auto_answered: number;
   taken_over: number;
   paused: number;
   escalated: number;
@@ -506,8 +606,9 @@ export async function getConversationModeCounts(
     .select({
       all: sql<number>`count(*)`,
       awaiting_agent: sql<number>`count(*) filter (where ${conversations.mode} = 'awaiting_agent')`,
-      needs_agent: sql<number>`count(*) filter (where ${conversations.mode} in ('awaiting_agent', 'escalated', 'reply_pending_approval'))`,
+      needs_agent: sql<number>`count(*) filter (where ${needsAgentSql()})`,
       auto: sql<number>`count(*) filter (where ${conversations.mode} = 'auto')`,
+      auto_answered: sql<number>`count(*) filter (where ${conversations.mode} = 'auto' and not ${needsAgentSql()})`,
       taken_over: sql<number>`count(*) filter (where ${conversations.mode} = 'taken_over')`,
       paused: sql<number>`count(*) filter (where ${conversations.mode} = 'paused')`,
       escalated: sql<number>`count(*) filter (where ${conversations.mode} = 'escalated')`,
@@ -519,7 +620,7 @@ export async function getConversationModeCounts(
     // sample-listing threads are hidden, so the filter-chip counts must match.
     .where(
       and(
-        aggregateRecordPredicate(scope, conversations),
+        await visibleConversationsPredicate(scope),
         inboxVisibilityCondition(),
         notOnSampleListingCondition(),
       ),
@@ -529,6 +630,7 @@ export async function getConversationModeCounts(
     awaiting_agent: Number(row?.awaiting_agent ?? 0),
     needs_agent: Number(row?.needs_agent ?? 0),
     auto: Number(row?.auto ?? 0),
+    auto_answered: Number(row?.auto_answered ?? 0),
     taken_over: Number(row?.taken_over ?? 0),
     paused: Number(row?.paused ?? 0),
     escalated: Number(row?.escalated ?? 0),

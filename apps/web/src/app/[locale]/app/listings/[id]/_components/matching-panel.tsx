@@ -65,6 +65,8 @@ export interface MatchingPanelLabels {
   modalErrorTeamAccessRevoked: string;
   modalErrorTeamSubscriptionRequired: string;
   modalErrorOutsideWindow: string;
+  modalErrorAlreadyContacted: string;
+  modalErrorUnsupportedPeer: string;
   upgradeCta: string;
 }
 

@@ -13,6 +13,7 @@ import {
   isOrgNameErrorCode,
 } from '@reeltor/db';
 import type { User } from '@reeltor/db';
+import { isInvalidUuidError } from './uuid';
 
 export function handleApiError(err: unknown): NextResponse {
   if (err instanceof UnauthenticatedError) {
@@ -36,6 +37,9 @@ export function handleApiError(err: unknown): NextResponse {
   if (err instanceof InvitationError) {
     // Typed code in the body (UI i18ns it); the raw message stays log-only.
     return NextResponse.json({ error: err.code }, { status: 409 });
+  }
+  if (isInvalidUuidError(err)) {
+    return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
   // Never leak raw exception messages to clients (stack frames, SQL, secrets).
   // Log the full error server-side; respond with a stable typed code.
@@ -62,7 +66,7 @@ export function handleApiError(err: unknown): NextResponse {
  * ```
  *
  * Only the authentication step is wrapped. Anything the HANDLER throws
- * propagates untouched so Next's `onRequestError` instrumentation still
+ * propagates untouched (except a malformed id, which is a 404) so Next's `onRequestError` instrumentation still
  * reports it to Sentry; swallowing handler exceptions into a generic 500 body
  * here would silently blind operator telemetry. Handlers that want the rest of
  * handleApiError's typed mapping keep calling it from their own catch.
@@ -81,6 +85,11 @@ export function withAuth<Req extends Request = Request, Ctx = unknown>(
       if (err instanceof UnauthenticatedError) return handleApiError(err);
       throw err;
     }
-    return handler(user, req, ctx as Ctx);
+    try {
+      return await handler(user, req, ctx as Ctx);
+    } catch (err) {
+      if (isInvalidUuidError(err)) return handleApiError(err);
+      throw err;
+    }
   };
 }

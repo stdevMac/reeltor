@@ -169,4 +169,14 @@ describe('renderMarketingPoster', () => {
     expect(meta.height).toBe(1080);
     expect(await channelSpread(png)).toBeGreaterThan(20);
   });
+
+  it('does not draw dark brand text on the darkened photo panels', async () => {
+    const photo = await heroPhoto();
+    const render = (text: string) =>
+      renderMarketingPoster(
+        { ...baseInput, heroPhoto: photo, palette: { accent: '#d6b062', background: '#ffffff', text } },
+        { template: 'open_house', aspect: '1x1' },
+      );
+    expect((await render('#111111')).equals(await render('#ffffff'))).toBe(true);
+  });
 });

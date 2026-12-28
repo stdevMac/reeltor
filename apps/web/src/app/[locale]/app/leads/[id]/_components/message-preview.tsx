@@ -16,6 +16,7 @@ interface Props {
   /** Label for a human-agent outbound message ("You" / "Vos" / "Você"). */
   youLabel: string;
   voiceLabel: string;
+  waMessageId?: string | null;
   aiMeta?: Record<string, unknown> | null;
 }
 
@@ -44,6 +45,7 @@ export function MessagePreview({
   agentLabel,
   youLabel,
   voiceLabel,
+  waMessageId,
   aiMeta = null,
 }: Props) {
   const time = fmtTime(locale, timeZone, new Date(createdAt));
@@ -71,8 +73,8 @@ export function MessagePreview({
   // Attribute outbound bubbles by true author so a hand-typed agent reply
   // (direction='out', aiMeta=null) reads as "You"/"Vos"/"Você" — not
   // "Realtor AI" — matching the inbox transcript. Only AI-authored outbound
-  // (aiMeta.source in AI_OUT_SOURCES) keeps the Realtor-AI label.
-  const author = messageAuthor({ direction, aiMeta });
+  // keeps the Realtor-AI label.
+  const author = messageAuthor({ direction, waMessageId, aiMeta });
   const outLabel = author === 'agent' ? youLabel : agentLabel;
   return (
     <div>

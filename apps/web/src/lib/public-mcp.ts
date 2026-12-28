@@ -34,7 +34,7 @@ export const PUBLIC_MCP_TOOLS = [
         minPrice: { type: 'number', description: 'Minimum price in major currency units' },
         maxPrice: { type: 'number', description: 'Maximum price in major currency units' },
         minBeds: { type: 'integer', minimum: 0 },
-        minBaths: { type: 'integer', minimum: 0 },
+        minBaths: { type: 'number', minimum: 0 },
         minM2: { type: 'number', minimum: 0, description: 'Minimum total area in square meters' },
         acceptsViewings: { type: 'boolean', description: 'Only return listings with online viewing booking enabled' },
         limit: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
@@ -188,7 +188,7 @@ export async function handlePublicMcpRequest(
     }
     const [agents, listingsResult] = await Promise.all([
       loadPublicAgents({ baseUrl: origin, locale, limit: 50 }).catch(() => []),
-      loadPublicListings({ baseUrl: origin, locale, filters: { limit: 100 } }).catch(() => ({
+      loadPublicListings({ baseUrl: origin, locale: ctx.locale, filters: { limit: 100 } }).catch(() => ({
         items: [],
         total: 0,
       })),
@@ -241,7 +241,7 @@ export async function handlePublicMcpRequest(
       };
       const result = await loadPublicListings({
         baseUrl: origin,
-        locale,
+        locale: ctx.locale,
         filters,
       });
       return {
@@ -276,7 +276,7 @@ export async function handlePublicMcpRequest(
           error: { code: -32602, message: 'Missing required argument: slug' },
         };
       }
-      const listing = await loadPublicListingBySlug({ slug, baseUrl: origin, locale });
+      const listing = await loadPublicListingBySlug({ slug, baseUrl: origin, locale: ctx.locale });
       if (!listing) {
         return {
           jsonrpc: '2.0',

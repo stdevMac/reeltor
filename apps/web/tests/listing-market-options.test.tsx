@@ -14,7 +14,7 @@
 // stub the heavy server deps + child components, then `await` + render the
 // page and assert MX/ES/UK carry localized (non-raw-code) labels.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import enMessages from '@reeltor/i18n/messages/en.json' with { type: 'json' };
 import { MARKET_CODES } from '@reeltor/listings/markets';
 
@@ -57,8 +57,13 @@ vi.mock('next-intl/server', () => ({
 // Prop-capturing <ListingForm> stub. Both pages render exactly one
 // <ListingForm>; we record the `marketOptions` dict it receives.
 let capturedMarketOptions: Record<string, string> | null = null;
+let capturedInitial: { m2?: number | null } | null | undefined;
 vi.mock('../src/app/[locale]/app/listings/_form', () => ({
-  ListingForm: (props: { labels: { marketOptions: Record<string, string> } }) => {
+  ListingForm: (props: {
+    labels: { marketOptions: Record<string, string> };
+    initial?: { m2?: number | null } | null;
+  }) => {
+    capturedInitial = props.initial;
     capturedMarketOptions = props.labels.marketOptions;
     return null;
   },
@@ -79,6 +84,7 @@ vi.mock('@/lib/ensure-user', () => ({
 vi.mock('@/lib/org-context', () => ({
   getVisibleScope: async () => ({ kind: 'personal', userId: 'user-1' }),
 }));
+let listingOverrides: Record<string, unknown> = {};
 vi.mock('@reeltor/listings', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('@reeltor/listings');
   return {
@@ -98,6 +104,7 @@ vi.mock('@reeltor/listings', async () => {
       addressFull: 'Somewhere 123',
       acceptsViewings: false,
       fieldVisibility: {},
+      ...listingOverrides,
     }),
     getStoredMatchesForListing: async () => [],
     buildFirstTouchDraft: () => '',
@@ -168,12 +175,26 @@ const chain: Record<string, unknown> = {
 ['select', 'from', 'where', 'limit', 'orderBy', 'delete', 'returning', 'insert', 'values', 'update', 'set'].forEach((m) => {
   chain[m] = () => chain;
 });
+let videoRows: unknown[] = [];
+const videoChain: Record<string, unknown> = {
+  then: (resolve: (v: unknown[]) => unknown) => resolve(videoRows),
+};
+['where', 'orderBy', 'limit'].forEach((m) => {
+  videoChain[m] = () => videoChain;
+});
 vi.mock('@reeltor/db', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('@reeltor/db');
   return {
     ...actual,
-    db: chain,
+    db: {
+      ...chain,
+      select: () => ({
+        ...chain,
+        from: (table: unknown) => (table === actual.videos ? videoChain : chain),
+      }),
+    },
     getBalance: async () => 0,
+    loadWhatsappPairing: async () => ({ usable: false }),
     // The edit page resolves the visible scope via getOrgContext; return null so
     // the fake 'user-1' id never runs a live users.active_org_id query.
     getOrgContext: async () => null,
@@ -189,11 +210,9 @@ vi.mock('@/lib/listing-events', () => ({
 }));
 vi.mock('../src/app/[locale]/app/listings/[id]/_actions', () => ({
   togglePublishAction: () => async () => {},
+  renewPublicLinkAction: () => async () => {},
   setAcceptsViewingsAction: () => async () => {},
   deleteListingAction: () => async () => {},
-}));
-vi.mock('../src/app/[locale]/app/listings/[id]/_pairing', () => ({
-  isWhatsappPaired: () => false,
 }));
 // Heavy edit-page child components — stub to null. `ListingTabs` is special:
 // the <ListingForm> we want to capture lives inside one tab's `content`, so
@@ -231,6 +250,8 @@ vi.mock('../src/app/[locale]/app/settings/_components/copy-link', () => ({
 
 beforeEach(() => {
   capturedMarketOptions = null;
+  listingOverrides = {};
+  videoRows = [];
 });
 afterEach(() => {
   cleanup();
@@ -245,13 +266,13 @@ const EXPECTED_EN: Record<string, string> = {
   UK: 'United Kingdom (UK)',
 };
 
-async function renderCreatePage() {
+async function renderCreatePage(sp: Record<string, string> = {}) {
   const { default: NewListingPage } = await import(
     '../src/app/[locale]/app/listings/new/page'
   );
   const ui = await NewListingPage({
     params: Promise.resolve({ locale: 'en' }),
-    searchParams: Promise.resolve({}),
+    searchParams: Promise.resolve(sp),
   });
   render(ui);
 }
@@ -302,5 +323,30 @@ describe('listing market dropdown — localized MX/ES/UK labels (L2)', () => {
   it('edit page passes localized labels for ALL 7 markets (not raw codes)', async () => {
     await renderEditPage();
     assertAllMarketsLocalized(capturedMarketOptions);
+  });
+});
+
+describe('a public link that tells the hidden address', () => {
+  const note = /contains the address you chose to hide/;
+  const open = { status: 'active', isPublished: true, isSample: false, isDemo: false };
+
+  it('is pointed out next to it, with a way to replace it', async () => {
+    listingOverrides = { ...open, publicSlug: 'somewhere-123' };
+    await renderEditPage();
+    expect(screen.getByText(note)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Create new link' })).toBeTruthy();
+  });
+
+  it('is pointed out when only the link of a video tells it', async () => {
+    listingOverrides = { ...open, publicSlug: 'bright-flat' };
+    videoRows = [{ id: 'v1', status: 'done', publicSlug: 'somewhere-123-0123456789abcdef' }];
+    await renderEditPage();
+    expect(screen.getByText(note)).toBeTruthy();
+  });
+
+  it('is not when the link tells nothing', async () => {
+    listingOverrides = { ...open, publicSlug: 'bright-flat' };
+    await renderEditPage();
+    expect(screen.queryByText(note)).toBeNull();
   });
 });

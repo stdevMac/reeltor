@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { db } from './client';
-import { orgMembers, users, type OrgRole } from './schema';
+import { conversations, orgMembers, users, type OrgRole } from './schema';
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type WorkspaceScopeExecutor = typeof db | Transaction;
@@ -25,6 +25,27 @@ export async function lockWorkspaceTransition(
 ): Promise<void> {
   await executor.execute(
     sql`SELECT pg_advisory_xact_lock(72101, hashtext(${userId}))`,
+  );
+}
+
+/**
+ * Take before writing a buyer's rows when the transaction touches more than one
+ * thread, lead, visit or agent. In a team these rows belong to different agents
+ * and refer to each other, so two such transactions would otherwise meet
+ * half-way and deadlock.
+ *
+ * Global order for buyers: workspace transitions (sorted) -> this lock ->
+ * booking calendar -> users (sorted) -> conversations -> leads -> viewings.
+ */
+export async function lockBuyers(
+  executor: Transaction,
+  owner: { orgId: string | null; userId: string },
+): Promise<void> {
+  if (owner.orgId === null) {
+    return lockWorkspaceTransition(executor, owner.userId);
+  }
+  await executor.execute(
+    sql`SELECT pg_advisory_xact_lock(72102, hashtext(${owner.orgId}))`,
   );
 }
 
@@ -112,6 +133,38 @@ export function peekWorkspaceScopeMemo(
   return workspaceScopeMemo.getStore()?.byUser.get(userId);
 }
 
+export interface ThreadWorkspace {
+  /** Null before the thread exists: only its workspace is known. */
+  conversationId: string | null;
+  orgId: string | null;
+}
+
+const threadWorkspace = new AsyncLocalStorage<ThreadWorkspace>();
+
+/**
+ * Work on a buyer's thread happens in the workspace of the thread. Its agent, or
+ * the one whose number the buyer wrote to, may have another one open in the app.
+ * Inside `work`, `resolveWorkspaceScope` answers with the thread's workspace.
+ */
+export function runInThreadWorkspace<T>(
+  thread: ThreadWorkspace,
+  work: () => T,
+): T {
+  return threadWorkspace.run(thread, work);
+}
+
+/**
+ * For what outlives the thread, such as a connection or a timer started while
+ * working on it: it would keep answering with that thread's workspace.
+ */
+export function outsideThreadWorkspace<T>(work: () => T): T {
+  return threadWorkspace.exit(work);
+}
+
+export function inThreadWorkspace(): boolean {
+  return threadWorkspace.getStore() !== undefined;
+}
+
 /**
  * Resolve a user's selected workspace. Personal is an explicit selection
  * (`active_org_id IS NULL`), never a fallback for an unavailable Team.
@@ -123,6 +176,19 @@ export async function resolveWorkspaceScope(
   userId: string,
   executor: WorkspaceScopeExecutor = db,
 ): Promise<WorkspaceScope> {
+  const thread = threadWorkspace.getStore();
+  if (thread) {
+    // Read again each time: creating or leaving a team moves threads too.
+    const [row] = thread.conversationId
+      ? await executor
+          .select({ orgId: conversations.orgId })
+          .from(conversations)
+          .where(eq(conversations.id, thread.conversationId))
+          .limit(1)
+      : [];
+    return lookupWorkspaceScope(userId, executor, row ?? thread);
+  }
+
   if (executor === db) {
     const hit = workspaceScopeMemo.getStore()?.byUser.get(userId);
     if (hit) return hit;
@@ -139,6 +205,8 @@ export async function resolveWorkspaceScope(
 async function lookupWorkspaceScope(
   userId: string,
   executor: WorkspaceScopeExecutor,
+  /** Instead of the one the user has selected. */
+  workspace?: { orgId: string | null },
 ): Promise<WorkspaceScope> {
   const [row] = await executor
     .select({
@@ -152,7 +220,9 @@ async function lookupWorkspaceScope(
       orgMembers,
       and(
         eq(orgMembers.userId, users.id),
-        eq(orgMembers.orgId, users.activeOrgId),
+        workspace?.orgId
+          ? eq(orgMembers.orgId, workspace.orgId)
+          : eq(orgMembers.orgId, users.activeOrgId),
       ),
     )
     .where(eq(users.id, userId))
@@ -161,17 +231,18 @@ async function lookupWorkspaceScope(
   if (!row) {
     throw new Error(`workspace actor not found: ${userId}`);
   }
-  if (row.activeOrgId === null) {
+  const orgId = workspace ? workspace.orgId : row.activeOrgId;
+  if (orgId === null) {
     return { kind: 'personal', userId };
   }
   if (
-    row.memberOrgId !== row.activeOrgId ||
+    row.memberOrgId !== orgId ||
     !row.role ||
     row.memberStatus !== 'active'
   ) {
     throw new WorkspaceScopeUnavailableError(
       userId,
-      row.activeOrgId,
+      orgId,
       row.memberStatus === 'removed'
         ? 'membership-inactive'
         : 'membership-missing',
@@ -180,7 +251,7 @@ async function lookupWorkspaceScope(
 
   return {
     kind: 'organization',
-    orgId: row.activeOrgId,
+    orgId,
     actorUserId: userId,
     role: row.role,
   };

@@ -83,8 +83,8 @@ function jsonReq(body: unknown = {}): Request {
     body: JSON.stringify(body),
   });
 }
-const listingCtx = { params: Promise.resolve({ id: 'l1' }) };
-const photoCtx = { params: Promise.resolve({ id: 'l1', photoId: 'p1' }) };
+const listingCtx = { params: Promise.resolve({ id: '0b5f3f0e-3f58-4d4e-9d7f-1c2b3a4d5e6f' }) };
+const photoCtx = { params: Promise.resolve({ id: '0b5f3f0e-3f58-4d4e-9d7f-1c2b3a4d5e6f', photoId: 'p1' }) };
 
 async function expect403(res: Response) {
   expect(res.status).toBe(403);

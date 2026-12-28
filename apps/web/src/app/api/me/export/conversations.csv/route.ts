@@ -1,17 +1,20 @@
 import { NextResponse } from 'next/server';
-import { eq, asc } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import {
-  aggregateRecordPredicate,
+  agentProfile,
+  visibleConversationsPredicate,
   conversations,
   db,
   listings,
   messages,
   resolveWorkspaceScope,
 } from '@reeltor/db';
+import { visibleMessageSql } from '@reeltor/db/message-kind';
 import { ensureUser } from '@/lib/ensure-user';
 import { handleApiError } from '@/lib/api';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { CSV_BOM, escapeCsv } from '@/lib/csv';
+import { formatBuyerPhone } from '@/lib/lead-temperature';
+import { CSV_BOM, csvDate, escapeCsv } from '@/lib/csv';
 import { getTranslations } from 'next-intl/server';
 import { defaultLocale } from '@reeltor/i18n';
 
@@ -36,13 +39,17 @@ export async function GET() {
     }
 
     const scope = await resolveWorkspaceScope(user.id);
+    const [profile] = await db
+      .select({ timezone: agentProfile.timezone })
+      .from(agentProfile)
+      .where(eq(agentProfile.userId, user.id));
     const rows = await db
       .select({
         conversationId: conversations.id,
         buyerName: conversations.buyerName,
         buyerJid: conversations.buyerJid,
         mode: conversations.mode,
-        listingTitle: listings.addressPublicPart,
+        listingTitle: sql<string | null>`COALESCE(${listings.title}, ${listings.addressPublicPart}, ${listings.addressFull})`,
         messageTimestamp: messages.createdAt,
         direction: messages.direction,
         bodyText: messages.bodyText,
@@ -50,13 +57,17 @@ export async function GET() {
       .from(messages)
       .innerJoin(conversations, eq(messages.conversationId, conversations.id))
       .leftJoin(listings, eq(conversations.listingId, listings.id))
-      .where(aggregateRecordPredicate(scope, conversations))
+      .where(and(await visibleConversationsPredicate(scope), visibleMessageSql()))
       .orderBy(asc(conversations.id), asc(messages.createdAt));
 
     // Localize headers to the agent's UI language (see leads.csv route).
     const tCsv = await getTranslations({
       locale: user.locale ?? defaultLocale,
       namespace: 'csv.conversations',
+    });
+    const tMode = await getTranslations({
+      locale: user.locale ?? defaultLocale,
+      namespace: 'inbox.mode',
     });
     const header = [
       tCsv('conversationId'),
@@ -73,11 +84,11 @@ export async function GET() {
       [
         r.conversationId,
         r.buyerName,
-        r.buyerJid,
+        formatBuyerPhone(r.buyerJid),
         r.listingTitle,
-        r.mode,
-        r.messageTimestamp,
-        r.direction,
+        tMode(r.mode),
+        csvDate(r.messageTimestamp, profile?.timezone),
+        tCsv(`directionValue.${r.direction}`),
         r.bodyText,
       ]
         .map(escapeCsv)

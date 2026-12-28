@@ -46,6 +46,29 @@ export function greet(hello: string, name: string): string {
 }
 
 
+/** How to speak of a buyer or a listing whose name we do not have. */
+const UNKNOWN_BUYER = {
+  en: { start: 'A buyer', middle: 'a buyer' },
+  'es-AR': { start: 'Un comprador', middle: 'un comprador' },
+  'pt-BR': { start: 'Um comprador', middle: 'um comprador' },
+} as const;
+const UNKNOWN_LISTING = {
+  en: 'one of your listings',
+  'es-AR': 'una de tus propiedades',
+  'pt-BR': 'um dos seus imóveis',
+} as const;
+
+/** The web chat stores "Buyer" for someone who gave a phone but no name. */
+function buyerWords(
+  name: string | null | undefined,
+  locale: keyof typeof UNKNOWN_BUYER,
+): { start: string; middle: string } {
+  const known = name?.trim();
+  return known && known !== 'Buyer'
+    ? { start: known, middle: known }
+    : UNKNOWN_BUYER[locale];
+}
+
 /** Live PRODUCT_NAME (DB → env → default), so white-labelled instances sign their own mail. */
 export async function emailBrand(): Promise<string> {
   const fetcher = (
@@ -122,6 +145,18 @@ export function appLink(
   return `${base}${path}`;
 }
 
+/**
+ * Where the agent of a visit deals with it. Not the buyer's thread: in a team
+ * that can be a teammate's, and closed to them.
+ */
+export function viewingLink(
+  base: string,
+  locale: string | null | undefined,
+  startAt: Date,
+): string {
+  return appLink(base, locale, `/app/agenda?anchor=${startAt.toISOString()}`);
+}
+
 // ───────────────────────────────────────────────────────────────────────────────
 // Magic-link sign-in email (first touchpoint)
 //
@@ -131,7 +166,7 @@ export function appLink(
 // infra host (e.g. `example.com`) into the subject and heading. To a
 // trust-sensitive agent in a Spanish-default market, an unfamiliar
 // raw infra host reads like phishing. We override sendVerificationRequest in
-// apps/web/src/auth.ts to call notifySignInLink, which renders a branded,
+// apps/web/src/auth.ts to call sendAuthMagicLinkEmail, which renders a branded,
 // localized email that NEVER surfaces the raw host.
 //
 // Locale type/normalizeLocale live further down (CelebrationLocale); this map
@@ -208,19 +243,6 @@ export function buildSignInLinkEmail(opts: SignInLinkEmail): {
     `, opts.brand);
   const text = `${copy.heading}\n\n${copy.body}\n\n${copy.cta}:\n${url}`;
   return { subject: copy.subject, html, text };
-}
-
-export async function notifySignInLink(opts: SignInLinkEmail): Promise<NotifyResult> {
-  const { subject, html, text } = buildSignInLinkEmail({
-    ...opts,
-    brand: await emailBrand(),
-  });
-  return sendViaTransport({
-    to: opts.to,
-    subject,
-    html,
-    text,
-  });
 }
 
 export type MarketingReminderLocale = 'en' | 'es-AR' | 'pt-BR';
@@ -355,7 +377,7 @@ const INVITATION_COPY: Record<'en' | 'es-AR' | 'pt-BR', InvitationCopy> = {
     roleLabel: { manager: 'Manager', agent: 'Agente', viewer: 'Observador' },
     cta: 'Unirme al equipo',
     hint: 'Si el botón no funciona, pegá este enlace:',
-    expiryNote: 'Esta invitación puede vencer, así que uníte pronto.',
+    expiryNote: 'Esta invitación puede vencer, así que unite pronto.',
     fallbackInviter: 'Un manager',
   },
   'pt-BR': {
@@ -754,13 +776,13 @@ export function buildLeadArrivedEmail(opts: LeadArrivedEmail): {
     LEAD_ARRIVED_STRINGS[opts.agentLocale] ?? LEAD_ARRIVED_STRINGS.en,
     opts.brand,
   );
-  const buyerName = opts.buyerName.trim() || 'Someone';
-  const safeBuyer = escapeHtml(buyerName);
+  const buyer = buyerWords(opts.buyerName, normalizeLocale(opts.agentLocale));
+  const safeBuyer = escapeHtml(buyer.start);
   const safeAgent = escapeHtml(opts.agentDisplayName);
   const safePreview = escapeHtml(trimPreview(opts.bodyPreview));
   const safeHref = escapeHtml(opts.threadHref);
 
-  const subject = strings.subject(buyerName);
+  const subject = strings.subject(buyer.middle);
   const html = emailShell(`
         <p style="margin: 0 0 12px;">${strings.greeting(safeAgent)}</p>
         <p style="color:#444; margin: 0 0 12px;">${strings.intro(safeBuyer)}</p>
@@ -802,7 +824,10 @@ export interface EscalationEmail {
   agentDisplayName: string;
   agentLocale: LeadArrivedLocale;
   buyerName: string | null;
-  summaryText: string;
+  /** What the buyer wrote, and nothing else: it is quoted as their words. */
+  said: string | null;
+  /** What we have to say about it. Nobody reads a reply to this email. */
+  note?: string | null;
   inboxHref: string;
 }
 
@@ -810,6 +835,10 @@ interface EscalationStrings {
   subject: string;
   greeting: (agent: string) => string;
   intro: (buyerName: string) => string;
+  /** Without their words. */
+  waiting: (buyerName: string) => string;
+  /** Before a note that is not about a question of theirs. */
+  about: (buyerName: string) => string;
   cta: string;
   fallbackLinkLabel: string;
   signature: string;
@@ -821,6 +850,9 @@ const ESCALATION_STRINGS: Record<LeadArrivedLocale, EscalationStrings> = {
     greeting: (agent) => greet('Hi', agent),
     intro: (buyerName) =>
       `<strong>${buyerName}</strong> is waiting on you. Here's what they said:`,
+    waiting: (buyerName) =>
+      `<strong>${buyerName}</strong> is still waiting for your answer. Open the conversation to write to them.`,
+    about: (buyerName) => `About your conversation with <strong>${buyerName}</strong>:`,
     cta: 'Open the conversation',
     fallbackLinkLabel: "If the button doesn't work, paste this link:",
     signature: '— Realtor',
@@ -830,6 +862,9 @@ const ESCALATION_STRINGS: Record<LeadArrivedLocale, EscalationStrings> = {
     greeting: (agent) => greet('Hola', agent),
     intro: (buyerName) =>
       `<strong>${buyerName}</strong> te está esperando. Esto es lo que dijo:`,
+    waiting: (buyerName) =>
+      `<strong>${buyerName}</strong> todavía espera tu respuesta. Abrí la conversación para escribirle.`,
+    about: (buyerName) => `Sobre tu conversación con <strong>${buyerName}</strong>:`,
     cta: 'Abrir la conversación',
     fallbackLinkLabel: 'Si el botón no funciona, pegá este enlace:',
     signature: '— Realtor',
@@ -839,11 +874,20 @@ const ESCALATION_STRINGS: Record<LeadArrivedLocale, EscalationStrings> = {
     greeting: (agent) => greet('Olá', agent),
     intro: (buyerName) =>
       `<strong>${buyerName}</strong> está esperando você. Veja o que disse:`,
+    waiting: (buyerName) =>
+      `<strong>${buyerName}</strong> ainda espera a sua resposta. Abra a conversa para escrever.`,
+    about: (buyerName) => `Sobre a sua conversa com <strong>${buyerName}</strong>:`,
     cta: 'Abrir a conversa',
     fallbackLinkLabel: 'Se o botão não funcionar, cole este link:',
     signature: '— Realtor',
   },
 };
+
+const QUOTE_STYLE =
+  'margin: 0 0 16px; padding: 12px 14px; background:#f6f6f6; border-left: 3px solid #D6B062; border-radius: 4px; color:#222; white-space: pre-wrap;';
+
+/** How our messages to buyers end when an answer to them reaches somebody. */
+const REPLY_INVITATION = /\s*(?:Reply here|Respondé acá|Responda aqui)\s.*$/s;
 
 /**
  * Build the locale-aware {subject, html} for the out-of-band escalation email.
@@ -857,16 +901,22 @@ export function buildEscalationEmail(opts: EscalationEmail): {
     ESCALATION_STRINGS[opts.agentLocale] ?? ESCALATION_STRINGS.en,
     opts.brand,
   );
-  const buyerName = (opts.buyerName ?? '').trim() || 'A buyer';
-  const safeBuyer = escapeHtml(buyerName);
+  const buyer = buyerWords(opts.buyerName, normalizeLocale(opts.agentLocale));
   const safeAgent = escapeHtml(opts.agentDisplayName);
-  const safeSummary = escapeHtml(trimPreview(opts.summaryText, 600));
+  const said = trimPreview(opts.said ?? '', 600);
+  const note = opts.note?.trim() ?? '';
+  const intro = said
+    ? strings.intro(escapeHtml(buyer.start))
+    : note
+      ? strings.about(escapeHtml(buyer.middle))
+      : strings.waiting(escapeHtml(buyer.start));
   const safeHref = escapeHtml(opts.inboxHref);
 
   const html = emailShell(`
         <p style="margin: 0 0 12px;">${strings.greeting(safeAgent)}</p>
-        <p style="color:#444; margin: 0 0 12px;">${strings.intro(safeBuyer)}</p>
-        <blockquote style="margin: 0 0 16px; padding: 12px 14px; background:#f6f6f6; border-left: 3px solid #D6B062; border-radius: 4px; color:#222; white-space: pre-wrap;">${safeSummary}</blockquote>
+        <p style="color:#444; margin: 0 0 12px;">${intro}</p>
+        ${said ? `<blockquote style="${QUOTE_STYLE}">${escapeHtml(said)}</blockquote>` : ''}
+        ${note ? `<p style="color:#444; margin: 0 0 16px; white-space: pre-wrap;">${escapeHtml(note)}</p>` : ''}
         <p style="margin: 0 0 16px;">
           <a href="${safeHref}" style="${EMAIL_BUTTON_STYLE}">${strings.cta}</a>
         </p>
@@ -926,7 +976,7 @@ const VIEWING_REQUESTED_STRINGS: Record<
     subject: (listingLabel) => `New viewing request — ${listingLabel}`,
     greeting: (agent) => greet('Hi', agent),
     intro: (buyerName, whenText, listingLabel) =>
-      `<strong>${buyerName}</strong> requested a viewing of <strong>${listingLabel}</strong> for <strong>${whenText}</strong>. Approve or decline it from your inbox:`,
+      `<strong>${buyerName}</strong> requested a viewing of <strong>${listingLabel}</strong> for <strong>${whenText}</strong>. Approve or decline it from your agenda:`,
     cta: 'Review the request',
     fallbackLinkLabel: "If the button doesn't work, paste this link:",
     signature: '— Realtor',
@@ -935,7 +985,7 @@ const VIEWING_REQUESTED_STRINGS: Record<
     subject: (listingLabel) => `Nueva solicitud de visita — ${listingLabel}`,
     greeting: (agent) => greet('Hola', agent),
     intro: (buyerName, whenText, listingLabel) =>
-      `<strong>${buyerName}</strong> pidió una visita de <strong>${listingLabel}</strong> para <strong>${whenText}</strong>. Aprobala o rechazala desde tu bandeja:`,
+      `<strong>${buyerName}</strong> pidió una visita de <strong>${listingLabel}</strong> para <strong>${whenText}</strong>. Aprobala o rechazala desde tu agenda:`,
     cta: 'Revisar la solicitud',
     fallbackLinkLabel: 'Si el botón no funciona, pegá este enlace:',
     signature: '— Realtor',
@@ -944,7 +994,7 @@ const VIEWING_REQUESTED_STRINGS: Record<
     subject: (listingLabel) => `Nova solicitação de visita — ${listingLabel}`,
     greeting: (agent) => greet('Olá', agent),
     intro: (buyerName, whenText, listingLabel) =>
-      `<strong>${buyerName}</strong> solicitou uma visita de <strong>${listingLabel}</strong> para <strong>${whenText}</strong>. Aprove ou recuse pela sua caixa de entrada:`,
+      `<strong>${buyerName}</strong> solicitou uma visita de <strong>${listingLabel}</strong> para <strong>${whenText}</strong>. Aprove ou recuse pela sua agenda:`,
     cta: 'Ver a solicitação',
     fallbackLinkLabel: 'Se o botão não funcionar, cole este link:',
     signature: '— Realtor',
@@ -964,9 +1014,9 @@ export function buildViewingRequestedEmail(opts: ViewingRequestedEmail): {
     VIEWING_REQUESTED_STRINGS.en,
     opts.brand,
   );
-  const buyerName = (opts.buyerName ?? '').trim() || 'A buyer';
-  const listingLabel = (opts.listingLabel ?? '').trim() || 'a property';
-  const safeBuyer = escapeHtml(buyerName);
+  const locale = normalizeLocale(opts.agentLocale);
+  const listingLabel = opts.listingLabel?.trim() || UNKNOWN_LISTING[locale];
+  const safeBuyer = escapeHtml(buyerWords(opts.buyerName, locale).start);
   const safeAgent = escapeHtml(opts.agentDisplayName);
   const safeWhen = escapeHtml(opts.whenText);
   const safeListing = escapeHtml(listingLabel);
@@ -985,12 +1035,188 @@ export function buildViewingRequestedEmail(opts: ViewingRequestedEmail): {
   return { subject, html };
 }
 
-export async function notifyViewingRequested(
-  opts: ViewingRequestedEmail,
+/**
+ * Something about a visit that the agent was meant to read on WhatsApp:
+ *  - `request`: a buyer asked for it
+ *  - `reminder`: it is about to start
+ *  - `outcome`: it is over and nobody said how it went
+ *  - `buyer_not_told`: our message to the buyer about it did not arrive
+ */
+export type ViewingNoticeKind =
+  | 'request'
+  | 'reminder'
+  | 'outcome'
+  | 'buyer_not_told';
+
+export interface ViewingNoticeEmail {
+  /** Instance product name shown in the copy; defaults to the stock brand. */
+  brand?: string;
+  kind: ViewingNoticeKind;
+  to: string;
+  agentName: string | null;
+  locale: string | null;
+  timezone: string | null;
+  buyerName: string | null;
+  listingLabel: string | null;
+  startAt: Date;
+  /** The button opens the agenda at the visit. */
+  appUrl: string;
+  /** What the buyer did not get. */
+  undelivered?: string | null;
+}
+
+interface ViewingNoticeStrings {
+  hello: string;
+  fallbackLinkLabel: string;
+  signature: string;
+  kinds: Record<
+    Exclude<ViewingNoticeKind, 'request'>,
+    {
+      subject: (listing: string) => string;
+      intro: (buyer: string, listing: string, when: string) => string;
+      cta: string;
+    }
+  >;
+}
+
+const VIEWING_NOTICE_STRINGS: Record<LeadArrivedLocale, ViewingNoticeStrings> = {
+  en: {
+    hello: 'Hi',
+    fallbackLinkLabel: "If the button doesn't work, paste this link:",
+    signature: '— Realtor',
+    kinds: {
+      reminder: {
+        subject: (listing) => `Your viewing is coming up: ${listing}`,
+        intro: (buyer, listing, when) =>
+          `You have a viewing with <strong>${buyer}</strong> at <strong>${listing}</strong>: <strong>${when}</strong>.`,
+        cta: 'Open the agenda',
+      },
+      outcome: {
+        subject: (listing) => `How did the viewing go? ${listing}`,
+        intro: (buyer, listing, when) =>
+          `Your viewing with <strong>${buyer}</strong> at <strong>${listing}</strong> (${when}) is over. Record in your agenda whether they came.`,
+        cta: 'Record the result',
+      },
+      buyer_not_told: {
+        subject: (listing) => `The buyer did not get your message: ${listing}`,
+        intro: (buyer, listing, when) =>
+          `We could not deliver this message to <strong>${buyer}</strong> about the viewing at <strong>${listing}</strong> (${when}). Please contact them yourself:`,
+        cta: 'Open the agenda',
+      },
+    },
+  },
+  'es-AR': {
+    hello: 'Hola',
+    fallbackLinkLabel: 'Si el botón no funciona, pegá este enlace:',
+    signature: '— Realtor',
+    kinds: {
+      reminder: {
+        subject: (listing) => `Se acerca tu visita: ${listing}`,
+        intro: (buyer, listing, when) =>
+          `Tenés una visita con <strong>${buyer}</strong> en <strong>${listing}</strong>: <strong>${when}</strong>.`,
+        cta: 'Abrir la agenda',
+      },
+      outcome: {
+        subject: (listing) => `¿Cómo salió la visita? ${listing}`,
+        intro: (buyer, listing, when) =>
+          `Ya pasó tu visita con <strong>${buyer}</strong> en <strong>${listing}</strong> (${when}). Anotá en tu agenda si vino.`,
+        cta: 'Anotar el resultado',
+      },
+      buyer_not_told: {
+        subject: (listing) => `El comprador no recibió tu mensaje: ${listing}`,
+        intro: (buyer, listing, when) =>
+          `No pudimos entregarle este mensaje a <strong>${buyer}</strong> sobre la visita en <strong>${listing}</strong> (${when}). Contactalo vos:`,
+        cta: 'Abrir la agenda',
+      },
+    },
+  },
+  'pt-BR': {
+    hello: 'Olá',
+    fallbackLinkLabel: 'Se o botão não funcionar, cole este link:',
+    signature: '— Realtor',
+    kinds: {
+      reminder: {
+        subject: (listing) => `Sua visita está chegando: ${listing}`,
+        intro: (buyer, listing, when) =>
+          `Você tem uma visita com <strong>${buyer}</strong> em <strong>${listing}</strong>: <strong>${when}</strong>.`,
+        cta: 'Abrir a agenda',
+      },
+      outcome: {
+        subject: (listing) => `Como foi a visita? ${listing}`,
+        intro: (buyer, listing, when) =>
+          `Sua visita com <strong>${buyer}</strong> em <strong>${listing}</strong> (${when}) já terminou. Registre na agenda se a pessoa compareceu.`,
+        cta: 'Registrar o resultado',
+      },
+      buyer_not_told: {
+        subject: (listing) => `O comprador não recebeu sua mensagem: ${listing}`,
+        intro: (buyer, listing, when) =>
+          `Não conseguimos entregar esta mensagem para <strong>${buyer}</strong> sobre a visita em <strong>${listing}</strong> (${when}). Fale com a pessoa diretamente:`,
+        cta: 'Abrir a agenda',
+      },
+    },
+  },
+};
+
+/** Exported so unit tests assert output without mocking the transport. */
+export function buildViewingNoticeEmail(opts: ViewingNoticeEmail): {
+  subject: string;
+  html: string;
+} {
+  const locale: LeadArrivedLocale =
+    opts.locale === 'es-AR' || opts.locale === 'pt-BR' ? opts.locale : 'en';
+  const strings = brandCopy(VIEWING_NOTICE_STRINGS[locale], opts.brand);
+  const buyer = buyerWords(opts.buyerName, locale).middle;
+  const listing = opts.listingLabel?.trim() || UNKNOWN_LISTING[locale];
+  const when = new Intl.DateTimeFormat(locale, {
+    timeZone: opts.timezone ?? 'UTC',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(opts.startAt);
+  const href = viewingLink(opts.appUrl, locale, opts.startAt);
+  if (opts.kind === 'request') {
+    return buildViewingRequestedEmail({
+      brand: opts.brand,
+      to: opts.to,
+      agentDisplayName: opts.agentName ?? '',
+      agentLocale: locale,
+      buyerName: opts.buyerName,
+      listingLabel: opts.listingLabel,
+      whenText: when,
+      inboxHref: href,
+    });
+  }
+  const copy = strings.kinds[opts.kind];
+  const safeHref = escapeHtml(href);
+  const undelivered = opts.undelivered?.replace(REPLY_INVITATION, '');
+  const quote = undelivered
+    ? `<blockquote style="${QUOTE_STYLE}">${escapeHtml(undelivered)}</blockquote>`
+    : '';
+  const html = emailShell(
+    `
+        <p style="margin: 0 0 12px;">${greet(strings.hello, escapeHtml(opts.agentName ?? ''))}</p>
+        <p style="color:#444; margin: 0 0 16px;">${copy.intro(escapeHtml(buyer), escapeHtml(listing), escapeHtml(when))}</p>
+        ${quote}
+        <p style="margin: 0 0 16px;">
+          <a href="${safeHref}" style="${EMAIL_BUTTON_STYLE}">${copy.cta}</a>
+        </p>
+        <p style="color:#999;font-size:12px;margin: 0 0 8px;">${strings.fallbackLinkLabel} ${safeHref}</p>
+        <p style="color:#999;font-size:12px;margin: 0;">${strings.signature}</p>
+    `,
+    opts.brand,
+  );
+  return { subject: copy.subject(listing), html };
+}
+
+export async function notifyViewingNotice(
+  opts: ViewingNoticeEmail,
 ): Promise<NotifyResult> {
-  const { subject, html } = buildViewingRequestedEmail({
+  const { subject, html } = buildViewingNoticeEmail({
     ...opts,
-    brand: await emailBrand(),
+    brand: opts.brand ?? (await emailBrand()),
   });
   return sendViaTransport({
     to: opts.to,
@@ -1054,7 +1280,7 @@ function normalizeLocale(locale: string | null | undefined): CelebrationLocale {
 
 export interface FirstLeadEmail {
   to: string;
-  buyerName: string;
+  buyerName: string | null;
   locale?: string | null;
   appUrl?: string;
 }
@@ -1073,8 +1299,7 @@ export async function notifyFirstLead(opts: FirstLeadEmail): Promise<NotifyResul
   // Buyer name is user-controlled (web-chat capture / promotion). Escape for
   // HTML so a malicious name cannot inject markup into the agent's inbox.
   // Plain-text subject keeps the raw name (email clients treat subjects as text).
-  const buyerName = opts.buyerName.trim() || 'Someone';
-  const safeBuyer = escapeHtml(buyerName);
+  const safeBuyer = escapeHtml(buyerWords(opts.buyerName, locale).start);
   const safeUrl = escapeHtml(url);
   const html = emailShell(`
         <h1 style="${EMAIL_H1_STYLE}">${copy.heading}</h1>
@@ -1084,72 +1309,6 @@ export async function notifyFirstLead(opts: FirstLeadEmail): Promise<NotifyResul
         </p>
         <p style="color:#999;font-size:12px;">${copy.ctaHint}: ${safeUrl}</p>
     `, brand);
-  return sendViaTransport({
-    to: opts.to,
-    subject: copy.subject,
-    html,
-    text: htmlToText(html),
-  });
-}
-
-// ───────────────────────────────────────────────────────────────────────────────
-// Payment-failed dunning email
-// ───────────────────────────────────────────────────────────────────────────────
-
-export interface PaymentFailedEmail {
-  to: string;
-  locale?: string | null;
-  appUrl?: string;
-  /**
-   * Resolved support line supplied BY THE CALLER. packages/pipeline must not
-   * import app code, so the web layer resolves the channel and hands the
-   * finished sentence over. Omitted = the email simply carries no support line.
-   */
-  supportLine?: string | null;
-}
-
-const PAYMENT_FAILED_COPY: Record<CelebrationLocale, {
-  subject: string;
-  heading: string;
-  body: string;
-  ctaLabel: string;
-  ctaHint: string;
-}> = {
-  en: {
-    subject: 'Action required: your Realtor payment failed',
-    heading: 'Your payment didn\'t go through',
-    body: 'We tried to charge your card for your Realtor subscription, but it was declined. Please update your payment method to keep your plan active.',
-    ctaLabel: 'Update payment method',
-    ctaHint: 'or paste this link',
-  },
-  'es-AR': {
-    subject: 'Acción requerida: tu pago de Realtor falló',
-    heading: 'Tu pago no se procesó',
-    body: 'Intentamos cobrar tu tarjeta para tu suscripción de Realtor, pero fue rechazada. Por favor actualizá tu método de pago para mantener tu plan activo.',
-    ctaLabel: 'Actualizar método de pago',
-    ctaHint: 'o pegá este link',
-  },
-  'pt-BR': {
-    subject: 'Ação necessária: seu pagamento da Realtor falhou',
-    heading: 'Seu pagamento não foi processado',
-    body: 'Tentamos cobrar seu cartão para sua assinatura da Realtor, mas foi recusado. Por favor, atualize seu método de pagamento para manter seu plano ativo.',
-    ctaLabel: 'Atualizar método de pagamento',
-    ctaHint: 'ou cole este link',
-  },
-};
-
-export async function notifyPaymentFailed(opts: PaymentFailedEmail): Promise<NotifyResult> {
-  const copy = PAYMENT_FAILED_COPY[normalizeLocale(opts.locale)];
-  const url = appLink(opts.appUrl ?? env.APP_URL, opts.locale, '/app/billing');
-  const html = emailShell(`
-        <h1 style="${EMAIL_H1_STYLE}">${copy.heading}</h1>
-        <p style="${EMAIL_P_STYLE}">${copy.body}</p>
-        <p>
-          <a href="${url}" style="${EMAIL_BUTTON_STYLE}">${copy.ctaLabel}</a>
-        </p>
-        <p style="color:#999;font-size:12px;">${copy.ctaHint}: ${url}</p>
-        ${opts.supportLine ? `<p style="color:#999;font-size:12px;">${opts.supportLine}</p>` : ''}
-    `);
   return sendViaTransport({
     to: opts.to,
     subject: copy.subject,
@@ -1216,173 +1375,6 @@ const WELCOME_COPY: Record<CelebrationLocale, WelcomeCopy> = {
   },
 };
 
-// ───────────────────────────────────────────────────────────────────────────────
-// 80% usage warning
-// ───────────────────────────────────────────────────────────────────────────────
-
-export interface UsageWarningEmail {
-  to: string;
-  locale?: string | null;
-  percentUsed: number;
-  kind: string;
-  appUrl?: string;
-}
-
-const USAGE_WARNING_COPY: Record<CelebrationLocale, {
-  soft: {
-    subject: string;
-    heading: string;
-    body: (pct: number, kind: string) => string;
-  };
-  hard: {
-    subject: string;
-    heading: string;
-    body: (kind: string) => string;
-  };
-  ctaLabel: string;
-  ctaHint: string;
-}> = {
-  en: {
-    soft: {
-      subject: "You've used 80% of your Realtor credits",
-      heading: "You're running low on credits",
-      body: (pct, kind) =>
-        `You've used <strong>${pct}%</strong> of your monthly <strong>${kind}</strong> credits. Top up now so you don't run out mid-month.`,
-    },
-    hard: {
-      subject: 'Realtor AI replies are paused — out of credits',
-      heading: 'AI auto-replies are paused',
-      body: (kind) =>
-        `You're out of monthly <strong>${kind}</strong> credits. Buyers still reach you, but Realtor will not auto-reply until you top up.`,
-    },
-    ctaLabel: 'Top up credits',
-    ctaHint: 'or paste this link',
-  },
-  'es-AR': {
-    soft: {
-      subject: 'Usaste el 80% de tus créditos de Realtor',
-      heading: 'Te quedan pocos créditos',
-      body: (pct, kind) =>
-        `Usaste el <strong>${pct}%</strong> de tus créditos mensuales de <strong>${kind}</strong>. Recargá ahora para no quedarte sin créditos a mitad de mes.`,
-    },
-    hard: {
-      subject: 'Respuestas de IA pausadas — sin créditos',
-      heading: 'Las respuestas automáticas están pausadas',
-      body: (kind) =>
-        `Te quedaste sin créditos mensuales de <strong>${kind}</strong>. Los compradores siguen llegando, pero Realtor no responde solo hasta que recargues.`,
-    },
-    ctaLabel: 'Recargar créditos',
-    ctaHint: 'o pegá este link',
-  },
-  'pt-BR': {
-    soft: {
-      subject: 'Você usou 80% dos seus créditos da Realtor',
-      heading: 'Seus créditos estão acabando',
-      body: (pct, kind) =>
-        `Você usou <strong>${pct}%</strong> dos seus créditos mensais de <strong>${kind}</strong>. Recarregue agora para não ficar sem créditos no meio do mês.`,
-    },
-    hard: {
-      subject: 'Respostas de IA pausadas — sem créditos',
-      heading: 'As respostas automáticas estão pausadas',
-      body: (kind) =>
-        `Você ficou sem créditos mensais de <strong>${kind}</strong>. Compradores ainda chegam, mas o Realtor não responde sozinho até recarregar.`,
-    },
-    ctaLabel: 'Recarregar créditos',
-    ctaHint: 'ou cole este link',
-  },
-};
-
-export async function notifyUsageWarning(opts: UsageWarningEmail): Promise<NotifyResult> {
-  const copy = USAGE_WARNING_COPY[normalizeLocale(opts.locale)];
-  const exhausted = opts.percentUsed >= 100;
-  const subject = exhausted ? copy.hard.subject : copy.soft.subject;
-  const heading = exhausted ? copy.hard.heading : copy.soft.heading;
-  const body = exhausted
-    ? copy.hard.body(opts.kind)
-    : copy.soft.body(opts.percentUsed, opts.kind);
-  const url = appLink(opts.appUrl ?? env.APP_URL, opts.locale, '/app/billing');
-  const html = emailShell(`
-        <h1 style="${EMAIL_H1_STYLE}">${heading}</h1>
-        <p style="${EMAIL_P_STYLE}">${body}</p>
-        <p>
-          <a href="${url}" style="${EMAIL_BUTTON_STYLE}">${copy.ctaLabel}</a>
-        </p>
-        <p style="color:#999;font-size:12px;">${copy.ctaHint}: ${url}</p>
-    `);
-  return sendViaTransport({
-    to: opts.to,
-    subject,
-    html,
-    text: htmlToText(html),
-  });
-}
-
-// ───────────────────────────────────────────────────────────────────────────────
-// Subscription confirmed
-// ───────────────────────────────────────────────────────────────────────────────
-
-export interface SubscriptionConfirmedEmail {
-  to: string;
-  planName: string;
-  appUrl?: string;
-  locale?: string | null;
-}
-
-// Locale-aware copy for the payment-confirmation email. The Stripe webhook
-// passes the real user.locale. planName ('Solo'/'Pro') is a brand tier and is
-// NOT translated. es-AR is voseo (estás/podés/pegá).
-const SUBSCRIPTION_CONFIRMED_COPY: Record<CelebrationLocale, {
-  subject: (plan: string) => string;
-  heading: string;
-  body: (plan: string) => string;
-  cta: string;
-  hint: string;
-}> = {
-  en: {
-    subject: (plan) => `You're on the ${plan} plan`,
-    heading: "You're all set 🎉",
-    body: (plan) =>
-      `Your <strong>${plan}</strong> subscription is now active. Your monthly credits have been loaded and you can start generating videos immediately.`,
-    cta: 'Go to dashboard',
-    hint: "If the button doesn't work, paste this link:",
-  },
-  'es-AR': {
-    subject: (plan) => `Ya estás en el plan ${plan}`,
-    heading: 'Listo 🎉',
-    body: (plan) =>
-      `Tu suscripción <strong>${plan}</strong> ya está activa. Cargamos tus créditos mensuales y podés empezar a generar videos ahora mismo.`,
-    cta: 'Ir al panel',
-    hint: 'Si el botón no funciona, pegá este link:',
-  },
-  'pt-BR': {
-    subject: (plan) => `Você está no plano ${plan}`,
-    heading: 'Tudo pronto 🎉',
-    body: (plan) =>
-      `Sua assinatura <strong>${plan}</strong> está ativa. Carregamos seus créditos mensais e você já pode começar a gerar vídeos.`,
-    cta: 'Ir para o painel',
-    hint: 'Se o botão não funcionar, cola esse link:',
-  },
-};
-
-export async function notifySubscriptionConfirmed(opts: SubscriptionConfirmedEmail): Promise<NotifyResult> {
-  const copy = SUBSCRIPTION_CONFIRMED_COPY[normalizeLocale(opts.locale)];
-  const url = appLink(opts.appUrl ?? env.APP_URL, opts.locale, '/app');
-  const html = emailShell(`
-        <h1 style="${EMAIL_H1_STYLE}">${copy.heading}</h1>
-        <p style="${EMAIL_P_STYLE}">${copy.body(opts.planName)}</p>
-        <p>
-          <a href="${url}" style="${EMAIL_BUTTON_STYLE}">${copy.cta}</a>
-        </p>
-        <p style="color:#999;font-size:12px;">${copy.hint} ${url}</p>
-    `);
-  return sendViaTransport({
-    to: opts.to,
-    subject: copy.subject(opts.planName),
-    html,
-    text: htmlToText(html),
-  });
-}
-
 export async function notifyWelcome(opts: WelcomeEmail): Promise<NotifyResult> {
   const brand = await emailBrand();
   const copy = brandCopy(WELCOME_COPY[normalizeLocale(opts.locale)], brand);
@@ -1414,10 +1406,8 @@ export async function notifyWelcome(opts: WelcomeEmail): Promise<NotifyResult> {
 // PROMOTIONAL email ONLY (the two activation nudges below). Commercial email
 // needs (1) a working one-click opt-out and (2) the sender's physical postal
 // address; bulk senders also need a List-Unsubscribe header (added on the send
-// call). Transactional email (magic link, receipts, lead/escalation/viewing
-// alerts, video-ready/failed, welcome, dunning, usage warnings) is EXEMPT and
-// MUST NOT carry this footer — adding an unsubscribe to a receipt is both
-// unnecessary and confusing.
+// call). Transactional email (magic link, lead/escalation/viewing alerts,
+// video-ready/failed, welcome) is EXEMPT and MUST NOT carry this footer.
 //
 // Strings are inline (no i18n catalog) like the rest of this file. es-AR is
 // voseo ("Para darte de baja…"). The postal-address line renders ONLY when
@@ -1517,140 +1507,10 @@ function localeForToken(
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
-// Sandbox-abandon nudge
-//
-// Fired ~24 h after a user plays the sandbox demo but hasn't subscribed.
-// Goal: pull them back to go live. Primary link → /{locale}/app/billing.
-// Tone: warm, short (no em-dash in user-facing copy).
-// ───────────────────────────────────────────────────────────────────────────────
-
-export interface SandboxNudgeEmail {
-  to: string;
-  /** users.id of the recipient — required to sign the unsubscribe link. */
-  userId: string;
-  locale?: string | null;
-  appUrl?: string;
-}
-
-interface SandboxNudgeCopy {
-  subject: string;
-  heading: string;
-  body: string;
-  ctaLabel: string;
-  ctaHint: string;
-}
-
-// ACT-01: copy no longer claims the recipient played the sandbox demo — the
-// unpaid finder keys on onboarding_complete / paywall_view, not sandbox_start.
-const SANDBOX_NUDGE_COPY: Record<CelebrationLocale, SandboxNudgeCopy> = {
-  en: {
-    subject: 'Your AI agent is ready. Pick a plan to go live',
-    heading: 'You started setup. Finish it with a plan.',
-    body: 'You explored Realtor and got close to going live. Subscribe to put AI on your real listings: 24/7 replies, in any language. Add a property and let it work for you.',
-    ctaLabel: 'See plans',
-    ctaHint: 'or paste this link',
-  },
-  'es-AR': {
-    subject: 'Tu agente de IA está listo. Elegí un plan para ir en vivo',
-    heading: 'Empezaste la configuración. Terminala con un plan.',
-    body: 'Exploraste Realtor y estuviste cerca de ir en vivo. Suscribite para poner la IA en tus propiedades reales: respuestas 24/7, en cualquier idioma. Agregá una propiedad y dejala trabajar por vos.',
-    ctaLabel: 'Ver planes',
-    ctaHint: 'o pegá este link',
-  },
-  'pt-BR': {
-    subject: 'Seu agente de IA está pronto. Escolha um plano para ir ao vivo',
-    heading: 'Você começou a configuração. Termine com um plano.',
-    body: 'Você explorou o Realtor e chegou perto de ir ao vivo. Assine para colocar a IA nos seus imóveis reais: respostas 24/7, em qualquer idioma. Adicione um imóvel e deixe-a trabalhar por você.',
-    ctaLabel: 'Ver planos',
-    ctaHint: 'ou cole este link',
-  },
-};
-
-export interface SandboxNudgeRenderOpts {
-  /** Instance product name shown in the copy; defaults to the stock brand. */
-  brand?: string;
-  /** users.id of the recipient — signs the compliance-footer unsubscribe link. */
-  userId: string;
-  locale?: string | null;
-  appUrl: string;
-}
-
-/**
- * Build the locale-aware {subject, html} payload for the sandbox-abandon nudge.
- * This is PROMOTIONAL email, so the body carries the CAN-SPAM compliance footer
- * (one-click unsubscribe + optional postal address). Exported so unit tests can
- * assert the rendered output (incl. the footer) without mocking Resend.
- */
-export function renderSandboxNudge(opts: SandboxNudgeRenderOpts): {
-  subject: string;
-  html: string;
-} {
-  const copy = brandCopy(SANDBOX_NUDGE_COPY[normalizeLocale(opts.locale)], opts.brand);
-  // A9: recipients are signed-in unpaid users; land them on the in-app
-  // paywall (charge-now plan picker + sample video), not the marketing page.
-  const url = appLink(opts.appUrl, opts.locale, '/app/billing');
-  const footer = complianceFooterHtml({
-    locale: opts.locale,
-    brand: opts.brand,
-    unsubUrl: unsubscribeUrl(opts.appUrl, {
-      userId: opts.userId,
-      locale: localeForToken(opts.locale),
-    }),
-    postalAddress: env.BUSINESS_POSTAL_ADDRESS,
-  });
-  const html = emailShell(`
-        <h1 style="${EMAIL_H1_STYLE}">${copy.heading}</h1>
-        <p style="${EMAIL_P_STYLE}">${copy.body}</p>
-        <p>
-          <a href="${url}" style="${EMAIL_BUTTON_STYLE}">${copy.ctaLabel}</a>
-        </p>
-        <p style="color:#999;font-size:12px;">${copy.ctaHint}: ${url}</p>
-        ${footer}
-    `, opts.brand);
-  return { subject: copy.subject, html };
-}
-
-export async function notifySandboxNudge(opts: SandboxNudgeEmail): Promise<NotifyResult> {
-  // CAN-SPAM: a promotional message MUST carry the sender's physical postal
-  // address. The footer only renders it when BUSINESS_POSTAL_ADDRESS is set, so
-  // when it's unset we fail CLOSED — skip the send rather than ship a
-  // promotional nudge with no address (a per-message violation for US/en
-  // recipients + a bulk-sender reputation risk). Transactional mail is exempt
-  // and unaffected.
-  if (!env.BUSINESS_POSTAL_ADDRESS) {
-    console.warn(
-      '[notify] skipping promotional nudge — BUSINESS_POSTAL_ADDRESS unset (CAN-SPAM)',
-    );
-    return { sent: false, skipped: 'no_postal_address' };
-  }
-  const appUrl = opts.appUrl ?? env.APP_URL;
-  const { subject, html } = renderSandboxNudge({
-    userId: opts.userId,
-    locale: opts.locale,
-    appUrl,
-    brand: await emailBrand(),
-  });
-  return sendViaTransport({
-    to: opts.to,
-    subject,
-    html,
-    text: htmlToText(html),
-    // RFC 8058 one-click headers — promotional email only.
-    headers: listUnsubscribeHeaders(
-      unsubscribeUrl(appUrl, {
-        userId: opts.userId,
-        locale: localeForToken(opts.locale),
-      }),
-    ),
-  });
-}
-
-// ───────────────────────────────────────────────────────────────────────────────
 // Create-first-video nudge
 //
-// Fired ~48 h after a user subscribes but hasn't generated any video.
-// Goal: get them to first value. Primary link → /{locale}/app/listings/new.
-// Tone: direct — "you're paying for this — let's make your first listing video."
+// Sent by an admin to a user who has not generated any video.
+// Primary link → /{locale}/app/listings/new.
 // ───────────────────────────────────────────────────────────────────────────────
 
 export interface CreateFirstVideoEmail {
@@ -1736,7 +1596,8 @@ export function renderCreateFirstVideo(opts: CreateFirstVideoRenderOpts): {
 }
 
 export async function notifyCreateFirstVideo(opts: CreateFirstVideoEmail): Promise<NotifyResult> {
-  // CAN-SPAM: fail closed when no postal address — see notifySandboxNudge.
+  // CAN-SPAM: promotional mail must show the sender's postal address, so skip
+  // the send when none is configured.
   if (!env.BUSINESS_POSTAL_ADDRESS) {
     console.warn(
       '[notify] skipping promotional nudge — BUSINESS_POSTAL_ADDRESS unset (CAN-SPAM)',
@@ -1768,10 +1629,9 @@ export async function notifyCreateFirstVideo(opts: CreateFirstVideoEmail): Promi
 // ───────────────────────────────────────────────────────────────────────────────
 // Connect-WhatsApp nudge
 //
-// Fired ~48 h after a user subscribes but has never paired a WhatsApp number.
-// Their AI can't reach a single buyer until the number is connected — this is
-// the activation gate. Primary link → /{locale}/app/whatsapp.
-// Tone: unblock — "you're paying, but your AI can't answer anyone yet."
+// Sent by an admin to a user who has never paired a WhatsApp number: their AI
+// can't answer a buyer there until one is connected.
+// Primary link → /{locale}/app/whatsapp.
 // ───────────────────────────────────────────────────────────────────────────────
 
 export interface ConnectWhatsappEmail {
@@ -1857,7 +1717,7 @@ export function renderConnectWhatsapp(opts: ConnectWhatsappRenderOpts): {
 }
 
 export async function notifyConnectWhatsapp(opts: ConnectWhatsappEmail): Promise<NotifyResult> {
-  // CAN-SPAM: fail closed when no postal address — see notifySandboxNudge.
+  // CAN-SPAM: fail closed when no postal address, as in notifyCreateFirstVideo.
   if (!env.BUSINESS_POSTAL_ADDRESS) {
     console.warn(
       '[notify] skipping promotional nudge — BUSINESS_POSTAL_ADDRESS unset (CAN-SPAM)',
@@ -1893,7 +1753,6 @@ export interface ImportFailedEmail {
   locale?: string | null;
   appUrl?: string;
   sourceUrl?: string | null;
-  reason?: string | null;
 }
 
 const IMPORT_FAILED_COPY: Record<
@@ -1940,11 +1799,6 @@ export async function notifyImportFailed(
   const html = emailShell(`
         <h1 style="${EMAIL_H1_STYLE}">${copy.heading}</h1>
         <p style="${EMAIL_P_STYLE}">${copy.body(escapeHtml(opts.sourceUrl ?? ''))}</p>
-        ${
-          opts.reason
-            ? `<p style="color:#666;font-size:13px;">${escapeHtml(opts.reason.slice(0, 280))}</p>`
-            : ''
-        }
         <p><a href="${safeUrl}" style="${EMAIL_BUTTON_STYLE}">${copy.cta}</a></p>
     `, brand);
   return sendViaTransport({
@@ -1956,256 +1810,9 @@ export async function notifyImportFailed(
 }
 
 // ───────────────────────────────────────────────────────────────────────────────
-// Payment action required (3DS / strong customer authentication)
-// ───────────────────────────────────────────────────────────────────────────────
-
-export interface PaymentActionRequiredEmail {
-  to: string;
-  locale?: string | null;
-  /** Stripe hosted invoice URL where the buyer completes the challenge. */
-  invoiceUrl: string;
-}
-
-interface PaymentActionCopy {
-  subject: string;
-  heading: string;
-  body: string;
-  ctaLabel: string;
-  ctaHint: string;
-}
-
-const PAYMENT_ACTION_COPY: Record<CelebrationLocale, PaymentActionCopy> = {
-  en: {
-    subject: 'Confirm your Realtor payment with your bank',
-    heading: 'Your bank needs one extra confirmation',
-    body: 'Your renewal did not go through yet. Your bank asked for an extra security confirmation. It takes about 30 seconds and your WhatsApp assistant keeps running while you do it.',
-    ctaLabel: 'Confirm payment',
-    ctaHint: 'If the button does not work, paste this link',
-  },
-  'es-AR': {
-    subject: 'Confirmá tu pago de Realtor con tu banco',
-    heading: 'Tu banco pide una confirmación extra',
-    body: 'La renovación todavía no se procesó. Tu banco pidió una confirmación de seguridad adicional. Te lleva unos 30 segundos y tu asistente de WhatsApp sigue funcionando mientras tanto.',
-    ctaLabel: 'Confirmar pago',
-    ctaHint: 'Si el botón no funciona, pegá este link',
-  },
-  'pt-BR': {
-    subject: 'Confirme seu pagamento da Realtor com o banco',
-    heading: 'Seu banco pede uma confirmação extra',
-    body: 'A renovação ainda não foi processada. Seu banco pediu uma confirmação de segurança adicional. Leva cerca de 30 segundos e seu assistente do WhatsApp continua funcionando enquanto isso.',
-    ctaLabel: 'Confirmar pagamento',
-    ctaHint: 'Se o botão não funcionar, cole este link',
-  },
-};
-
-/**
- * 3DS / SCA hold on a renewal. The charge is NOT failed yet: the agent can
- * finish the bank challenge on the Stripe hosted invoice and the renewal
- * settles. The CTA therefore points at the hosted invoice, never at /app/billing.
- */
-export async function notifyPaymentActionRequired(
-  opts: PaymentActionRequiredEmail,
-): Promise<NotifyResult> {
-  const copy = PAYMENT_ACTION_COPY[normalizeLocale(opts.locale)];
-  const safeUrl = escapeHtml(opts.invoiceUrl);
-  const html = emailShell(`
-        <h1 style="${EMAIL_H1_STYLE}">${copy.heading}</h1>
-        <p style="${EMAIL_P_STYLE}">${copy.body}</p>
-        <p>
-          <a href="${safeUrl}" style="${EMAIL_BUTTON_STYLE}">${copy.ctaLabel}</a>
-        </p>
-        <p style="color:#999;font-size:12px;">${copy.ctaHint}: ${safeUrl}</p>
-    `);
-  return sendViaTransport({
-    to: opts.to,
-    subject: copy.subject,
-    html,
-    text: htmlToText(html),
-  });
-}
-
-// ───────────────────────────────────────────────────────────────────────────────
-// Upcoming renewal notice
-//
-// An unannounced renewal, above all the annual one, is the classic chargeback
-// trigger: a chargeback costs the fee PLUS the clawback PLUS the dispute, and
-// enough of them cost the Stripe account.
-//
-// MONEY RULE: we only ever print an amount we can VOUCH FOR. The Stripe invoice
-// in hand carries the authoritative, coupon-aware `amount_due` in that
-// customer's own `currency`; a list-price table does not (promos, grandfathered
-// prices and `custom` plans all diverge from it). When no invoice is in hand
-// (the worker sweep runs 14 days out, long before Stripe drafts one) we state
-// the plan and the date and send the agent to Billing for the figure. Saying
-// nothing beats quoting a number that is false in an email about money.
-// ───────────────────────────────────────────────────────────────────────────────
-
-/** An amount taken straight off a Stripe invoice, in the smallest currency unit. */
-export interface RenewalAmount {
-  /** Stripe `amount_due`, in the currency's minor unit (cents for USD). */
-  amountMinor: number;
-  /** ISO 4217 code from the invoice, e.g. 'usd', 'ars', 'brl'. */
-  currency: string;
-}
-
-export interface RenewalUpcomingEmail {
-  to: string;
-  locale?: string | null;
-  /** Display label for the plan ('Solo' | 'Pro'), or null when there is none. */
-  planName?: string | null;
-  interval: 'month' | 'year';
-  /** Authoritative invoice amount. Omit when there is no invoice to quote. */
-  amount?: RenewalAmount | null;
-  renewsOn: Date;
-  appUrl?: string;
-}
-
-interface RenewalCopy {
-  subject: (interval: 'month' | 'year', date: string) => string;
-  heading: string;
-  /** Body when the invoice gives us an exact, coupon-aware figure. */
-  bodyWithAmount: (amount: string, date: string) => string;
-  /** Body when no invoice exists yet: plan and date only, amount in Billing. */
-  bodyNoAmount: (planPhrase: string, date: string) => string;
-  /** "your Realtor Pro plan" / "your Realtor plan" for an unnamed plan. */
-  planPhrase: (planName: string | null) => string;
-  cancelNote: string;
-  ctaLabel: string;
-  ctaHint: string;
-}
-
-const RENEWAL_COPY: Record<CelebrationLocale, RenewalCopy> = {
-  en: {
-    subject: (interval, date) =>
-      interval === 'year'
-        ? `Your Realtor annual plan renews on ${date}`
-        : `Your Realtor plan renews on ${date}`,
-    heading: 'Heads up: your plan renews soon',
-    bodyWithAmount: (amount, date) =>
-      `We will charge <strong>${amount}</strong> on <strong>${date}</strong> to the card on file. No action needed if you want to continue.`,
-    bodyNoAmount: (planPhrase, date) =>
-      `We will charge the card on file for ${planPhrase} on <strong>${date}</strong>. You can see the exact amount in Billing before that date.`,
-    planPhrase: (planName) =>
-      planName ? `your Realtor ${planName} plan` : 'your Realtor plan',
-    cancelNote:
-      'If you would rather not renew, cancel from Billing before that date and you keep access until the end of the period you already paid for.',
-    ctaLabel: 'Review billing',
-    ctaHint: 'If the button does not work, paste this link',
-  },
-  'es-AR': {
-    subject: (interval, date) =>
-      interval === 'year'
-        ? `Tu plan anual de Realtor se renueva el ${date}`
-        : `Tu plan de Realtor se renueva el ${date}`,
-    heading: 'Aviso: tu plan se renueva pronto',
-    bodyWithAmount: (amount, date) =>
-      `Vamos a cobrar <strong>${amount}</strong> el <strong>${date}</strong> a la tarjeta registrada. Si querés seguir, no tenés que hacer nada.`,
-    bodyNoAmount: (planPhrase, date) =>
-      `Vamos a cobrar ${planPhrase} el <strong>${date}</strong> a la tarjeta registrada. Podés ver el monto exacto en Facturación antes de esa fecha.`,
-    planPhrase: (planName) =>
-      planName ? `tu plan ${planName} de Realtor` : 'tu plan de Realtor',
-    cancelNote:
-      'Si preferís no renovar, cancelá desde Facturación antes de esa fecha y conservás el acceso hasta el final del período que ya pagaste.',
-    ctaLabel: 'Ver facturación',
-    ctaHint: 'Si el botón no funciona, pegá este link',
-  },
-  'pt-BR': {
-    subject: (interval, date) =>
-      interval === 'year'
-        ? `Seu plano anual da Realtor renova em ${date}`
-        : `Seu plano da Realtor renova em ${date}`,
-    heading: 'Aviso: seu plano renova em breve',
-    bodyWithAmount: (amount, date) =>
-      `Vamos cobrar <strong>${amount}</strong> em <strong>${date}</strong> no cartão cadastrado. Se quiser continuar, não precisa fazer nada.`,
-    bodyNoAmount: (planPhrase, date) =>
-      `Vamos cobrar ${planPhrase} em <strong>${date}</strong> no cartão cadastrado. Você pode ver o valor exato em Faturamento antes dessa data.`,
-    planPhrase: (planName) =>
-      planName ? `seu plano ${planName} da Realtor` : 'seu plano da Realtor',
-    cancelNote:
-      'Se preferir não renovar, cancele em Faturamento antes dessa data e você mantém o acesso até o fim do período que já pagou.',
-    ctaLabel: 'Ver faturamento',
-    ctaHint: 'Se o botão não funcionar, cole este link',
-  },
-};
-
-/**
- * Format a Stripe invoice amount in ITS OWN currency. Stripe stores the amount
- * in the currency's minor unit, and the number of minor digits is currency
- * dependent (2 for USD/ARS/BRL, 0 for JPY/CLP), so the divisor is derived from
- * Intl rather than assumed to be 100. The app is market-agnostic: never assume
- * USD and never hardcode a '$' prefix.
- *
- * Returns null for a currency Intl cannot format. The caller then falls back to
- * the no-amount copy: an unformattable figure must not be guessed at.
- */
-export function formatRenewalAmount(
-  amount: RenewalAmount,
-  locale: CelebrationLocale,
-): string | null {
-  const code = amount.currency?.trim().toUpperCase();
-  if (!code || !Number.isFinite(amount.amountMinor)) return null;
-  try {
-    const fmt = new Intl.NumberFormat(locale, {
-      style: 'currency',
-      currency: code,
-    });
-    const digits = fmt.resolvedOptions().maximumFractionDigits ?? 2;
-    return fmt.format(amount.amountMinor / 10 ** digits);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Advance notice that a subscription is about to renew. Sent from two places
- * that share one dedupe key (see claimRenewalNotice in @reeltor/db): the
- * `invoice.upcoming` webhook (~3 days out, invoice in hand) and the worker
- * sweep (annual, 14 days out, no invoice yet).
- */
-export async function notifyRenewalUpcoming(
-  opts: RenewalUpcomingEmail,
-): Promise<NotifyResult> {
-  const locale = normalizeLocale(opts.locale);
-  const copy = RENEWAL_COPY[locale];
-  const url = appLink(opts.appUrl ?? env.APP_URL, locale, '/app/billing');
-  const safeUrl = escapeHtml(url);
-  const date = new Intl.DateTimeFormat(locale, {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(opts.renewsOn);
-  const amount = opts.amount
-    ? formatRenewalAmount(opts.amount, locale)
-    : null;
-  // Plan label is operator-set for `custom` accounts, so escape it.
-  const planName = opts.planName?.trim()
-    ? escapeHtml(opts.planName.trim())
-    : null;
-  const body = amount
-    ? copy.bodyWithAmount(amount, date)
-    : copy.bodyNoAmount(copy.planPhrase(planName), date);
-  const html = emailShell(`
-        <h1 style="${EMAIL_H1_STYLE}">${copy.heading}</h1>
-        <p style="${EMAIL_P_STYLE}">${body}</p>
-        <p style="${EMAIL_P_STYLE}">${copy.cancelNote}</p>
-        <p>
-          <a href="${safeUrl}" style="${EMAIL_BUTTON_STYLE}">${copy.ctaLabel}</a>
-        </p>
-        <p style="color:#999;font-size:12px;">${copy.ctaHint}: ${safeUrl}</p>
-    `);
-  return sendViaTransport({
-    to: opts.to,
-    subject: copy.subject(opts.interval, date),
-    html,
-    text: htmlToText(html),
-  });
-}
-
-// ───────────────────────────────────────────────────────────────────────────────
 // Copy-free transport
 //
-// The 16 dictionaries above are hand-written and live OUTSIDE packages/i18n, so
+// The dictionaries above are hand-written and live OUTSIDE packages/i18n, so
 // they are covered by neither the key-parity test nor the dash guard. New
 // lifecycle mail composes its copy in apps/worker from @reeltor/i18n (which IS
 // covered by both) and hands the finished subject + body here. This function
@@ -2267,8 +1874,8 @@ export async function sendComposedEmail(opts: ComposedEmail): Promise<NotifyResu
 // ───────────────────────────────────────────────────────────────────────────────
 // Cross-package EmailTransport helpers for auth & worker integration
 //
-// Callers in apps/web (auth.ts) and apps/worker (ops-alert, viewing-request,
-// assistant-support) call these instead of importing Resend directly.
+// Callers in apps/web (auth.ts) and apps/worker (viewing-request) call these
+// instead of importing Resend directly.
 // ───────────────────────────────────────────────────────────────────────────────
 
 export interface AuthMagicLinkEmailOptions {
@@ -2300,45 +1907,6 @@ export async function sendAuthMagicLinkEmail(
   );
 }
 
-export interface OpsAlertEmailOptions {
-  to: string[];
-  rule: string;
-  severity: 'warning' | 'critical';
-  subject: string;
-  detail: string;
-  releaseSha?: string;
-  idempotencyKey?: string;
-  from?: string;
-  timeoutMs?: number;
-}
-
-export async function sendOpsAlertEmail(
-  opts: OpsAlertEmailOptions,
-): Promise<EmailSendResult> {
-  const tag = opts.severity === 'critical' ? 'CRITICAL' : 'WARNING';
-  const text = [
-    `Rule: ${opts.rule}`,
-    `Subject: ${opts.subject}`,
-    `Severity: ${opts.severity}`,
-    '',
-    opts.detail,
-    '',
-    `Release: ${opts.releaseSha ?? process.env.RELEASE_SHA ?? 'unknown'}`,
-    `Time: ${new Date().toISOString()}`,
-  ].join('\n');
-  const brand = await emailBrand();
-  return sendEmail(
-    {
-      ...(opts.from ? { from: opts.from } : {}),
-      to: opts.to,
-      subject: `[${brand} ${tag}] ${opts.rule}: ${opts.subject}`,
-      text,
-      idempotencyKey: opts.idempotencyKey,
-    },
-    opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : undefined,
-  );
-}
-
 export interface ViewingRequestEmailOptions extends ViewingRequestedEmail {
   /** When true, sends the localized viewing-cancelled copy instead of new-request copy. */
   cancelled?: boolean;
@@ -2351,20 +1919,14 @@ export interface ViewingRequestEmailOptions extends ViewingRequestedEmail {
   timeoutMs?: number;
 }
 
-function buildViewingCancelledEmail(opts: ViewingRequestedEmail): {
+export function buildViewingCancelledEmail(opts: ViewingRequestedEmail): {
   subject: string;
   html: string;
 } {
-  const fallback =
-    opts.agentLocale === 'es-AR'
-      ? 'una propiedad'
-      : opts.agentLocale === 'pt-BR'
-        ? 'um imóvel'
-        : 'a listing';
-  const label = (opts.listingLabel ?? '').trim() || fallback;
-  const buyerName = (opts.buyerName ?? '').trim() || 'A buyer';
+  const locale = normalizeLocale(opts.agentLocale);
+  const label = opts.listingLabel?.trim() || UNKNOWN_LISTING[locale];
   const safeAgent = escapeHtml(opts.agentDisplayName);
-  const safeBuyer = escapeHtml(buyerName);
+  const safeBuyer = escapeHtml(buyerWords(opts.buyerName, locale).middle);
   const safeWhen = escapeHtml(opts.whenText);
   const safeLabel = escapeHtml(label);
   const safeHref = escapeHtml(opts.inboxHref);
@@ -2375,7 +1937,7 @@ function buildViewingCancelledEmail(opts: ViewingRequestedEmail): {
       html: emailShell(
         `<p style="margin:0 0 12px;">${greet('Hola', safeAgent)}</p>` +
           `<p style="${EMAIL_P_STYLE}">Se canceló la visita de <strong>${safeBuyer}</strong> (${safeWhen}) para <strong>${safeLabel}</strong>.</p>` +
-          `<p><a href="${safeHref}" style="${EMAIL_BUTTON_STYLE}">Abrir bandeja</a></p>`,
+          `<p><a href="${safeHref}" style="${EMAIL_BUTTON_STYLE}">Abrir agenda</a></p>`,
         opts.brand,
       ),
     };
@@ -2386,7 +1948,7 @@ function buildViewingCancelledEmail(opts: ViewingRequestedEmail): {
       html: emailShell(
         `<p style="margin:0 0 12px;">${greet('Olá', safeAgent)}</p>` +
           `<p style="${EMAIL_P_STYLE}">A visita de <strong>${safeBuyer}</strong> (${safeWhen}) para <strong>${safeLabel}</strong> foi cancelada.</p>` +
-          `<p><a href="${safeHref}" style="${EMAIL_BUTTON_STYLE}">Abrir caixa de entrada</a></p>`,
+          `<p><a href="${safeHref}" style="${EMAIL_BUTTON_STYLE}">Abrir agenda</a></p>`,
         opts.brand,
       ),
     };
@@ -2396,7 +1958,7 @@ function buildViewingCancelledEmail(opts: ViewingRequestedEmail): {
     html: emailShell(
       `<p style="margin:0 0 12px;">${greet('Hi', safeAgent)}</p>` +
         `<p style="${EMAIL_P_STYLE}">The viewing with <strong>${safeBuyer}</strong> (${safeWhen}) for <strong>${safeLabel}</strong> was cancelled.</p>` +
-        `<p><a href="${safeHref}" style="${EMAIL_BUTTON_STYLE}">Open inbox</a></p>`,
+        `<p><a href="${safeHref}" style="${EMAIL_BUTTON_STYLE}">Open agenda</a></p>`,
       opts.brand,
     ),
   };
@@ -2428,52 +1990,6 @@ export async function sendViewingRequestEmail(
       html,
       text: htmlToText(html),
       ...(attachments ? { attachments } : {}),
-      idempotencyKey: opts.idempotencyKey,
-    },
-    opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : undefined,
-  );
-}
-
-export interface SupportEmailOptions {
-  to: string[];
-  subject?: string;
-  issue: string;
-  escalationId: string;
-  userEmail?: string | null;
-  contactName?: string | null;
-  contactEmail?: string | null;
-  replyTo?: string;
-  idempotencyKey?: string;
-  from?: string;
-  timeoutMs?: number;
-}
-
-export async function sendSupportEmail(
-  opts: SupportEmailOptions,
-): Promise<EmailSendResult> {
-  const brand = await emailBrand();
-  const html = emailShell(
-    `<p style="${EMAIL_P_STYLE}">${escapeHtml(opts.issue)}</p>` +
-      (opts.contactName
-        ? `<p style="margin:0 0 8px;">From: ${escapeHtml(opts.contactName)}</p>`
-        : '') +
-      (opts.contactEmail
-        ? `<p style="margin:0 0 8px;">Email: ${escapeHtml(opts.contactEmail)}</p>`
-        : '') +
-      (opts.userEmail
-        ? `<p style="margin:0 0 8px;">User: ${escapeHtml(opts.userEmail)}</p>`
-        : '') +
-      `<p style="color:#666;font-size:12px;margin:12px 0 0;">Escalation ID: ${escapeHtml(opts.escalationId)}</p>`,
-    brand,
-  );
-  return sendEmail(
-    {
-      ...(opts.from ? { from: opts.from } : {}),
-      to: opts.to,
-      subject: opts.subject ?? `[${brand}] Support escalation`,
-      html,
-      text: htmlToText(html),
-      replyTo: opts.replyTo ?? opts.contactEmail ?? opts.userEmail ?? undefined,
       idempotencyKey: opts.idempotencyKey,
     },
     opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : undefined,

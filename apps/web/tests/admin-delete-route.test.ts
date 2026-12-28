@@ -25,7 +25,7 @@ function req(body: unknown): Request {
     headers: { 'content-type': 'application/json' },
   });
 }
-const ctx = { params: Promise.resolve({ id: 'u9' }) };
+const ctx = { params: Promise.resolve({ id: '00000000-0000-4000-8000-000000000009' }) };
 
 describe('DELETE /api/admin/users/[id]', () => {
   const selectWhere = vi.fn(async () => [{ email: 'target@test.local' }]);
@@ -64,7 +64,7 @@ describe('DELETE /api/admin/users/[id]', () => {
     vi.mocked(ensureUser).mockResolvedValue({ id: 'op1', email: 'op@example.com', emailVerified: new Date('2026-01-01') } as never);
     const res = await DELETE(req({ confirm: 'DELETE target@test.local' }), ctx);
     expect(res.status).toBe(200);
-    expect(deleteAccount).toHaveBeenCalledWith('u9');
+    expect(deleteAccount).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000009');
   });
 
   it('409s when deleteAccount reports an active subscription', async () => {

@@ -2,11 +2,13 @@
 
 ## Quick Diagnostics
 
-Run these four checks first whenever something misbehaves:
+Run these four checks first whenever something misbehaves. The `docker compose`
+commands on this page run in the install directory, the one that holds
+`docker-compose.yml` and `.env`:
 
 ```sh
 # 1. Container status
-docker compose -f deploy/docker-compose.yml ps
+docker compose ps
 
 # 2. Liveness & readiness probes
 curl -i https://your-domain.example/api/health
@@ -16,7 +18,7 @@ curl -i https://your-domain.example/api/ready
 curl -s https://your-domain.example/api/instance | jq .
 
 # 4. Recent web & worker logs
-docker compose -f deploy/docker-compose.yml logs --tail=100 web worker
+docker compose logs --tail=100 web worker
 ```
 
 ---
@@ -31,7 +33,7 @@ docker compose -f deploy/docker-compose.yml logs --tail=100 web worker
 - **Database connection error:** Verify `DATABASE_URL` matches `POSTGRES_PASSWORD`
   and Postgres finished starting (`docker compose logs postgres`).
 - **Migrations pending:** Run
-  `docker compose -f deploy/docker-compose.yml run --rm migrate`.
+  `docker compose run --rm migrate`.
 
 ### Container fails at boot with `Invalid environment for the Realtor web app`
 

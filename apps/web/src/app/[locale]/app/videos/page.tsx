@@ -1,3 +1,4 @@
+import { videoLabel, videoShareAddress } from '@/lib/video-label';
 import { eq, desc, and, or, count } from 'drizzle-orm';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { ensureUserCached as ensureUser } from '@/lib/ensure-user';
@@ -19,7 +20,7 @@ import {
 } from '@/components/app-chrome';
 import { env } from '@/env';
 import { publicDownload } from '@reeltor/storage-notify/r2';
-import { getCoverPhotos } from '@reeltor/listings';
+import { getCoverPhotos, isPublicListingVisible } from '@reeltor/listings';
 import { ShareVideoActions } from '../_components/share-video-actions';
 import { buildWhatsAppShareText } from '../_components/share-text';
 import { StatusBadge } from '@/app/[locale]/_components/status-badge';
@@ -130,8 +131,7 @@ export default async function VideosPage({
   const filteredRows = await db
     .select({
       video: videos,
-      listingAddressPublic: listings.addressPublicPart,
-      listingAddressFull: listings.addressFull,
+      listing: listings,
     })
     .from(videos)
     .leftJoin(listings, eq(listings.id, videos.listingId))
@@ -139,7 +139,7 @@ export default async function VideosPage({
     .orderBy(desc(videos.createdAt));
   const filteredVideos = filteredRows.map((row) => ({
     ...row.video,
-    listingAddress: row.listingAddressPublic ?? row.listingAddressFull ?? null,
+    listing: row.listing,
   }));
 
   // Cover photo per listing doubles as the card poster: it paints immediately
@@ -338,10 +338,15 @@ export default async function VideosPage({
             const isGenerating = v.status === 'queued' || v.status === 'processing';
             const isFailed = v.status === 'failed';
             const publicUrl =
-              v.status === 'ready' && v.publicSlug
+              v.status === 'ready' &&
+              v.publicSlug &&
+              // The video page is only open while the listing is public.
+              v.listing &&
+              isPublicListingVisible(v.listing)
                 ? `${env.APP_URL}/${locale}/v/${v.publicSlug}`
                 : null;
-            const address = meta?.address || v.listingAddress || '';
+            const label = videoLabel(meta?.address, v.listing);
+            const shareAddress = videoShareAddress(meta?.address, v.listing, locale);
             const posterUrl = posterUrlMap.get(v.id) ?? null;
             const coverUrl = v.listingId
               ? (coverUrlByListing.get(v.listingId) ?? null)
@@ -460,7 +465,7 @@ export default async function VideosPage({
                   </div>
 
                   <p className="truncate font-medium text-neutral-100">
-                    {address || t('untitled')}
+                    {label || t('untitled')}
                   </p>
                   <p className="mt-1 text-xs tabular-nums text-neutral-400">
                     {formatLocalDate(locale, timeZone, new Date(v.createdAt))}
@@ -487,7 +492,10 @@ export default async function VideosPage({
                   <div className="border-t border-white/[0.06] px-4 py-2.5">
                     <ShareVideoActions
                       publicUrl={publicUrl}
-                      waText={buildWhatsAppShareText({ address, url: publicUrl })}
+                      waText={buildWhatsAppShareText({
+                        address: shareAddress,
+                        url: publicUrl,
+                      })}
                       labels={{
                         copy: tShare('copy'),
                         copied: tShare('copied'),

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { LeadPreferences } from '@reeltor/db';
+import { withBudgetOf } from '@reeltor/db/budget-fields';
 import type { ChatLocale } from './detect-locale';
 import type { HistoryEntry } from './build-prompt';
 import type { LlmClient } from './llm-client';
@@ -238,5 +239,9 @@ export function mergePreferences(
     }
     out.rentalQualification = q;
   }
-  return out;
+  for (const field of existing.agentSetFields ?? []) {
+    if (field in existing) Object.assign(out, { [field]: existing[field as keyof LeadPreferences] });
+  }
+  // An amount the agent corrected is not undone by reading the old chat again.
+  return existing.budgetSetByAgent ? withBudgetOf(out, existing) : out;
 }

@@ -1,9 +1,10 @@
-import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 import { recordAdminAction } from "./admin-audit";
 import { db } from "./client";
+import { insertOutbox } from "./job-outbox";
 import { OrgError } from "./org";
 import { canOwnTeamWork, hasAssignedTeamWork } from "./team-assignment";
-import { lockWorkspaceTransition } from "./workspace-scope";
+import { lockBuyers, lockWorkspaceTransition } from "./workspace-scope";
 import {
   assertNoOpenWorkspaceMutation,
   bumpWorkspaceAuthorityEpoch,
@@ -24,8 +25,10 @@ import {
   users,
   videos,
   viewings,
+  type Viewing,
 } from "./schema";
 
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 async function assertActiveMember(
@@ -58,7 +61,8 @@ async function assertActiveMember(
   }
 }
 
-async function lockUsers(
+/** Agents whose rows this transaction writes, in the one order everyone uses. */
+export async function lockUsers(
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
   userIds: string[],
 ): Promise<void> {
@@ -115,19 +119,193 @@ async function collidingBuyerJids(
   return new Set(targetRows.map((r) => r.buyerJid));
 }
 
+interface BuyerRows {
+  leads: {
+    id: string;
+    userId: string;
+    buyerJid: string;
+    conversationId: string | null;
+    mergedIntoLeadId: string | null;
+  }[];
+  conversations: { id: string; userId: string; buyerJid: string }[];
+}
+
 /**
- * Transfer a listing to another active member. The buyer conversations tied to
- * the listing follow it (so the new owner's AI assistant handles them). A
- * conversation whose buyer the target ALREADY has is SKIPPED (left with the
- * original owner) and counted. NOTE: the live WhatsApp thread stays on the
- * original agent's number — see the multitenancy plan for that limitation.
+ * Every lead and thread of the people behind the given rows: a buyer can have a
+ * website chat, a WhatsApp thread and leads merged into another. With `userId`
+ * only that agent's rows are followed.
+ */
+async function buyerRows(
+  tx: Transaction,
+  orgId: string,
+  from: { leadId: string } | { listingId: string; userId: string },
+): Promise<BuyerRows> {
+  const ownLeads =
+    "userId" in from ? eq(leads.userId, from.userId) : undefined;
+  const ownThreads =
+    "userId" in from ? eq(conversations.userId, from.userId) : undefined;
+  let found: BuyerRows = { leads: [], conversations: [] };
+  for (;;) {
+    const jids = [...found.leads, ...found.conversations].map(
+      (row) => row.buyerJid,
+    );
+    const threadRows = await tx
+      .select({
+        id: conversations.id,
+        userId: conversations.userId,
+        buyerJid: conversations.buyerJid,
+      })
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.orgId, orgId),
+          ownThreads,
+          or(
+            "listingId" in from
+              ? eq(conversations.listingId, from.listingId)
+              : undefined,
+            inArray(conversations.buyerJid, jids),
+            inArray(
+              conversations.id,
+              found.leads.flatMap((lead) => lead.conversationId ?? []),
+            ),
+          ),
+        ),
+      );
+    const leadRows = await tx
+      .select({
+        id: leads.id,
+        userId: leads.userId,
+        buyerJid: leads.buyerJid,
+        conversationId: leads.conversationId,
+        mergedIntoLeadId: leads.mergedIntoLeadId,
+      })
+      .from(leads)
+      .where(
+        and(
+          eq(leads.orgId, orgId),
+          ownLeads,
+          or(
+            "leadId" in from ? eq(leads.id, from.leadId) : undefined,
+            inArray(leads.buyerJid, jids),
+            inArray(
+              leads.conversationId,
+              threadRows.map((thread) => thread.id),
+            ),
+            inArray(
+              leads.id,
+              found.leads.flatMap((lead) => lead.mergedIntoLeadId ?? []),
+            ),
+            inArray(
+              leads.mergedIntoLeadId,
+              found.leads.map((lead) => lead.id),
+            ),
+          ),
+        ),
+      );
+    const complete =
+      threadRows.length === found.conversations.length &&
+      leadRows.length === found.leads.length;
+    found = { leads: leadRows, conversations: threadRows };
+    if (complete) return found;
+  }
+}
+
+/** Hand all those rows over together, or none if one of them just changed. */
+async function moveBuyers(
+  tx: Transaction,
+  rows: BuyerRows,
+  toUserId: string,
+): Promise<void> {
+  const threads = await tx
+    .select({ id: conversations.id, userId: conversations.userId })
+    .from(conversations)
+    .where(
+      inArray(
+        conversations.id,
+        rows.conversations.map((thread) => thread.id),
+      ),
+    )
+    .orderBy(conversations.id)
+    .for("no key update");
+  const people = await tx
+    .select({
+      id: leads.id,
+      userId: leads.userId,
+      conversationId: leads.conversationId,
+    })
+    .from(leads)
+    .where(
+      inArray(
+        leads.id,
+        rows.leads.map((lead) => lead.id),
+      ),
+    )
+    .orderBy(leads.id)
+    .for("no key update");
+  if (
+    rows.conversations.some(
+      (row) => threads.find((t) => t.id === row.id)?.userId !== row.userId,
+    ) ||
+    rows.leads.some((row) => {
+      const now = people.find((lead) => lead.id === row.id);
+      return (
+        now?.userId !== row.userId || now.conversationId !== row.conversationId
+      );
+    })
+  ) {
+    throw new OrgError(
+      "lead or conversation changed during reassignment",
+      "reassignment_conflict",
+    );
+  }
+  await tx
+    .update(conversations)
+    .set({ userId: toUserId })
+    .where(
+      inArray(
+        conversations.id,
+        threads.map((thread) => thread.id),
+      ),
+    );
+  await tx
+    .update(leads)
+    .set({ userId: toUserId })
+    .where(
+      inArray(
+        leads.id,
+        people.map((lead) => lead.id),
+      ),
+    );
+}
+
+/**
+ * After a merge: the person belongs to one agent, the lead's. The database
+ * refuses an agent who is no longer active.
+ */
+export async function gatherBuyer(
+  tx: Transaction,
+  input: { orgId: string; leadId: string; toUserId: string },
+): Promise<void> {
+  await moveBuyers(
+    tx,
+    await buyerRows(tx, input.orgId, { leadId: input.leadId }),
+    input.toUserId,
+  );
+}
+
+/**
+ * Transfer a listing to another active member, with its videos and the previous
+ * owner's buyers on it: both their thread and their lead, so the new agent's
+ * assistant and alerts answer for them. A buyer a teammate holds stays with
+ * them, and a booked visit stays with the agent whose calendar it is on.
  */
 export async function reassignListing(input: {
   orgId: string;
   listingId: string;
   toUserId: string;
-}): Promise<{ skippedConversations: number }> {
-  return db.transaction(async (tx) => {
+}): Promise<void> {
+  await db.transaction(async (tx) => {
     const [snapshot] = await tx
       .select({ userId: listings.userId })
       .from(listings)
@@ -135,23 +313,11 @@ export async function reassignListing(input: {
         and(eq(listings.id, input.listingId), eq(listings.orgId, input.orgId)),
       );
     if (!snapshot) throw new OrgError("listing not found", "not_found");
-    await lockWorkspaceTransitions(tx, [snapshot.userId, input.toUserId]);
-    await lockUsers(tx, [snapshot.userId, input.toUserId]);
+    const prevOwner = snapshot.userId;
+    await lockWorkspaceTransitions(tx, [prevOwner, input.toUserId]);
+    await lockBuyers(tx, { orgId: input.orgId, userId: input.toUserId });
+    await lockUsers(tx, [prevOwner, input.toUserId]);
     await assertActiveMember(tx, input.orgId, input.toUserId);
-    const [l] = await tx
-      .select({ userId: listings.userId })
-      .from(listings)
-      .where(
-        and(eq(listings.id, input.listingId), eq(listings.orgId, input.orgId)),
-      )
-      .for("update");
-    if (!l || l.userId !== snapshot.userId) {
-      throw new OrgError(
-        "listing assignment changed during reassignment",
-        "reassignment_conflict",
-      );
-    }
-    const prevOwner = l.userId;
     const changedListings = await tx
       .update(listings)
       .set({ userId: input.toUserId, updatedAt: new Date() })
@@ -169,202 +335,58 @@ export async function reassignListing(input: {
         "reassignment_conflict",
       );
     }
+    if (prevOwner === input.toUserId) return;
 
-    if (prevOwner === input.toUserId) return { skippedConversations: 0 };
-
-    // Conversations tied to this listing owned by the previous owner.
-    const convRows = await tx
-      .select({ buyerJid: conversations.buyerJid })
-      .from(conversations)
+    await tx
+      .update(videos)
+      .set({ userId: input.toUserId })
       .where(
         and(
-          eq(conversations.listingId, input.listingId),
-          eq(conversations.orgId, input.orgId),
-          eq(conversations.userId, prevOwner),
+          eq(videos.listingId, input.listingId),
+          eq(videos.orgId, input.orgId),
+          eq(videos.userId, prevOwner),
         ),
       );
-    const buyerJids = convRows.map((r) => r.buyerJid);
-    let skippedConversations = 0;
-    if (buyerJids.length > 0) {
-      const targetRows = await tx
-        .select({ buyerJid: conversations.buyerJid })
-        .from(conversations)
-        .where(
-          and(
-            eq(conversations.userId, input.toUserId),
-            eq(conversations.orgId, input.orgId),
-            inArray(conversations.buyerJid, buyerJids),
-          ),
-        );
-      const collisions = new Set(targetRows.map((r) => r.buyerJid));
-      skippedConversations = collisions.size;
-
-      const movable = buyerJids.filter((j) => !collisions.has(j));
-      if (movable.length > 0) {
-        const changedConversations = await tx
-          .update(conversations)
-          .set({ userId: input.toUserId })
-          .where(
-            and(
-              eq(conversations.listingId, input.listingId),
-              eq(conversations.orgId, input.orgId),
-              eq(conversations.userId, prevOwner),
-              inArray(conversations.buyerJid, movable),
-            ),
-          )
-          .returning({ id: conversations.id });
-        if (changedConversations.length !== movable.length) {
-          throw new OrgError(
-            "listing conversations changed during reassignment",
-            "reassignment_conflict",
-          );
-        }
-      }
-    }
-    return { skippedConversations };
+    await moveBuyers(
+      tx,
+      await buyerRows(tx, input.orgId, {
+        listingId: input.listingId,
+        userId: prevOwner,
+      }),
+      input.toUserId,
+    );
   });
 }
 
 /**
- * Hand a buyer (lead + its conversation) to another active member. The pair
- * moves ATOMICALLY: if EITHER the lead or its linked conversation collides
- * with the target's UNIQUE (user_id, buyer_jid), BOTH stay with the original
- * owner (and both are counted as skipped). Moving just one half would leave
- * lead.user_id diverging from its conversation's owner — the AI assistant of
- * one agent handling a thread whose lead belongs to another.
+ * Hand a buyer to another active member: the lead, every thread of theirs and
+ * the leads merged into it move together. Half a buyer would have one agent's
+ * assistant answering in a thread whose lead belongs to another.
  */
 export async function reassignLead(input: {
   orgId: string;
   leadId: string;
   toUserId: string;
-}): Promise<{ skippedLeads: number; skippedConversations: number }> {
-  return db.transaction(async (tx) => {
+}): Promise<void> {
+  await db.transaction(async (tx) => {
     const [snapshot] = await tx
       .select({ userId: leads.userId })
       .from(leads)
       .where(and(eq(leads.id, input.leadId), eq(leads.orgId, input.orgId)));
     if (!snapshot) throw new OrgError("lead not found", "not_found");
     await lockWorkspaceTransitions(tx, [snapshot.userId, input.toUserId]);
+    await lockBuyers(tx, { orgId: input.orgId, userId: input.toUserId });
     await lockUsers(tx, [snapshot.userId, input.toUserId]);
     await assertActiveMember(tx, input.orgId, input.toUserId);
-    const [lead] = await tx
-      .select({
-        userId: leads.userId,
-        buyerJid: leads.buyerJid,
-        conversationId: leads.conversationId,
-      })
-      .from(leads)
-      .where(
-        and(
-          eq(leads.id, input.leadId),
-          eq(leads.orgId, input.orgId),
-          eq(leads.userId, snapshot.userId),
-        ),
-      );
-    if (!lead) {
+    const rows = await buyerRows(tx, input.orgId, { leadId: input.leadId });
+    const lead = rows.leads.find((row) => row.id === input.leadId);
+    if (lead?.userId !== snapshot.userId) {
       throw new OrgError(
         "lead assignment changed during reassignment",
         "reassignment_conflict",
       );
     }
-
-    if (lead.userId === input.toUserId) {
-      return { skippedLeads: 0, skippedConversations: 0 };
-    }
-
-    // Collision checks for BOTH halves before moving EITHER.
-    const [leadCollision] = await tx
-      .select({ id: leads.id })
-      .from(leads)
-      .where(
-        and(
-          eq(leads.userId, input.toUserId),
-          eq(leads.orgId, input.orgId),
-          eq(leads.buyerJid, lead.buyerJid),
-        ),
-      );
-
-    let conv: { id: string; buyerJid: string } | null = null;
-    let convCollision = false;
-    if (lead.conversationId) {
-      const [c] = await tx
-        .select({ id: conversations.id, buyerJid: conversations.buyerJid })
-        .from(conversations)
-        .where(
-          and(
-            eq(conversations.id, lead.conversationId),
-            eq(conversations.orgId, input.orgId),
-            eq(conversations.userId, lead.userId),
-          ),
-        );
-      conv = c ?? null;
-      if (!conv) {
-        throw new OrgError(
-          "linked conversation changed during reassignment",
-          "reassignment_conflict",
-        );
-      }
-      if (conv) {
-        const [cc] = await tx
-          .select({ id: conversations.id })
-          .from(conversations)
-          .where(
-            and(
-              eq(conversations.userId, input.toUserId),
-              eq(conversations.orgId, input.orgId),
-              eq(conversations.buyerJid, conv.buyerJid),
-            ),
-          );
-        convCollision = !!cc;
-      }
-    }
-
-    // Either half collides → the whole pair stays put.
-    if (leadCollision || convCollision) {
-      return { skippedLeads: 1, skippedConversations: conv ? 1 : 0 };
-    }
-
-    if (conv) {
-      const changedConversations = await tx
-        .update(conversations)
-        .set({ userId: input.toUserId })
-        .where(
-          and(
-            eq(conversations.id, conv.id),
-            eq(conversations.orgId, input.orgId),
-            eq(conversations.userId, lead.userId),
-          ),
-        )
-        .returning({ id: conversations.id });
-      if (changedConversations.length !== 1) {
-        throw new OrgError(
-          "linked conversation changed during reassignment",
-          "reassignment_conflict",
-        );
-      }
-    }
-    const changedLeads = await tx
-      .update(leads)
-      .set({ userId: input.toUserId })
-      .where(
-        and(
-          eq(leads.id, input.leadId),
-          eq(leads.orgId, input.orgId),
-          eq(leads.userId, lead.userId),
-          eq(leads.buyerJid, lead.buyerJid),
-          lead.conversationId
-            ? eq(leads.conversationId, lead.conversationId)
-            : isNull(leads.conversationId),
-        ),
-      )
-      .returning({ id: leads.id });
-    if (changedLeads.length !== 1) {
-      throw new OrgError(
-        "lead assignment changed during reassignment",
-        "reassignment_conflict",
-      );
-    }
-    return { skippedLeads: 0, skippedConversations: 0 };
+    await moveBuyers(tx, rows, input.toUserId);
   });
 }
 
@@ -399,6 +421,8 @@ export interface ReassignAllResult {
   marketingGenerationLocks: number;
   skippedConversations: number;
   skippedLeads: number;
+  /** Visits that clashed with the target's calendar. Their buyers must hear. */
+  cancelledViewingIds: string[];
 }
 
 interface ReassignAllInput {
@@ -406,8 +430,6 @@ interface ReassignAllInput {
   fromUserId: string;
   toUserId: string;
 }
-
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 async function reassignAllFromAgentInTransaction(
   tx: Transaction,
@@ -422,6 +444,7 @@ async function reassignAllFromAgentInTransaction(
   }
   if (!usersAlreadyLocked) {
     await lockWorkspaceTransitions(tx, [input.fromUserId, input.toUserId]);
+    await lockBuyers(tx, { orgId: input.orgId, userId: input.toUserId });
     await lockUsers(tx, [input.fromUserId, input.toUserId]);
   }
   await assertActiveMember(tx, input.orgId, input.toUserId);
@@ -574,7 +597,7 @@ async function reassignAllFromAgentInTransaction(
     .returning({ id: listingImports.id });
   // The booking exclusion is global per human calendar, not per workspace.
   // Within this Team, a confirmed source booking beats a target pending hold.
-  await tx.execute(sql`
+  const cancelledForSource = await tx.execute<{ id: string }>(sql`
       UPDATE viewings target
       SET status = 'cancelled',
           decided_at = now(),
@@ -591,11 +614,12 @@ async function reassignAllFromAgentInTransaction(
             AND tstzrange(source.start_at, source.end_at) &&
                 tstzrange(target.start_at, target.end_at)
         )
+      RETURNING target.id
     `);
   // Any remaining target booking wins. This deliberately includes Personal
   // and other-Team target rows because the DB exclusion is global, while only
   // the source row in the requested Team is cancelled.
-  await tx.execute(sql`
+  const cancelledForTarget = await tx.execute<{ id: string }>(sql`
       UPDATE viewings source
       SET status = 'cancelled',
           decided_at = now(),
@@ -611,6 +635,7 @@ async function reassignAllFromAgentInTransaction(
             AND tstzrange(source.start_at, source.end_at) &&
                 tstzrange(target.start_at, target.end_at)
         )
+      RETURNING source.id
     `);
   const movedViewings = await tx
     .update(viewings)
@@ -621,7 +646,22 @@ async function reassignAllFromAgentInTransaction(
         eq(viewings.userId, input.fromUserId),
       ),
     )
-    .returning({ id: viewings.id });
+    .returning({
+      id: viewings.id,
+      status: viewings.status,
+      startAt: viewings.startAt,
+    });
+  // Out of the old agent's calendar and into the new one's.
+  const now = new Date();
+  for (const visit of movedViewings) {
+    if (visit.startAt < now) continue;
+    if (visit.status !== "pending" && visit.status !== "confirmed") continue;
+    await insertOutbox(tx, {
+      topic: "calendar-event-sync",
+      dedupeKey: `calendar-event-sync_${visit.id}_moved_${now.getTime()}`,
+      payload: { viewingId: visit.id },
+    });
+  }
   const movedMarketingPosts = await tx
     .update(marketingPosts)
     .set({ userId: input.toUserId })
@@ -729,6 +769,9 @@ async function reassignAllFromAgentInTransaction(
     marketingGenerationLocks: resolvedGenerationLocks.length,
     skippedConversations,
     skippedLeads,
+    cancelledViewingIds: [...cancelledForSource, ...cancelledForTarget].map(
+      (viewing) => viewing.id,
+    ),
   };
 }
 
@@ -748,6 +791,11 @@ export async function offboardOrganizationMember(input: {
   memberUserId: string;
   actorUserId: string;
   targetUserId?: string | null;
+  /** Tells the buyers of visits the hand-over cancelled, in the same transaction. */
+  onViewingsCancelled?: (
+    cancelled: Viewing[],
+    executor: Transaction,
+  ) => Promise<void>;
 }): Promise<{ reassigned: ReassignAllResult | null }> {
   await reapWorkspaceMutationFence(input.memberUserId);
   const [ownerSnapshot] = await db
@@ -767,6 +815,7 @@ export async function offboardOrganizationMember(input: {
     ];
     await lockWorkspaceTransitions(tx, userIds);
     await assertNoOpenWorkspaceMutation(tx, input.memberUserId);
+    await lockBuyers(tx, { orgId: input.orgId, userId: input.memberUserId });
     await lockUsers(tx, userIds);
 
     const [org] = await tx
@@ -881,6 +930,20 @@ export async function offboardOrganizationMember(input: {
           true,
         )
       : null;
+    if (reassigned && reassigned.cancelledViewingIds.length > 0) {
+      await input.onViewingsCancelled?.(
+        await tx
+          .select()
+          .from(viewings)
+          .where(
+            and(
+              inArray(viewings.id, reassigned.cancelledViewingIds),
+              gte(viewings.startAt, new Date()),
+            ),
+          ),
+        tx,
+      );
+    }
     await tx
       .delete(marketingGenerationLocks)
       .where(

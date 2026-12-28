@@ -8,7 +8,7 @@ import {
   useState,
   useTransition,
 } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { DragEndEvent } from "@dnd-kit/core";
 import { CircleNotch } from "@phosphor-icons/react";
 import { attachPortalPhotos } from "./attach-portal-photos";
@@ -25,6 +25,7 @@ import {
   type PortalLinkPasteLabels,
 } from "@/components/listings/portal-link-paste";
 import { APP_CARD, APP_EYEBROW } from "@/components/app-chrome";
+import { PHOTO_ACCEPT, photoFileContentType } from "@/lib/upload-policy";
 
 const MAX_FILE_MB = 20;
 const MAX_FILES_PER_BATCH = 20;
@@ -73,6 +74,7 @@ export interface MediaManagerLabels extends EditorLabels {
   deleteConfirm: string;
   // Sentinel templates resolved client-side.
   fileTooLargeTemplate: string;
+  unsupportedTypeTemplate: string;
   tooManyAtOnce: string;
   uploadUrlFailed: string;
   r2UploadFailedTemplate: string;
@@ -142,6 +144,8 @@ export function MediaManager({
   const [busyPreset, setBusyPreset] = useState<string | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [, startTransition] = useTransition();
+  // The publish button above depends on which photos the listing has.
+  const router = useRouter();
 
   function showError(text: string, opts?: { billing?: boolean }) {
     setErr(text);
@@ -231,6 +235,7 @@ export function MediaManager({
       const url = new URL(window.location.href);
       url.searchParams.delete("photoImportId");
       window.history.replaceState(null, "", url);
+      router.refresh();
     })();
     return () => {
       cancelled = true;
@@ -253,15 +258,23 @@ export function MediaManager({
       showError(labels.fileTooLargeTemplate.replace("__NAME__", oversize.name));
       return;
     }
+    const unsupported = arr.find((f) => !photoFileContentType(f));
+    if (unsupported) {
+      showError(
+        labels.unsupportedTypeTemplate.replace("__NAME__", unsupported.name),
+      );
+      return;
+    }
     setUploading(true);
     try {
       for (const file of arr) {
+        const contentType = photoFileContentType(file)!;
         const presign = await fetchOrFail("/api/upload-url", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             filename: file.name,
-            contentType: file.type || "image/jpeg",
+            contentType,
             sizeBytes: file.size,
           }),
         });
@@ -276,7 +289,7 @@ export function MediaManager({
         };
         const put = await fetchOrFail(url, {
           method: "PUT",
-          headers: { "content-type": file.type || "image/jpeg" },
+          headers: { "content-type": contentType },
           body: file,
         });
         if (!put.ok) {
@@ -299,6 +312,7 @@ export function MediaManager({
         }
       }
       await fetchPhotos(false);
+      router.refresh();
     } finally {
       setUploading(false);
     }
@@ -322,6 +336,8 @@ export function MediaManager({
         // Say WHY the optimistic flip is being undone before refetching.
         showError(await messageForResponse(res, labels.visibilityError));
         await fetchPhotos(false);
+      } else {
+        router.refresh();
       }
     });
   }
@@ -344,6 +360,8 @@ export function MediaManager({
       if (!res.ok) {
         showError(await messageForResponse(res, labels.deleteError));
         await fetchPhotos(false); // restore the optimistically removed photo
+      } else {
+        router.refresh();
       }
     });
   }
@@ -624,7 +642,7 @@ export function MediaManager({
               <input
                 ref={uploadInputRef}
                 type="file"
-                accept="image/*"
+                accept={PHOTO_ACCEPT}
                 multiple
                 className="sr-only"
                 onChange={(e) => {

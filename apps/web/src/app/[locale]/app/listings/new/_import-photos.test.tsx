@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { ImportPhotosWait, useImportPhotosWait } from '../_import-photos-wait';
 import { ImportPhotos } from './_import-photos';
 
 // next/image pulls in the Next image loader machinery; for this unit we only
@@ -72,4 +73,24 @@ describe('ImportPhotos — hydrate on mount', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(container.querySelector('section')).toBeNull();
   });
+});
+
+it.each([
+  ['downloading', true],
+  ['done', false],
+])('holds the form back while photos are %s: %s', async (photoStatus, waiting) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ photoStatus, total: 3, downloaded: 1, photos: [] }),
+  }));
+  const Form = () => <button disabled={useImportPhotosWait().waiting}>Create</button>;
+  render(
+    <ImportPhotosWait>
+      <ImportPhotos importId="imp-1" initialPhotoStatus="downloading" labels={LABELS} />
+      <Form />
+    </ImportPhotosWait>,
+  );
+  await waitFor(() =>
+    expect(screen.getByRole<HTMLButtonElement>('button').disabled).toBe(waiting),
+  );
 });

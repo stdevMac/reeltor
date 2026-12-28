@@ -11,6 +11,7 @@ const ALL_CODES: StudioErrorCode[] = [
   "listing_not_found",
   "photo_not_found",
   "no_photo",
+  "no_public_photo",
   "missing_required_field",
   "invalid_template",
   "invalid_aspect",

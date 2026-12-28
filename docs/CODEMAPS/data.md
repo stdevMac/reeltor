@@ -5,12 +5,14 @@
 Drizzle ORM + PostgreSQL 16. Single source of truth:
 `packages/db/src/schema.ts` and hand-written SQL migrations under
 `packages/db/migrations/` starting from the clean genesis baseline
-`0001_init.sql`.
+`0001_init.sql`. `0002_listing_title_and_area.sql` adds `listings.title` and
+turns `listings.m2` / `m2_covered` into decimals.
 
 ## Migration Policy
 
 - Migrations run via `packages/db/src/migrate.ts` (`up` | `status`), tracked in
   `_migrations` with fail-closed lock (`5s`) and statement (`600s`) timeouts.
+  A session advisory lock makes a second runner wait for the first.
 - **Never** run `pnpm db:generate` or `pnpm db:push` against production:
   Drizzle cannot express `btree_gist`, `pg_trgm`, `viewings_no_overlap`, or
   custom SQL triggers and would silently drop them.
@@ -40,6 +42,9 @@ Drizzle ORM + PostgreSQL 16. Single source of truth:
 - `instance_settings` — Key/value runtime configuration store. Secret values are
   encrypted at rest with **AES-256-GCM** (`packages/db/src/secret-crypto.ts`),
   keyed from `APP_ENCRYPTION_KEY` or HKDF-SHA256(`AUTH_SECRET`).
+  `deploy/backup/backup.sh` keeps the time of the last good backup in the
+  `system.backup_heartbeat` row, for the Ops page and the stale-backup alert. The worker notes the
+  one-time photo clean-up in `system.photo_location_cleanup`.
 - `admin_audit_log` — Immutable log of admin actions and setting changes.
 
 ### Brokerage Teams & Optional Soft Quotas
@@ -50,11 +55,17 @@ Drizzle ORM + PostgreSQL 16. Single source of truth:
   authenticated workspace + size/MIME bounds).
 - `usage_counters` — Lightweight atomic daily/monthly usage counters replacing
   the legacy credit ledger so operators can cap their own AI/import usage.
+  `countMemberUsage` counts videos, AI replies (`message`) and photo edits of each
+  member against their `monthly_*_cap`; `returnMemberUsage` gives a failed one back.
+- `org_members.accepting_leads` — paused members. The `lead-claim` sweep hands their
+  new buyers on (`passOnLeadsOfPausedMembers`), then tells the owner about unclaimed ones.
 
 ### Listings, Imports & Media
 - `agent_profile` — Public storefront bio, slug, branding, market, locale, contact.
 - `listings`, `listing_photos`, `listing_events`, `owner_reports`,
-  `portal_feed_pulls`.
+  `portal_feed_pulls`. `listings.title` is the agent's own name for a listing and
+  never leaves the dashboard; sizes are m² with two decimals, enough to return
+  the exact ft² an agent typed.
 - `listing_imports`, `listing_import_batches`, `listing_import_batch_items`.
 - `videos`, `job_steps`, `video_events`, `job_outbox` (`SKIP LOCKED`
   transactional outbox), `media_ai_disclosures`, `photo_classification_usage`.

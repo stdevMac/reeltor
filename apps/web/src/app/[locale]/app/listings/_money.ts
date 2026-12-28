@@ -5,6 +5,7 @@
 // 'use server' module to be an async function. These helpers are synchronous
 // and exported so they can be unit-tested directly, so they belong here.
 
+import { parseAmount } from '@/lib/typed-amount';
 import { getMarketProfile, type MarketCode } from '@reeltor/listings';
 
 export type ParsedFee = {
@@ -14,14 +15,16 @@ export type ParsedFee = {
   cadence: 'monthly' | 'annual';
 };
 
-/** Convert a whole-unit string ("1200") to integer cents (120000). */
+/** Convert a typed amount ("1200", "1.200") to integer cents (120000). */
 export function wholeUnitsToCents(s: string | null): number | null {
   if (s == null) return null;
-  const t = s.trim();
-  if (t === '') return null;
-  if (!/^\d*\.?\d*$/.test(t)) return null;
-  const n = Number(t);
+  const n = parseAmount(s);
   return Number.isFinite(n) ? Math.round(n * 100) : null;
+}
+
+/** The price field. NaN, which the schema refuses, when it cannot be read. */
+export function priceToCents(s: string | null): number | null {
+  return s?.trim() ? (wholeUnitsToCents(s) ?? NaN) : null;
 }
 
 /**
@@ -35,6 +38,13 @@ export function nonNegativeInt(s: string | null): number | null {
   if (!/^\d+$/.test(t)) return null;
   const n = Number(t);
   return Number.isFinite(n) ? n : null;
+}
+
+/** Baths, which also come in halves. NaN, which the schema refuses, for anything else. */
+export function halfSteps(s: FormDataEntryValue | null): number | null {
+  const t = typeof s === 'string' ? s.trim() : '';
+  if (t === '') return null;
+  return /^\d+(?:[.,][05])?$/.test(t) ? Number(t.replace(',', '.')) : NaN;
 }
 
 /** Parse per-market fee inputs from FormData, dropping lines with no amount. */

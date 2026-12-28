@@ -1,3 +1,4 @@
+import { publicFacts } from '@/lib/public-facts';
 import 'server-only';
 
 import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm';
@@ -11,11 +12,16 @@ import {
   resolveWorkspaceScope,
   videos,
 } from '@reeltor/db';
-import { listListingsForAgent, listListingsForUsers } from '@reeltor/listings';
+import {
+  getAgentProfileByUserId,
+  listListingsForAgent,
+  listListingsForUsers,
+} from '@reeltor/listings';
 import {
   buildMarketingOpportunities,
   type MarketingOpportunityType,
 } from './opportunities';
+import { listingLabel } from '../listing-label';
 import { assetProxyUrl, listingPhotoProxyUrl } from './share';
 import { campaignFromGenerationMeta } from './campaign';
 import { loadSamplePreview } from '../sample-preview';
@@ -47,13 +53,16 @@ function copyPackFromGenerationMeta(
 
 export async function loadMarketingPageData(userId: string, locale: string) {
   const scope = await resolveWorkspaceScope(userId);
+  // A post can only be made for your own listing, so teammates' listings are not
+  // offered. Viewers make nothing; they see the team's marketing as it stands.
   const loadAggregateListings =
-    scope.kind === 'organization' && scope.role !== 'agent';
+    scope.kind === 'organization' && scope.role === 'viewer';
   const [
     actorListings,
     aggregateListings,
     sampleRows,
     posts,
+    profile,
   ] = await Promise.all([
     listListingsForAgent(userId),
     loadAggregateListings
@@ -71,12 +80,13 @@ export async function loadMarketingPageData(userId: string, locale: string) {
         ),
       ),
     listMarketingPostPackagesForAgent(userId),
+    getAgentProfileByUserId(userId),
   ]);
   const postCredits = 999;
   // No ledger here: 0 only means a generative finish cannot run at all.
   const touchupCredits = (await generativeTouchupAvailable()) ? 999 : 0;
   const listings =
-    scope.kind === 'organization' && scope.role !== 'agent'
+    loadAggregateListings
       ? [
           ...aggregateListings,
           ...actorListings.filter((listing) => listing.isSample),
@@ -100,6 +110,7 @@ export async function loadMarketingPageData(userId: string, locale: string) {
             id: listingPhotos.id,
             listingId: listingPhotos.listingId,
             touchedUpR2Key: listingPhotos.touchedUpR2Key,
+            isPublic: listingPhotos.isPublic,
           })
           .from(listingPhotos)
           .where(inArray(listingPhotos.listingId, listingIds))
@@ -145,7 +156,12 @@ export async function loadMarketingPageData(userId: string, locale: string) {
     string,
     Array<{ id: string; touchedUpR2Key: string | null }>
   >();
+  const hiddenPhotoListingIds = new Set<string>();
   for (const photo of photos) {
+    if (!photo.isPublic) {
+      hiddenPhotoListingIds.add(photo.listingId);
+      continue;
+    }
     const bucket = photosByListing.get(photo.listingId) ?? [];
     bucket.push(photo);
     photosByListing.set(photo.listingId, bucket);
@@ -196,12 +212,14 @@ export async function loadMarketingPageData(userId: string, locale: string) {
       const flags = photoFlagsByListing.get(listing.id);
       return {
         id: listing.id,
-        label: listing.addressPublicPart ?? listing.addressFull ?? listing.slug,
+        label: listingLabel(listing) ?? listing.slug,
         status: listing.status,
         hasPhotos: flags?.hasPhotos ?? false,
         hasTouchedUpPhoto: flags?.hasTouchedUpPhoto ?? false,
         hasReadyVideo: readyVideoListingIds.has(listing.id),
         priceCents: listing.priceCents,
+        operationType: publicFacts(listing).operationType,
+        market: listing.market ?? profile?.market,
         previousPriceCents: (() => {
           const priceDrop = priceDropByListing.get(listing.id);
           return priceDrop && priceDrop.priceCents === listing.priceCents
@@ -231,11 +249,14 @@ export async function loadMarketingPageData(userId: string, locale: string) {
   return {
     postCredits,
     touchupCredits,
+    /** A manager sees the team everywhere else, so the page says why not here. */
+    ownListingsOnly:
+      scope.kind === 'organization' && scope.role === 'manager',
     samplePreview,
     opportunities,
     listings: realListings.map((listing) => ({
       id: listing.id,
-      label: listing.addressPublicPart ?? listing.addressFull ?? listing.slug,
+      label: listingLabel(listing) ?? listing.slug,
       priceCents: listing.priceCents?.toString() ?? null,
       currency: listing.currency,
       status: listing.status,
@@ -244,6 +265,9 @@ export async function loadMarketingPageData(userId: string, locale: string) {
         url: listingPhotoProxyUrl(photo.id),
         isTouchedUp: Boolean(photo.touchedUpR2Key),
       })),
+      allPhotosHidden:
+        hiddenPhotoListingIds.has(listing.id) &&
+        !photosByListing.has(listing.id),
     })),
     posts: marketingPosts
       .filter((post) => post.status !== 'archived')

@@ -11,7 +11,7 @@ vi.mock('@reeltor/db', async () => {
   const rowFor = (table: any) => {
     if (table === actual.users) return [owner];
     if (table === actual.conversations) return [{ buyerLocale: 'pt-BR' }];
-    if (table === actual.listings) return [{ label: 'Palermo 1200' }];
+    if (table === actual.listings) return [{ addressPublicPart: 'Palermo 1200' }];
     return [{ timezone: 'UTC' }];
   };
   const tx = {

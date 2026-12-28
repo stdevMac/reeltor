@@ -34,6 +34,7 @@
     "geist": "^1.7.1",
     "ioredis": "^5.11.1",
     "leaflet": "^1.9.4",
+    "libphonenumber-js": "1.13.19",
     "next": "^15.5.31",
     "next-auth": "5.0.0-beta.32",
     "next-intl": "^4.13.0",

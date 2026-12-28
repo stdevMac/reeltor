@@ -1,7 +1,13 @@
 import { timingSafeEqual } from 'node:crypto';
 import {
-  DeliveryUnknownError,
-  jidToE164,
+  answerFailure,
+  foreignAddress,
+  NotSentError,
+  requestFailure,
+  retryRateLimited,
+  whatsappNumber,
+} from '../send-failure';
+import {
   type DownloadedMedia,
   type InboundWireMessage,
   type OutboundTextReceipt,
@@ -127,12 +133,28 @@ export function parseEvolutionWebhook(payload: unknown): ParsedEvolutionWebhook 
     if (!digits) {
       return { kind: 'ignored', instance, rawEvent: root.event ?? null };
     }
-    const msgObj = (data.message ?? {}) as Record<string, unknown>;
-    const extText = msgObj.extendedTextMessage as { text?: string; contextInfo?: { stanzaId?: string } } | undefined;
+    const rawMessage = (data.message ?? {}) as Record<string, unknown>;
+    // Disappearing messages and captioned documents arrive one level deeper.
+    const wrapper = (rawMessage.ephemeralMessage ??
+      rawMessage.documentWithCaptionMessage) as
+      | { message?: Record<string, unknown> }
+      | undefined;
+    const msgObj = wrapper?.message ?? rawMessage;
+    const extText = msgObj.extendedTextMessage as { text?: string } | undefined;
     const imgMsg = msgObj.imageMessage as { caption?: string; mimetype?: string } | undefined;
     const audMsg = msgObj.audioMessage as { mimetype?: string } | undefined;
     const vidMsg = msgObj.videoMessage as { caption?: string; mimetype?: string } | undefined;
     const docMsg = msgObj.documentMessage as { caption?: string; mimetype?: string; fileName?: string } | undefined;
+
+    // The agent can answer an alert with a voice note or a photo, not only text.
+    const quotedMessageId =
+      [data, extText, imgMsg, audMsg, vidMsg, docMsg]
+        .map(
+          (part) =>
+            (part as { contextInfo?: { stanzaId?: string } | null } | undefined)
+              ?.contextInfo?.stanzaId,
+        )
+        .find(Boolean) ?? null;
 
     // Message `url`s point at end-to-end encrypted blobs and are written by the
     // sender's client, so never fetch them: downloadMedia() asks Evolution.
@@ -204,7 +226,7 @@ export function parseEvolutionWebhook(payload: unknown): ParsedEvolutionWebhook 
         fromName: typeof data.pushName === 'string' ? data.pushName : null,
         text,
         providerMessageId: key.id ?? null,
-        quotedMessageId: extText?.contextInfo?.stanzaId ?? null,
+        quotedMessageId,
         nonTextKind,
         timestampMs,
         media,
@@ -214,6 +236,18 @@ export function parseEvolutionWebhook(payload: unknown): ParsedEvolutionWebhook 
   }
 
   return { kind: 'ignored', instance: instance || null, rawEvent: root.event ?? null };
+}
+
+interface EvolutionInstance {
+  base64?: string;
+  code?: string;
+  qrcode?: { base64?: string; code?: string };
+  instance?: { state?: string; status?: string };
+}
+
+/** `/instance/create` nests the code under `qrcode`; `/instance/connect` does not. */
+function qrOf(i: EvolutionInstance): string | undefined {
+  return i.base64 || i.code || i.qrcode?.base64 || i.qrcode?.code || undefined;
 }
 
 export interface EvolutionTransportOptions extends WebhookBusTransportOptions {
@@ -271,47 +305,50 @@ export class EvolutionTransport extends WebhookBusTransport {
         signal: AbortSignal.timeout(this.timeoutMs),
       });
     } catch (err) {
-      const name = err && typeof err === 'object' ? (err as { name?: string }).name : '';
-      if (name === 'TimeoutError' || name === 'AbortError') {
-        throw new DeliveryUnknownError(
-          `Evolution API ${path} timed out`,
-          'evolution_timeout',
-        );
-      }
-      throw err;
+      throw requestFailure('evolution', `Evolution API ${path}`, err);
     }
 
     const json = (await res.json().catch(() => null)) as T | null;
     if (!res.ok) {
-      const detail =
-        json && typeof json === 'object' && 'message' in (json as Record<string, unknown>)
-          ? String((json as Record<string, unknown>).message)
-          : `HTTP ${res.status}`;
-      throw new Error(`Evolution API ${path} failed (${res.status}): ${detail}`);
+      const said = json as {
+        message?: unknown;
+        response?: { message?: unknown };
+      } | null;
+      const detail = String(
+        said?.response?.message ?? said?.message ?? `HTTP ${res.status}`,
+      );
+      const message = `Evolution API ${path} failed (${res.status}): ${detail}`;
+      // What Evolution answers, as a 500, while no phone is linked.
+      if (/connection closed/i.test(JSON.stringify(json))) {
+        throw new NotSentError(message, { status: res.status });
+      }
+      throw answerFailure('evolution', message, { status: res.status });
     }
     return (json ?? {}) as T;
   }
 
-  /**
-   * Ensure the Evolution API instance exists, subscribe to inbound Redis bus,
-   * and request a QR code if not already connected.
-   */
+  /** Subscribe to the inbound Redis bus, and find out whether a phone is linked. */
   override async connect(): Promise<void> {
+    const instance = await this.openInstance();
+    // Only now: a subscription makes the webhook skip the durable backlog, so a
+    // sidecar that is still down must not leave one behind.
     this.connected = true;
     await this.subscriber.onInbound(this.userId, async (wire) => {
       if (!this.connected || wire.channel === 'telegram') return;
       await this.dispatchInbound(wire);
     });
+    await this.reportLink(instance);
+  }
 
+  async link(): Promise<void> {
+    await this.reportLink(await this.openInstance());
+  }
+
+  /** Ensure the instance exists; its answer has a QR code if no phone is linked. */
+  private async openInstance(): Promise<EvolutionInstance> {
     // Try connecting existing instance; if 404, create it with QR + webhook.
-    let qrPayload: {
-      base64?: string;
-      code?: string;
-      qrcode?: { base64?: string; code?: string };
-      instance?: { state?: string; status?: string };
-    } | null = null;
     try {
-      qrPayload = await this.request(
+      const instance = await this.request<EvolutionInstance>(
         'GET',
         `/instance/connect/${encodeURIComponent(this.instanceName)}`,
       );
@@ -329,8 +366,9 @@ export class EvolutionTransport extends WebhookBusTransport {
           );
         });
       }
+      return instance;
     } catch {
-      qrPayload = await this.request('POST', '/instance/create', {
+      return this.request('POST', '/instance/create', {
         instanceName: this.instanceName,
         qrcode: true,
         integration: 'WHATSAPP-BAILEYS',
@@ -342,20 +380,19 @@ export class EvolutionTransport extends WebhookBusTransport {
       });
     }
 
-    // `/instance/create` nests the code under `qrcode`; `/instance/connect` does not.
-    const qr =
-      qrPayload?.base64 ??
-      qrPayload?.code ??
-      qrPayload?.qrcode?.base64 ??
-      qrPayload?.qrcode?.code;
+  }
+
+  private async reportLink(instance: EvolutionInstance): Promise<void> {
+    const qr = qrOf(instance);
     const state = (
-      qrPayload?.instance?.state ?? qrPayload?.instance?.status
+      instance.instance?.state ?? instance.instance?.status
     )?.toLowerCase();
-    if (typeof qr === 'string' && qr.length > 0) {
+    if (qr) {
       await this.fireConnection({ state: 'connecting', qr });
       await this.fireEvent({ kind: 'qr', qr });
-    } else if (state !== undefined && state !== 'open') {
-      // Not paired yet: the QR arrives through the qrcode.updated webhook.
+    } else if (state !== 'open') {
+      // Not linked as far as we know: the QR, or the news that a phone is
+      // linked, arrives through the webhook.
       await this.fireConnection({ state: 'connecting' });
       await this.fireEvent({ kind: 'state', state: 'connecting' });
     } else {
@@ -373,6 +410,53 @@ export class EvolutionTransport extends WebhookBusTransport {
       base64: false,
       events: ['QRCODE_UPDATED', 'CONNECTION_UPDATE', 'MESSAGES_UPSERT'],
     };
+  }
+
+  /**
+   * Whether a phone is linked; null when the answer does not tell. Creates
+   * nothing. While the sidecar starts, the state of a linked phone looks like
+   * that of an unlinked one. `ask` also asks for a code to scan, which only an
+   * unlinked one gives, but that starts a new linking session.
+   */
+  async isLinked({ ask }: { ask: boolean }): Promise<boolean | null> {
+    const name = encodeURIComponent(this.instanceName);
+    const stateOf = (i: EvolutionInstance) =>
+      (i.instance?.state ?? i.instance?.status)?.toLowerCase();
+    let state: string | undefined;
+    try {
+      state = stateOf(await this.request('GET', `/instance/connectionState/${name}`));
+    } catch (err) {
+      const { status, message } = err as { status?: number; message?: string };
+      // A 404 can also come from a proxy in front of it.
+      if (status === 404 && /does not exist/i.test(message ?? '')) return false;
+      throw err;
+    }
+    if (state === 'open') return true;
+    if (!ask) return state === 'close' ? false : null;
+    const instance = await this.request<EvolutionInstance>(
+      'GET',
+      `/instance/connect/${name}`,
+    );
+    if (qrOf(instance)) return false;
+    return stateOf(instance) === 'open' ? true : null;
+  }
+
+  /** The number of the linked phone, for when the webhook did not name it. */
+  async linkedJid(): Promise<string | null> {
+    type Listed = {
+      name?: string;
+      ownerJid?: string | null;
+      // Evolution v1.
+      instance?: { instanceName?: string; owner?: string | null };
+    };
+    const found = await this.request<Listed[] | Listed>(
+      'GET',
+      `/instance/fetchInstances?instanceName=${encodeURIComponent(this.instanceName)}`,
+    );
+    const mine = [found]
+      .flat()
+      .find((i) => (i.name ?? i.instance?.instanceName) === this.instanceName);
+    return mine?.ownerJid ?? mine?.instance?.owner ?? null;
   }
 
   /** Request a fresh QR code directly from Evolution API. */
@@ -413,13 +497,17 @@ export class EvolutionTransport extends WebhookBusTransport {
     await this.close();
   }
 
+  private sendMessage(
+    path: string,
+    body: Record<string, unknown>,
+  ): Promise<{ key?: { id?: string } }> {
+    return retryRateLimited(() => this.request('POST', path, body));
+  }
+
   private toNumber(peerId: string): string {
-    const e164 = jidToE164(peerId) ?? peerId;
-    const digits = e164.replace(/\D/g, '');
-    if (digits.length < 8 || digits.length > 15) {
-      throw new Error(`EvolutionTransport: invalid recipient "${peerId}"`);
-    }
-    return digits;
+    const number = whatsappNumber(peerId);
+    if (!number) throw foreignAddress(this.kind);
+    return number;
   }
 
   async sendText(peerId: string, text: string): Promise<void> {
@@ -431,8 +519,7 @@ export class EvolutionTransport extends WebhookBusTransport {
     text: string,
   ): Promise<OutboundTextReceipt> {
     this.assertConnected('sendText');
-    const res = await this.request<{ key?: { id?: string } }>(
-      'POST',
+    const res = await this.sendMessage(
       `/message/sendText/${encodeURIComponent(this.instanceName)}`,
       {
         number: this.toNumber(peerId),
@@ -452,8 +539,7 @@ export class EvolutionTransport extends WebhookBusTransport {
     caption?: string,
   ): Promise<OutboundTextReceipt> {
     this.assertConnected('sendImage');
-    const res = await this.request<{ key?: { id?: string } }>(
-      'POST',
+    const res = await this.sendMessage(
       `/message/sendMedia/${encodeURIComponent(this.instanceName)}`,
       {
         number: this.toNumber(peerId),
@@ -474,8 +560,7 @@ export class EvolutionTransport extends WebhookBusTransport {
     link: string,
   ): Promise<OutboundTextReceipt> {
     this.assertConnected('sendAudio');
-    const res = await this.request<{ key?: { id?: string } }>(
-      'POST',
+    const res = await this.sendMessage(
       `/message/sendWhatsAppAudio/${encodeURIComponent(this.instanceName)}`,
       {
         number: this.toNumber(peerId),
@@ -487,8 +572,7 @@ export class EvolutionTransport extends WebhookBusTransport {
 
   async sendVideo(peerId: string, link: string, caption?: string): Promise<void> {
     this.assertConnected('sendVideo');
-    await this.request(
-      'POST',
+    await this.sendMessage(
       `/message/sendMedia/${encodeURIComponent(this.instanceName)}`,
       {
         number: this.toNumber(peerId),

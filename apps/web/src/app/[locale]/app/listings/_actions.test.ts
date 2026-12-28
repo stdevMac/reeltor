@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-import { wholeUnitsToCents, nonNegativeInt, parseFees } from './_money';
+import { halfSteps, priceToCents, wholeUnitsToCents, nonNegativeInt, parseFees } from './_money';
 
 // --- Mocks for the server-action tests (H7 ft²→m² conversion) ---
 const MOCK_LISTING_ID = '00000000-0000-4000-8000-000000000001';
@@ -15,6 +15,13 @@ const loadImportForUserMock = vi.hoisted(() => vi.fn());
 const attachCreatedListingPhotosMock = vi.hoisted(() => vi.fn());
 const headObjectMock = vi.hoisted(() => vi.fn());
 
+const publishListingMock = vi.hoisted(() => vi.fn());
+const refreshListingMatchesMock = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/listing-publish', () => ({ publishListing: publishListingMock }));
+vi.mock('@/lib/lead-match-refresh', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/lead-match-refresh')>()),
+  refreshListingMatches: refreshListingMatchesMock,
+}));
 vi.mock('@/lib/ensure-user', () => ({
   ensureUser: vi.fn().mockResolvedValue({ id: 'u1' }),
 }));
@@ -117,6 +124,8 @@ vi.mock('@reeltor/listings', async (importOriginal) => {
 });
 
 beforeEach(() => {
+  publishListingMock.mockReset().mockResolvedValue(true);
+  refreshListingMatchesMock.mockReset().mockResolvedValue(undefined);
   listingCapDecisionMock.mockReset();
   listingCapDecisionMock.mockReturnValue({ allowed: true });
   billedSeatsForUserMock.mockReset();
@@ -162,10 +171,18 @@ describe('listing money parsing', () => {
     expect(wholeUnitsToCents('1200.50')).toBe(120050);
     expect(wholeUnitsToCents('')).toBeNull();
   });
-  it('rejects hex, scientific notation, and locale-formatted input', () => {
+  it('reads thousands separators, and refuses a price it cannot read', () => {
+    expect(wholeUnitsToCents('1.200,50')).toBe(120050);
+    expect(priceToCents('250.000')).toBe(25_000_000);
+    expect(priceToCents(' ')).toBeNull();
+    expect(priceToCents('1.5M')).toBeNaN();
+  });
+  it('keeps half baths', () => {
+    expect(['2.5', '2,5', '3', '', '-1', '2.3'].map(halfSteps)).toEqual([2.5, 2.5, 3, null, NaN, NaN]);
+  });
+  it('rejects hex and scientific notation', () => {
     expect(wholeUnitsToCents('0x1F4')).toBeNull();
     expect(wholeUnitsToCents('1e5')).toBeNull();
-    expect(wholeUnitsToCents('1.200,50')).toBeNull();
   });
   it('nonNegativeInt accepts counts and rejects signed/scientific junk', () => {
     expect(nonNegativeInt('3')).toBe(3);
@@ -221,9 +238,8 @@ describe('listing area-unit conversion (H7)', () => {
       m2: number;
       m2Covered: number;
     };
-    // 800 / 10.7639104 = 74.32 → rounds to 74; 700 → 65
-    expect(data.m2).toBe(74);
-    expect(data.m2Covered).toBe(65);
+    expect(data.m2).toBe(74.32);
+    expect(data.m2Covered).toBe(65.03);
   });
 
   it('stores the raw value verbatim on a metric market (AR): 800 → 800 m²', async () => {
@@ -237,14 +253,55 @@ describe('listing area-unit conversion (H7)', () => {
     expect(data.m2Covered).toBe(700);
   });
 
-  it('round-trips: 800 ft² stored as ~74 m² displays back as ~800 ft²', async () => {
-    const { M2_TO_SQFT } = await import('@reeltor/listings');
-    const { createListingAction } = await import('./_actions');
-    await createListingAction('en', null, createForm('US'));
-    const data = createListing.mock.calls[0][1] as { m2: number };
-    const displayedSqft = Math.round(data.m2 * M2_TO_SQFT);
-    expect(displayedSqft).toBeGreaterThanOrEqual(790);
-    expect(displayedSqft).toBeLessThanOrEqual(810);
+  it.each(['create', 'edit'])('keeps the ft² the agent typed through %s', async (mode) => {
+    const { formatAreaUnit } = await import('@/lib/format-area');
+    const actions = await import('./_actions');
+    const form = createForm('US');
+    form.set('m2', '1650');
+    if (mode === 'create') await actions.createListingAction('en', null, form);
+    else await actions.updateListingAction('en', 'l1', form);
+    const data = (mode === 'create'
+      ? createListing.mock.calls[0][1]
+      : updateListing.mock.calls[0][2]) as { m2: number };
+    expect(formatAreaUnit(data.m2, 'sqft', 'en')).toBe('1,650 ft²');
+  });
+
+  it('saves an edited title and leaves it alone when the form has none', async () => {
+    const { updateListingAction } = await import('./_actions');
+    const form = createForm('AR');
+    form.set('title', '  Sunny flat  ');
+    await updateListingAction('en', 'l1', form);
+    expect(updateListing.mock.calls[0][2]).toMatchObject({ title: 'Sunny flat' });
+
+    form.delete('title');
+    await updateListingAction('en', 'l1', form);
+    expect(updateListing.mock.calls[1][2].title).toBeUndefined();
+  });
+
+  it('re-ranks leads only when an edit changes what the score reads', async () => {
+    const { updateListingAction } = await import('./_actions');
+    const form = createForm('AR');
+    form.set('currency', 'USD');
+    form.set('beds', '3');
+    const saved = {
+      id: 'l1',
+      status: 'draft',
+      isSample: false,
+      priceCents: null,
+      currency: 'USD',
+      beds: 3,
+      baths: null,
+      neighborhood: null,
+      addressPublicPart: null,
+      addressFull: '123 Main St',
+    };
+    getListingPrivateMock.mockResolvedValue(saved);
+    await updateListingAction('en', 'l1', form);
+    expect(refreshListingMatchesMock).not.toHaveBeenCalled();
+
+    form.set('beds', '2');
+    await updateListingAction('en', 'l1', form);
+    expect(refreshListingMatchesMock).toHaveBeenCalledWith('u1', 'l1');
   });
 
   it('rejects a foreign-namespace photoKey but keeps an own-namespace key (IDOR T3)', async () => {
@@ -333,15 +390,10 @@ describe('listing area-unit conversion (H7)', () => {
     form.append('photoKeys', 'uploads/u1/huge.jpg');
     form.append('photoIntentTokens', '11111111-1111-4111-8111-111111111111');
 
-    await createListingAction('en', null, form);
+    const refused = await createListingAction('en', null, form);
 
     expect(createListing).not.toHaveBeenCalled();
-    expect(redirect).toHaveBeenCalledWith(
-      expect.stringContaining('/en/app/listings/new?'),
-    );
-    expect(redirect).toHaveBeenCalledWith(
-      expect.stringContaining('error=file_too_large'),
-    );
+    expect(refused).toEqual({ error: 'file_too_large' });
   });
 
   it('converts ft²→m² on UPDATE for a sqft market too', async () => {
@@ -352,8 +404,8 @@ describe('listing area-unit conversion (H7)', () => {
       m2: number;
       m2Covered: number;
     };
-    expect(data.m2).toBe(74);
-    expect(data.m2Covered).toBe(65);
+    expect(data.m2).toBe(74.32);
+    expect(data.m2Covered).toBe(65.03);
   });
 
   it('refuses crafted updates to a sample listing', async () => {
@@ -470,7 +522,7 @@ describe('listing area-unit conversion (H7)', () => {
       fallbackStatus: 'draft',
     });
     expect(redirect).toHaveBeenLastCalledWith(
-      '/en/app/listings/l1?error=listing_limit_exceeded',
+      '/en/app/listings/l1?tab=details&error=listing_limit_exceeded',
     );
   });
 
@@ -521,42 +573,41 @@ describe('listing area-unit conversion (H7)', () => {
     expect(settleActiveListingSlotMock).not.toHaveBeenCalled();
   });
 
-  it('bounces canonical m² (not raw ft²) into the retry params on a validation error (US market)', async () => {
-    const { redirect } = await import('next/navigation');
-    vi.mocked(redirect).mockClear();
-    const { createListingAction } = await import('./_actions');
-    // Force a ZodError: a description over the 8000-char limit, US market, area in ft².
+  it.each([
+    ['active', 'sold', 1],
+    ['pending', 'sold', 1],
+    ['pending', 'rented', 1],
+    ['active', 'pending', 0],
+    ['sold', 'sold', 0],
+  ])('from %s to %s: calls off the visits %i time(s)', async (from, to, times) => {
+    const { cancelListingViewingsAndNotify } = await import('@/lib/cancel-listing-viewings');
+    vi.mocked(cancelListingViewingsAndNotify).mockClear();
+    getListingPrivateMock.mockResolvedValueOnce({ id: 'l1', status: from });
+    const { updateListingAction } = await import('./_actions');
     const form = createForm('US');
-    form.set('m2', '800'); // 800 ft²
-    form.set('m2Covered', '700'); // 700 ft²
-    form.set('descriptionLong', 'x'.repeat(8001));
-
-    await createListingAction('en', null, form);
-
-    // The validation bounce is the FIRST redirect (the mocked redirect doesn't
-    // throw, so control flow continues to the success redirect — match codebase
-    // convention of asserting on the bounce call rather than the total count).
-    const url = (redirect as unknown as { mock: { calls: string[][] } }).mock
-      .calls[0][0];
-    expect(url).toContain('/app/listings/new');
-    const params = new URLSearchParams(url.split('?')[1]);
-    expect(params.get('m2')).toBe('74'); // 800 / 10.7639 → 74 m², NOT 800
-    expect(params.get('m2Covered')).toBe('65'); // 700 → 65 m²
+    form.set('status', to);
+    await updateListingAction('en', 'l1', form);
+    expect(cancelListingViewingsAndNotify).toHaveBeenCalledTimes(times);
   });
 
-  it('passes isPublished=true when intent=publish and status=active', async () => {
+  it('publishes after the photos are attached when intent=publish and status=active', async () => {
     const { createListingAction } = await import('./_actions');
     const form = createForm('AR');
     form.set('status', 'active');
     form.set('intent', 'publish');
+    form.append('photoKeys', 'uploads/u1/own.jpg');
+    form.append('photoIntentTokens', '11111111-1111-4111-8111-111111111111');
     await createListingAction('es-AR', null, form);
-    expect(createListing).toHaveBeenCalledWith(
-      'u1',
-      expect.objectContaining({ status: 'active', isPublished: true }),
+    expect(publishListingMock).toHaveBeenCalledWith(MOCK_LISTING_ID);
+    expect(attachCreatedListingPhotosMock.mock.invocationCallOrder[0]).toBeLessThan(
+      publishListingMock.mock.invocationCallOrder[0]!,
     );
+    expect(refreshListingMatchesMock).toHaveBeenCalledWith('u1', MOCK_LISTING_ID, {
+      alert: true,
+    });
   });
 
-  it('passes isPublished=false when intent=draft', async () => {
+  it('saves a draft when intent=draft, whatever the status came as', async () => {
     const { createListingAction } = await import('./_actions');
     const form = createForm('AR');
     form.set('status', 'active');
@@ -564,12 +615,14 @@ describe('listing area-unit conversion (H7)', () => {
     await createListingAction('es-AR', null, form);
     expect(createListing).toHaveBeenCalledWith(
       'u1',
-      expect.objectContaining({ status: 'active', isPublished: false }),
+      expect.objectContaining({ status: 'draft', isPublished: false }),
     );
+    expect(publishListingMock).not.toHaveBeenCalled();
   });
 
   it('does not set isPublished=true when intent=publish but status=draft', async () => {
     const { createListingAction } = await import('./_actions');
+    createListing.mockResolvedValueOnce({ id: MOCK_LISTING_ID, orgId: null, status: 'draft' });
     const form = createForm('AR');
     form.set('status', 'draft');
     form.set('intent', 'publish');
@@ -578,28 +631,24 @@ describe('listing area-unit conversion (H7)', () => {
       'u1',
       expect.objectContaining({ status: 'draft', isPublished: false }),
     );
+    expect(publishListingMock).not.toHaveBeenCalled();
   });
 
-  it('keeps the import and the typed fields on every bounce back to the form', async () => {
+  it('tells the form what is wrong instead of leaving the page', async () => {
     const { redirect } = await import('next/navigation');
+    vi.mocked(redirect).mockClear();
     const { createListingAction } = await import('./_actions');
-    const bounced = async (form: FormData) => {
-      vi.mocked(redirect).mockClear();
-      await createListingAction('en', 'imp-1', form);
-      const url = String(vi.mocked(redirect).mock.calls[0]![0]);
-      return new URLSearchParams(url.split('?')[1]);
-    };
-
     const tooLong = createForm('AR');
     tooLong.set('descriptionLong', 'x'.repeat(8001));
-    expect((await bounced(tooLong)).get('importId')).toBe('imp-1');
-
+    expect(await createListingAction('en', 'imp-1', tooLong)).toMatchObject({
+      errorField: 'descriptionLong',
+    });
     const noIntent = createForm('AR');
     noIntent.append('photoKeys', 'uploads/u1/a.jpg');
-    const params = await bounced(noIntent);
-    expect(params.get('error')).toBe('upload_intent_required');
-    expect(params.get('importId')).toBe('imp-1');
-    expect(params.get('addressFull')).toBe('123 Main St');
+    expect(await createListingAction('en', 'imp-1', noIntent)).toEqual({
+      error: 'upload_intent_required',
+    });
+    expect(redirect).not.toHaveBeenCalled();
   });
 
   it('refreshes the public storefront when a listing is created published', async () => {

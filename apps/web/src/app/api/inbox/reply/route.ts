@@ -7,17 +7,20 @@ import {
   actorRecordPredicate,
   conversations,
   db,
+  getSettings,
   insertOutbox,
+  loadWhatsappPairing,
   lockWorkspaceTransition,
   messages,
   resolveWorkspaceScope,
-  whatsappSessions,
+  threadNumberAgent,
 } from '@reeltor/db';
 import {
   isRunnerLive,
   isTelegramPeerJid,
   isWebPeerJid,
   isWhatsappPeerJid,
+  resolveMessagingConfig,
   webChatChannel,
   webSessionIdFromJid,
 } from '@reeltor/messaging';
@@ -28,7 +31,6 @@ import { checkRateLimit } from '@/lib/rate-limit';
 import { isOwnUploadKey } from '@/lib/r2-key-guard';
 import { checkUploadedObjectSize } from '@/lib/upload-object-size';
 import { env } from '@/env';
-import { isWhatsappPaired } from '@/app/[locale]/app/listings/[id]/_pairing';
 
 export const runtime = 'nodejs';
 
@@ -180,6 +182,18 @@ export async function POST(request: Request) {
     (convPreview.channel === 'web' || isWebPeerJid(convPreview.buyerJid));
 
   if (convPreview && !isWebConv) {
+    const config = resolveMessagingConfig({
+      ...process.env,
+      ...(await getSettings(['WA_TRANSPORT', 'TELEGRAM_BOT_TOKEN'])),
+    });
+    const channelOn =
+      convPreview.channel === 'telegram' ||
+      isTelegramPeerJid(convPreview.buyerJid)
+        ? config.telegramEnabled
+        : config.waTransport !== 'disabled';
+    if (!channelOn) {
+      return NextResponse.json({ error: 'channel_off' }, { status: 409 });
+    }
     const live = await checkMessagingWorkerLive();
     if (!live) {
       return NextResponse.json({ error: 'runner_offline' }, { status: 503 });
@@ -242,7 +256,9 @@ export async function POST(request: Request) {
         .update(conversations)
         .set({
           lastMessageAt: sentAt,
-          mode: sql`CASE WHEN ${conversations.mode} IN ('auto','escalated','awaiting_agent') THEN 'taken_over' ELSE ${conversations.mode} END`,
+          mode: sql`CASE WHEN ${conversations.mode} IN ('auto','escalated','awaiting_agent','reply_pending_approval') THEN 'taken_over' ELSE ${conversations.mode} END`,
+          // A draft waiting for the agent's OK is answered now.
+          pendingDraft: null,
         })
         .where(eq(conversations.id, body.conversationId))
         .returning({ mode: conversations.mode });
@@ -263,18 +279,13 @@ export async function POST(request: Request) {
       if (!isWhatsappPeerJid(conv.buyerJid)) {
         return { error: 'unsupported_peer' as const };
       }
-      const [session] = await tx
-        .select({
-          workJid: whatsappSessions.workJid,
-          lastConnectedAt: whatsappSessions.lastConnectedAt,
-          lastDisconnectReason: whatsappSessions.lastDisconnectReason,
-        })
-        .from(whatsappSessions)
-        .where(eq(whatsappSessions.userId, user.id));
-      if (!isWhatsappPaired(session) || !session.workJid) {
-        return { error: 'not_paired' as const };
-      }
-      senderJid = session.workJid;
+      // The number the buyer writes to, which can still be a teammate's.
+      const { usable, ownJid } = await loadWhatsappPairing(
+        await threadNumberAgent(tx, conv),
+        { executor: tx },
+      );
+      if (!usable) return { error: 'not_paired' as const };
+      senderJid = ownJid;
     } else {
       senderJid = 'tg:bot';
     }
@@ -307,7 +318,9 @@ export async function POST(request: Request) {
       .update(conversations)
       .set({
         lastMessageAt: sentAt,
-        mode: sql`CASE WHEN ${conversations.mode} IN ('auto','escalated','awaiting_agent') THEN 'taken_over' ELSE ${conversations.mode} END`,
+        mode: sql`CASE WHEN ${conversations.mode} IN ('auto','escalated','awaiting_agent','reply_pending_approval') THEN 'taken_over' ELSE ${conversations.mode} END`,
+        // A draft waiting for the agent's OK is answered now.
+        pendingDraft: null,
       })
       .where(eq(conversations.id, body.conversationId))
       .returning({ mode: conversations.mode });

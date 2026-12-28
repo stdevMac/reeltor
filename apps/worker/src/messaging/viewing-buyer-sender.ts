@@ -1,20 +1,31 @@
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import {
+  buyerOptedOut,
   conversations,
   db,
+  followMergedLead,
   leads,
   messages,
   jobOutbox,
   orgMembers,
   users,
+  viewings,
   VIEWING_AGENT_PROVIDER_ACTIVE_LEASE_MS,
   withViewingBuyerProviderLivenessFence,
   withViewingAgentProviderLivenessFence,
 } from '@reeltor/db';
 import type { ViewingSenders } from './viewing-notify-subscriber';
-import { DeliveryUnknownError, isTelegramPeerJid } from '@reeltor/messaging';
 import {
+  classifySendFailure,
+  DeliveryUnknownError,
+  isTelegramPeerJid,
+  NotSentError,
+  sendFailureCode,
+} from '@reeltor/messaging';
+import type { ViewingNoticeKind } from '@reeltor/storage-notify/notify';
+import {
+  e164ToJid,
   isWhatsappPeerJid,
   type OutboundTextReceipt,
 } from './transport/index';
@@ -23,11 +34,15 @@ export interface CreateViewingSendersDeps {
   /** Agent whose transport receives this notification subscription. */
   assignedUserId: string;
   /** Agent-facing notifications intentionally remain a separate, unmetered lane. */
-  sendToJid: (jid: string, text: string) => Promise<void>;
+  sendToJid: ViewingSenders['sendToJid'];
+  /** For notices WhatsApp did not take, or never answered about. */
+  emailAgent?: (viewingId: string, kind: ViewingNoticeKind) => Promise<void>;
+  reportBuyerNotTold?: ViewingSenders['reportBuyerNotTold'];
   /** Provider boundary. Throw when transport delivery was not attempted. */
   sendBuyerText: (
     buyerJid: string,
     text: string,
+    conversationId: string,
   ) => Promise<OutboundTextReceipt | void>;
   /** Test seam for a process death after provider acceptance, before DB ack. */
   afterAgentProviderSend?: () => Promise<void>;
@@ -40,20 +55,87 @@ export interface CreateViewingSendersDeps {
 }
 
 /** Buyers reachable by push: WhatsApp phones and Telegram chats, never web:<session>. */
-function isDeliverablePeerJid(jid: string): boolean {
+export function isDeliverablePeerJid(jid: string): boolean {
   return isWhatsappPeerJid(jid) || isTelegramPeerJid(jid);
+}
+
+/**
+ * Where to reach the buyer of a viewing booked in the website chat: the number
+ * they left with it, else in that chat, else the lead made from the chat. A lead
+ * the agent already knew keeps its own thread, so it is not found from here.
+ */
+async function webBuyerPeerJid(
+  tx: Pick<typeof db, 'select'>,
+  { viewingId, conversationId }: { viewingId: string; conversationId: string },
+): Promise<string | null> {
+  const [viewing] = await tx
+    .select({ phone: viewings.buyerWhatsappE164 })
+    .from(viewings)
+    .where(
+      and(
+        eq(viewings.id, viewingId),
+        eq(viewings.conversationId, conversationId),
+      ),
+    )
+    .limit(1);
+  const [inChat] = viewing?.phone
+    ? []
+    : await tx
+        .select({ phone: sql<string>`${messages.aiMeta}->>'phoneE164'` })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            eq(messages.direction, 'in'),
+            sql`${messages.aiMeta}->>'phoneE164' IS NOT NULL`,
+          ),
+        )
+        .orderBy(desc(messages.createdAt))
+        .limit(1);
+  const phone = viewing?.phone ?? inChat?.phone;
+  if (phone) {
+    const jid = e164ToJid(phone);
+    if (jid && isDeliverablePeerJid(jid)) return jid;
+  }
+  const [row] = await tx
+    .select()
+    .from(leads)
+    .where(eq(leads.conversationId, conversationId))
+    .limit(1);
+  // A lead without a number may have been merged into the buyer's WhatsApp lead.
+  const lead =
+    row && !isDeliverablePeerJid(row.buyerJid)
+      ? await followMergedLead(tx, row)
+      : row;
+  return lead && isDeliverablePeerJid(lead.buyerJid) ? lead.buyerJid : null;
+}
+
+/**
+ * The visit is on one agent's calendar; in a team the buyer's thread may belong
+ * to another, but never to another workspace.
+ */
+export function threadOfViewing(viewingId: string, viewingAgentId: string) {
+  return or(
+    eq(conversations.userId, viewingAgentId),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(viewings)
+        .where(
+          and(
+            eq(viewings.id, viewingId),
+            eq(viewings.userId, viewingAgentId),
+            eq(viewings.orgId, conversations.orgId),
+          ),
+        ),
+    ),
+  );
 }
 
 interface AgentTextTransport {
   getOwnJid(): string | null;
   sendText(jid: string, text: string): Promise<unknown>;
-}
-
-export class ViewingAgentTransportUnavailableError extends Error {
-  constructor() {
-    super('viewing agent transport unavailable');
-    this.name = 'ViewingAgentTransportUnavailableError';
-  }
+  sendTextTracked?(jid: string, text: string): Promise<OutboundTextReceipt>;
 }
 
 /** Reconnect may remove the transport after the outer routing check. */
@@ -61,12 +143,18 @@ export async function sendAgentTextWithLiveTransport(
   getTransport: () => AgentTextTransport | null | undefined,
   jid: string,
   text: string,
-): Promise<void> {
+): Promise<string | null> {
   const transport = getTransport();
   if (!transport || !transport.getOwnJid()) {
-    throw new ViewingAgentTransportUnavailableError();
+    throw new NotSentError('the agent has no WhatsApp to be written from', {
+      code: 'transport_unavailable',
+    });
+  }
+  if (transport.sendTextTracked) {
+    return (await transport.sendTextTracked(jid, text)).providerMessageId;
   }
   await transport.sendText(jid, text);
+  return null;
 }
 
 type AgentDeliveryState =
@@ -97,6 +185,16 @@ function payloadRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? value as Record<string, unknown>
     : {};
+}
+
+/** A new request already went out by email next to this notification. */
+async function hasOwnEmail(outboxId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ payload: jobOutbox.payload })
+    .from(jobOutbox)
+    .where(eq(jobOutbox.id, outboxId))
+    .limit(1);
+  return payloadRecord(row?.payload).email !== undefined;
 }
 
 /** Every agent-facing kind carries a deliveryKey (see index.ts). */
@@ -222,7 +320,12 @@ async function settleAgentDelivery(
   viewingId: string,
   claimToken: string,
   state: AgentDeliveryState,
-  errorCode?: string,
+  details: {
+    errorCode?: string;
+    /** With the text, lets a failure reported later reach the agent by email. */
+    providerMessageId?: string;
+    text?: string;
+  } = {},
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const [row] = await tx
@@ -263,7 +366,7 @@ async function settleAgentDelivery(
           ...(state === 'delivery_unknown'
             ? {}
             : { providerQuiescedAt: settledAt.toISOString() }),
-          ...(errorCode ? { errorCode } : {}),
+          ...details,
         },
       },
     }).where(eq(jobOutbox.id, row.id));
@@ -278,12 +381,20 @@ async function settleViewingDelivery(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const [attempt] = await tx
-      .select({ aiMeta: messages.aiMeta })
+      .select({
+        aiMeta: messages.aiMeta,
+        conversationId: messages.conversationId,
+      })
       .from(messages)
       .where(eq(messages.id, messageId))
       .for('update')
       .limit(1);
     if (!attempt) throw new Error('viewing delivery attempt not found');
+    const [conv] = await tx
+      .select({ buyerJid: conversations.buyerJid })
+      .from(conversations)
+      .where(eq(conversations.id, attempt.conversationId))
+      .limit(1);
 
     const meta = attempt.aiMeta ?? {};
     const currentState = meta.deliveryState;
@@ -311,11 +422,14 @@ async function settleViewingDelivery(
     }
 
     const accepted = state === 'accepted';
+    // A website chat already shows this text (viewing-web-chat.ts): the copy
+    // sent to the buyer's WhatsApp stays out of the transcript.
+    const visible = accepted && !conv?.buyerJid.startsWith('web:');
     await tx
       .update(messages)
       .set({
-        direction: accepted ? 'out' : 'system',
-        bodyText: accepted && typeof meta.notificationText === 'string'
+        direction: visible ? 'out' : 'system',
+        bodyText: visible && typeof meta.notificationText === 'string'
           ? meta.notificationText
           : null,
         aiMeta: {
@@ -447,7 +561,8 @@ export function createViewingSenders(
 ): ViewingSenders {
   return {
     sendToJid: deps.sendToJid,
-    sendAgent: async ({ deliveryKey, viewingId, jid, text }) => {
+    reportBuyerNotTold: deps.reportBuyerNotTold,
+    sendAgent: async ({ deliveryKey, viewingId, jid, text, emailKind }) => {
       const reservation = await reserveAgentDelivery(
         deliveryKey,
         viewingId,
@@ -468,26 +583,28 @@ export function createViewingSenders(
         claimToken: reservation.claimToken,
       }, async () => {
         await deps.afterAgentProviderBegan?.();
+        let providerMessageId: string | null | void = null;
         try {
-          await deps.sendToJid(jid, text);
-        } catch (err) {
-          if (err instanceof ViewingAgentTransportUnavailableError) {
-            await settleAgentDelivery(
-              deliveryKey,
-              viewingId,
-              reservation.claimToken,
-              'failed',
-              'transport_unavailable',
-            );
-          } else {
-            await settleAgentDelivery(
-              deliveryKey,
-              viewingId,
-              reservation.claimToken,
-              'delivery_unknown',
-              'provider_outcome_unknown',
-            );
+          try {
+            providerMessageId = await deps.sendToJid(jid, text);
+          } catch (err) {
+            if (!deps.emailAgent) throw err;
+            if (!(await hasOwnEmail(outboxId))) {
+              await deps.emailAgent(viewingId, emailKind);
+            }
+            // Told, but the request may still be running.
+            if (classifySendFailure(err) === 'unknown') throw err;
           }
+        } catch (err) {
+          await settleAgentDelivery(
+            deliveryKey,
+            viewingId,
+            reservation.claimToken,
+            classifySendFailure(err) === 'unknown'
+              ? 'delivery_unknown'
+              : 'failed',
+            { errorCode: sendFailureCode(err) },
+          );
           throw err;
         }
         // A process death here leaves `in_flight` durable; replay fails closed.
@@ -497,10 +614,11 @@ export function createViewingSenders(
           viewingId,
           reservation.claimToken,
           'accepted',
+          providerMessageId ? { providerMessageId, text } : {},
         );
       });
     },
-    sendBuyer: async ({ deliveryKey, conversationId, buyerJid, text }) => {
+    sendBuyer: async ({ deliveryKey, viewingId, conversationId, buyerJid, text }) => {
       if (!conversationId || !buyerJid) return;
 
       const attempt = await db.transaction(async (tx) => {
@@ -519,27 +637,29 @@ export function createViewingSenders(
           .where(
             and(
               eq(conversations.id, conversationId),
-              eq(conversations.userId, deps.assignedUserId),
+              threadOfViewing(viewingId, deps.assignedUserId),
             ),
           )
           .for('update')
           .limit(1);
-        if (!target || target.mode === 'opted_out') return null;
+        if (!target) return null;
+        if (target.mode === 'opted_out') return 'refused' as const;
         // Listing-chat threads stay on web:<session>. Confirmations must go
-        // to the captured phone (lead JID), never a digit-stripped web token.
+        // to the captured phone, never a digit-stripped web token.
         let peerJid = isDeliverablePeerJid(buyerJid) ? buyerJid : null;
         if (!peerJid && isDeliverablePeerJid(target.convBuyerJid)) {
           peerJid = target.convBuyerJid;
         }
-        if (!peerJid) {
-          const [lead] = await tx
-            .select({ buyerJid: leads.buyerJid })
-            .from(leads)
-            .where(eq(leads.conversationId, conversationId))
-            .limit(1);
-          if (lead && isDeliverablePeerJid(lead.buyerJid)) peerJid = lead.buyerJid;
-        }
+        peerJid ??= await webBuyerPeerJid(tx, { viewingId, conversationId });
         if (!peerJid) return null;
+        // They may have said STOP in the thread of that number.
+        const optedOut = await buyerOptedOut(tx, {
+          userId: target.userId,
+          orgId: target.orgId,
+          buyerJid: peerJid,
+          conversationId,
+        });
+        if (optedOut) return 'refused' as const;
 
         if (target.orgId !== null) {
           const [membership] = await tx
@@ -606,7 +726,7 @@ export function createViewingSenders(
           .returning({ id: messages.id });
         return inserted ? { id: inserted.id, peerJid } : null;
       });
-      if (!attempt) return;
+      if (!attempt || attempt === 'refused') return attempt ?? undefined;
       let reportUnknown!: () => void;
       const unknownReported = new Promise<'unknown'>((resolve) => {
         reportUnknown = () => resolve('unknown');
@@ -619,7 +739,11 @@ export function createViewingSenders(
 
           let receipt: OutboundTextReceipt | void;
           try {
-            receipt = await deps.sendBuyerText(attempt.peerJid, text);
+            receipt = await deps.sendBuyerText(
+              attempt.peerJid,
+              text,
+              conversationId,
+            );
           } catch (err) {
             if (err instanceof DeliveryUnknownError) {
               await settleViewingDelivery(
@@ -655,8 +779,11 @@ export function createViewingSenders(
               attempt.id,
               'failed',
               null,
-              'provider_rejected',
+              sendFailureCode(err),
             );
+            if (classifySendFailure(err) === 'rejected') {
+              return 'refused' as const;
+            }
             throw err;
           }
 
@@ -670,7 +797,7 @@ export function createViewingSenders(
         },
       );
       const completion = liveOperation.then(
-        () => ({ status: 'complete' as const }),
+        (result) => ({ status: 'complete' as const, result }),
         (error: unknown) => ({ status: 'error' as const, error }),
       );
       const first = await Promise.race([completion, unknownReported]);
@@ -681,6 +808,7 @@ export function createViewingSenders(
         return;
       }
       if (first.status === 'error') throw first.error;
+      return first.result;
     },
   };
 }

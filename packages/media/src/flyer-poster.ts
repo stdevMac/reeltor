@@ -77,9 +77,9 @@ export async function renderFlyer(
   const dims = ASPECT_DIMENSIONS[opts.aspect];
   const accent = input.palette?.accent ?? input.palette?.primary ?? DEFAULT_ACCENT;
   const background = input.palette?.background ?? '#12121c';
-  const surface = input.palette?.surface ?? '#1c1c28';
+  // Brand text is chosen to read on the brand background, so the copy panel uses it too.
+  const surface = input.palette?.surface ?? input.palette?.background ?? '#1c1c28';
   const textColor = input.palette?.ink ?? input.palette?.text ?? '#ffffff';
-  const muted = 'rgba(255,255,255,0.72)';
 
   const heroBandHeight = Math.round(dims.height * 0.56);
   // The hero gives way when the copy is long. At a fixed height the footer (and
@@ -148,10 +148,10 @@ export async function renderFlyer(
   if (input.addressPublic)
     sheetChildren.push(textNode(input.addressPublic, { color: textColor, fontSize: 32, opacity: 0.92 }));
   const stats = statsLine(input);
-  if (stats) sheetChildren.push(textNode(stats, { color: muted, fontSize: 28 }));
+  if (stats) sheetChildren.push(textNode(stats, { color: textColor, opacity: 0.72, fontSize: 28 }));
   if (input.description)
     sheetChildren.push(
-      textNode(input.description, { color: muted, fontSize: 26, lineHeight: 1.3, maxWidth: dims.width - 112 }),
+      textNode(input.description, { color: textColor, opacity: 0.72, fontSize: 26, lineHeight: 1.3, maxWidth: dims.width - 112 }),
     );
 
   const footerLeft: SatoriNode[] = [];
@@ -166,7 +166,7 @@ export async function renderFlyer(
   if (input.agentEmail) contactBits.push(input.agentEmail);
   const footerRight: SatoriNode[] = [];
   if (input.agentName) footerRight.push(textNode(input.agentName, { color: textColor, fontSize: 26, fontWeight: 700 }));
-  if (contactBits.length) footerRight.push(textNode(contactBits.join('  ·  '), { color: muted, fontSize: 22 }));
+  if (contactBits.length) footerRight.push(textNode(contactBits.join('  ·  '), { color: textColor, opacity: 0.72, fontSize: 22 }));
 
   let qrNode: SatoriNode | null = null;
   if (input.qrUrl) {
@@ -196,7 +196,7 @@ export async function renderFlyer(
         justifyContent: 'space-between',
         alignItems: 'flex-end',
         marginTop: 'auto',
-        borderTop: '1px solid rgba(255,255,255,0.16)',
+        borderTop: '1px solid rgba(128,128,128,0.4)',
         paddingTop: 24,
       },
       children: [

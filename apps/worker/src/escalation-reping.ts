@@ -5,24 +5,28 @@
  * it, the buyer waits forever and nothing in the product notices. This sweep
  * re-pings the agent's PERSONAL WhatsApp for threads still sitting in
  * 'escalated' / 'awaiting_agent' after RE_PING_AFTER_MS, at most
- * ESCALATION_MAX_PINGS times, so the agent is reminded and never nagged. The
- * count also feeds the daily briefing's "N waiting for your reply" line.
+ * ESCALATION_MAX_PINGS times and only in their business hours, so the agent is
+ * reminded and never nagged. The count also feeds the daily briefing's "N
+ * waiting for your reply" line.
  */
-import {
+import { passedOnUnansweredSql,
   agentProfile,
   conversations,
   db,
+  isWithinBusinessHours,
+  parseBusinessHours,
   users,
 } from '@reeltor/db';
-import { and, eq, isNotNull, lt, lte, or, sql, inArray } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, lt, lte, or, sql, inArray } from 'drizzle-orm';
 import { getMessages, isLocale, type Locale } from '@reeltor/i18n';
 import { publishAgentMessage, type RedisPublisher } from '@reeltor/scheduling';
+import type { AgentAlert } from './messaging/agent-alerts.js';
 
 /** Silence after this many reminders. 2 = the original ping plus two nudges. */
 export const ESCALATION_MAX_PINGS = 2;
 /** How stale an unanswered escalation must be before the first reminder. */
 export const RE_PING_AFTER_MS = 4 * 60 * 60 * 1000;
-/** Never scan more than this per tick. */
+/** Never remind about more than this per tick. */
 export const RE_PING_BATCH = 100;
 
 export function formatRepingMessage(locale: string | null, buyerLabel: string): string {
@@ -43,7 +47,11 @@ export interface EscalationRepingDeps {
   listStaleEscalations(now: Date): Promise<StaleEscalation[]>;
   /** Bump escalation_ping_count + stamp escalation_last_ping_at. */
   recordPing(conversationId: string, at: Date): Promise<boolean>;
-  publishAgentMessage(userId: string, text: string): Promise<number>;
+  publishAgentMessage(
+    userId: string,
+    text: string,
+    conversationId: string,
+  ): Promise<number>;
 }
 
 export async function runEscalationReping(
@@ -61,6 +69,7 @@ export async function runEscalationReping(
       const receivers = await deps.publishAgentMessage(
         t.userId,
         formatRepingMessage(t.locale, t.buyerLabel),
+        t.conversationId,
       );
       if (receivers === 0) {
         // Nobody was listening, so this attempt never reached the agent. Do NOT
@@ -79,6 +88,11 @@ export async function runEscalationReping(
 
 export function makeDefaultEscalationRepingDeps(
   redis: RedisPublisher,
+  /**
+   * With every messaging channel off nobody listens on Redis, and the agent is
+   * told by email. Throws while messaging is only restarting.
+   */
+  emailInstead: (alert: AgentAlert) => Promise<void>,
 ): EscalationRepingDeps {
   return {
     now: () => new Date(),
@@ -92,6 +106,8 @@ export function makeDefaultEscalationRepingDeps(
           buyerJid: conversations.buyerJid,
           pingCount: conversations.escalationPingCount,
           locale: users.locale,
+          businessHours: agentProfile.businessHours,
+          timezone: agentProfile.timezone,
         })
         .from(conversations)
         .innerJoin(users, eq(users.id, conversations.userId))
@@ -102,7 +118,10 @@ export function makeDefaultEscalationRepingDeps(
             isNotNull(agentProfile.personalWhatsappE164),
             eq(conversations.pendingContact, false),
             eq(conversations.isDemo, false),
-            inArray(conversations.mode, ['escalated', 'awaiting_agent'] as ('escalated' | 'awaiting_agent')[]),
+            or(
+              inArray(conversations.mode, ['escalated', 'awaiting_agent']),
+              passedOnUnansweredSql(),
+            ),
             isNotNull(conversations.lastEscalatedAt),
             lt(conversations.lastEscalatedAt, cutoff),
             lt(conversations.escalationPingCount, ESCALATION_MAX_PINGS),
@@ -112,8 +131,11 @@ export function makeDefaultEscalationRepingDeps(
             ),
           ),
         )
-        .limit(RE_PING_BATCH);
-      return rows.map((r) => ({
+        .orderBy(asc(conversations.lastEscalatedAt));
+      const awake = rows.filter((r) =>
+        isWithinBusinessHours(now, parseBusinessHours(r.businessHours), r.timezone),
+      );
+      return awake.slice(0, RE_PING_BATCH).map((r) => ({
         conversationId: r.conversationId,
         userId: r.userId,
         locale: r.locale ?? null,
@@ -139,6 +161,11 @@ export function makeDefaultEscalationRepingDeps(
         .returning({ id: conversations.id });
       return rows.length > 0;
     },
-    publishAgentMessage: (userId, text) => publishAgentMessage(redis, userId, text),
+    publishAgentMessage: async (userId, text, conversationId) => {
+      const heard = await publishAgentMessage(redis, userId, text, conversationId);
+      if (heard > 0) return heard;
+      await emailInstead({ userId, summary: text, conversationId });
+      return 1;
+    },
   };
 }

@@ -37,7 +37,7 @@ one-shot `migrate` step reuses `reeltor-worker` to execute
 | --- | --- |
 | `apps/web` | Next.js 15 App Router — dynamic storefront root, `/setup` wizard, auth, dashboard, Settings & Integrations Hub, REST APIs, same-origin media/upload proxy, queue producer |
 | `apps/worker` | Consolidated BullMQ worker (`media`, `imports`, `notifications`), cron scheduler, and embedded messaging runtime (`src/messaging/`) |
-| `packages/db` | Drizzle schema (`schema.ts`), genesis `0001_init.sql` + fail-closed SQL migrator (`migrate.ts`), `scrypt` password policy, AES-256-GCM `settings-store.ts`, `usage_counters`, `registration_invites` |
+| `packages/db` | Drizzle schema (`schema.ts`), SQL migrations from `0001_init.sql` on + fail-closed SQL migrator (`migrate.ts`), `scrypt` password policy, AES-256-GCM `settings-store.ts`, `usage_counters`, `registration_invites` |
 | `packages/storage-notify` | Unified `local` / `s3` storage (`storage.ts`), HMAC upload/media signing, unified `EmailTransport` (`log`/`smtp`/`resend`) |
 | `packages/media` | FFmpeg Ken-Burns renderer (`ken-burns.ts`), `assemble.ts`, Satori video overlays & social posters, Sharp `auto_enhance`, optional Veo/fal/TTS, bundled SIL OFL fonts & CC0 music; `scripts/gen-sample-media.ts` draws the sample/demo media in `apps/web/public/samples/demo/` |
 | `packages/scrapers` | SSRF-safe Rung-0 HTTP fetch, Schema.org JSON-LD scraper, paste-text parser, regional portal parsers |
@@ -46,7 +46,7 @@ one-shot `migrate` step reuses `reeltor-worker` to execute
 | `packages/agent` | AI agent loop, personas, playbooks, guardrails, intent routing |
 | `packages/listings` | Listing domain logic, geocoding (`geo`), matching, feeds, slugs, visibility, demo views |
 | `packages/scheduling` | DST-safe viewing slots (`luxon`), conflict-proof booking holds, `.ics` feeds, Google Calendar sync |
-| `packages/i18n` | `next-intl` catalogs (`en`, `es-AR`, `pt-BR`) parameterized with `{brand}` |
+| `packages/i18n` | `next-intl` catalogs (`en`, `es-AR`, `pt-BR`) parameterized with `{brand}`; `src/amenities.ts` is the only amenity vocabulary: an agent's own word stays as written for readers of its language |
 
 ## Key Boundaries
 
@@ -68,6 +68,34 @@ one-shot `migrate` step reuses `reeltor-worker` to execute
   webhooks (`/api/telegram/webhook`, `/api/whatsapp/webhook`,
   `/api/whatsapp/evolution/webhook`) verify signatures and publish to Redis for
   `apps/worker/src/messaging/`.
+- **What a stored message means**: `packages/db/src/message-kind.ts` classifies
+  every `messages` row (buyer, agent, AI, alert, first touch, viewing notice,
+  hidden, not delivered), in TypeScript and SQL. Readers use it, never
+  `ai_meta` directly.
+- **Owners in a team**: a thread and its lead may belong to another agent than
+  the listing. Compare `org_id`, not `user_id`. A visit stays on the calendar of
+  the listing's agent; messages and alerts follow the thread's agent
+  (`apps/web/src/lib/thread-agent.ts`, `apps/worker/src/messaging/thread-holder.ts`);
+  replies leave from the number the buyer wrote to
+  (`packages/db/src/thread-number.ts`). Engine work runs in the thread's
+  workspace (`runInThreadWorkspace`), and writes that touch a buyer's thread,
+  lead or visit take `lockBuyers` first, in the order written there.
+- **Sending**: `apps/worker/src/messaging/send-through.ts` decides what a
+  transport can send; a missing capability falls back or throws, never a silent
+  no-op. `packages/db/src/whatsapp-pairing.ts` says whether a number works now;
+  otherwise the agent's notice goes by email.
+- **What still needs an answer**: only `readOpenThread` in
+  `apps/worker/src/messaging/unanswered.ts` decides which buyer messages are
+  open. Alerts, follow-ups, reminders and hand-backs all read it. Anything new
+  that writes an outgoing message must say in `aiMeta` what it covers, or it
+  counts as a person's answer to everything before it.
+- **What a number from a buyer picks**: a message that offers numbers stores
+  them in `aiMeta.choices`, and only `openChoice`
+  (`packages/scheduling/src/open-choice.ts`) reads them, for WhatsApp, Telegram
+  and the web chat. A message from a person or an automatic notice ends them.
+- **Imports**: every portal parser, the generic JSON-LD parser and pasted text
+  end in `normalizeListing` (`packages/scrapers/src/scrapers/`), which settles
+  currency, rent period, sizes, operation and fees.
 - **All persistence via `@reeltor/db`**: Schema in `packages/db/src/schema.ts`
   and SQL migrations under `packages/db/migrations/` are the single source of
   truth.

@@ -103,6 +103,7 @@
       "Verification": "That sign-in link expired or was already used. Request a new one below.",
       "AccessDenied": "Access was denied. Try a different account or contact support.",
       "OAuthAccountNotLinked": "That email is already linked to another sign-in method. Use the original method, or continue with the same provider.",
+      "GoogleAddressChanged": "Your Google address no longer matches this account. Sign in with a link or a new password sent to the account's email, or ask the administrator for help.",
       "Configuration": "Sign-in is temporarily unavailable. Try again in a few minutes.",
       "Default": "We couldn't sign you in. Try again, or use a different method.",
       "InvalidCredentials": "Incorrect email or password.",
@@ -117,7 +118,7 @@
     "checkEmail": {
       "title": "Check your email",
       "body": "We sent a magic link to your inbox. Open it on this device to finish signing in.",
-      "resendHint": "Didn't get it? Check spam, or go back and request a new link."
+      "resendHint": "Didn't get it? Check spam and that this email has an account here, or go back and request a new link."
     },
     "passwordLabel": "Password",
     "passwordPlaceholder": "Enter your password",
@@ -141,7 +142,7 @@
     "accountLocked": "Account temporarily locked after repeated failed attempts. Try again in {minutes} minutes.",
     "accountLockedGeneric": "Account temporarily locked after repeated failed attempts. Wait a few minutes and try again.",
     "credentials": {
-      "invalidCredentials": "Invalid email or password (or account temporarily locked after 5 failed attempts).",
+      "invalidCredentials": "Invalid email or password. After too many attempts, wait 15 minutes and try again.",
       "signInNetworkError": "Could not sign in right now. Please try again.",
       "backToSignIn": "Back to sign in",
       "registerFailed": "Could not create account. Please check your details.",
@@ -157,9 +158,11 @@
     "forgotPassword": {
       "title": "Reset your password",
       "subtitle": "Enter your email and we will send you a link to set a new password.",
+      "subtitleNoEmail": "This server does not send email. Ask its administrator to set a new password for you. If that is you, send your email address here and the link will appear in the log of the web server.",
       "submit": "Send reset link",
       "sending": "Sending...",
       "sentBody": "If an account exists for that email, a password reset link is on the way. It expires in 1 hour.",
+      "sentBodyNoEmail": "If an account exists for that email, the link is now in the log of the web server. It expires in 1 hour.",
       "errorGeneric": "Could not send reset email. Please check your email and try again.",
       "errorNetwork": "Network error while sending reset link. Please try again."
     },
@@ -266,14 +269,17 @@
     "firstContact": {
       "identify": "Hi, I'm {agent}'s AI assistant (powered by {brand}). Ask me anything about the listing, the agent reads along.",
       "identifyNamed": "Hi, I'm {name}, {agent}'s AI assistant (powered by {brand}). Ask me anything about the listing, the agent reads along.",
+      "identifyAutomatic": "Hi, I'm {agent}'s automatic assistant (powered by {brand}). {agent} reads this chat and answers your questions personally.",
       "optOutHint": "Reply STOP at any time and we won't message you again."
     },
     "aiPhotoMarker": "(AI-enhanced photo)",
     "redisclose": "(You're chatting with {agent}'s AI assistant.)",
     "optOutAck": "Got it, we won't message you again. Take care.",
     "webContactAck": "Done! I sent your conversation to {agent}, who'll get back to you shortly. Meanwhile, keep asking me anything about the property.",
+    "webContactAckAiOff": "Done! I sent your conversation to {agent}, who'll get back to you shortly. You can add more details here.",
     "webViewingRequest": "Viewing request ({listing}), preferred time: {time}",
     "webEscalatedAck": "That one's for {agent} to answer personally, they've been notified and will get back to you. Anything else about the property I can help with?",
+    "webEscalatedAckAiOff": "That one's for {agent} to answer personally, they've been notified and will get back to you. You can add more details here.",
     "webPhotoFallback": "You can see the property photos in the gallery on this page.",
     "disclosureQR": "{brand} connects to your messaging channel so buyers can reach you and get instant answers. We reply, escalate to your personal contact, and take notes, never broadcasts, never contact scraping.",
     "escalationHolding": "Got it. I'm passing this to {agent} now. They'll be in touch shortly.",
@@ -315,7 +321,13 @@
       "subtitle": "Start here: add an Active listing, publish your storefront, and connect optional messaging or AI keys. {brand} answers buyers from your active inventory.",
       "step1Title": "Personal WhatsApp",
       "step2Title": "Work WhatsApp",
-      "step3Title": "Active listing, then share"
+      "step3Title": "Active listing, then share",
+      "webStep1Title": "Add a listing",
+      "webStep1": "By hand, from a link or from pasted text. Set it to Active and publish it.",
+      "webStep2Title": "Share your page",
+      "webStep2": "Send buyers to /u/{slug}. They can write to you and book a visit there.",
+      "webStep3Title": "Answer in your inbox",
+      "webStep3": "Every chat with a buyer who left a contact is there."
     },
     "sample": {
       "badge": "Interactive sample",
@@ -344,8 +356,9 @@
       },
       "sameNumberNote": "Work and personal are the same number. Escalations go to email until you save a different personal WhatsApp.",
       "listing": {
-        "title": "Create an active listing",
-        "description": "Add a real property and set status to Active, the AI only answers from active inventory."
+        "title": "Publish a listing",
+        "description": "Add a real property with at least one photo and publish it: the AI answers buyers about it.",
+      "descriptionNoAi": "Add a real property with at least one photo and publish it: buyers only see published listings."
       },
       "firstVideo": {
         "title": "Make your first listing video",
@@ -353,10 +366,11 @@
       },
       "workWhatsapp": {
         "title": "Connect work WhatsApp",
-        "description": "Pair the buyer-facing number the AI will use to answer inquiries."
+        "description": "Pair the buyer-facing number that answers inquiries for you."
       },
       "celebrationTitle": "You are live and ready",
-      "celebrationBody": "An active listing, a work number, and a distinct personal number are ready. The AI answers buyers on work WhatsApp and pings you privately when a deal needs you.",
+      "celebrationBody": "An active listing, a work number, and a distinct personal number are ready. Buyers get answers on work WhatsApp, and you get a private ping when a deal needs you.",
+      "celebrationBodyNoWhatsapp": "Your listing is live. Messages from buyers will wait for you in your inbox.",
       "celebrationDismiss": "Dismiss",
       "dismissChecklist": "Dismiss checklist",
       "testStorefront": {
@@ -383,7 +397,7 @@
       },
       "connectWhatsapp": {
         "label": "Connect WhatsApp",
-        "sublabel": "Let the AI reply for you, instantly."
+        "sublabel": "Buyers get a reply instantly."
       },
       "openInbox": {
         "label": "Open inbox",
@@ -430,11 +444,12 @@
     },
     "noActiveInventory": {
       "title": "No Active listings yet",
-      "body": "You have listings, but none are Active. WhatsApp AI only answers from Active inventory, open a listing and set status to Active.",
+      "body": "You have listings, but none are Active. Buyers and the assistant only see Active ones: open a listing and set its status to Active.",
       "cta": "Open listings"
     },
     "testAi": {
       "title": "Test your AI",
+      "titleNoAi": "Test your web chat",
       "body": "Open your published storefront in a new tab and send a test buyer message via 2-way Web Chat. Watch it land in your Inbox and reply live.",
       "step1": "Save your personal number for hand-offs, then connect work WhatsApp.",
       "step2": "Have at least one listing with status Active.",
@@ -448,9 +463,11 @@
     },
     "valueProof": {
       "title": "What the AI did for you",
+      "titleNoAi": "Your week with buyers",
       "since": "last 7 days",
       "speedTitle": "Speed to lead",
       "speedAi": "AI first reply",
+      "speedAiNoAi": "Automatic first reply",
       "speedHuman": "Your first reply",
       "speedIndustry": "Industry average",
       "speedNoData": "No first replies measured yet.",
@@ -463,7 +480,8 @@
         "minutes": "{value} min",
         "hours": "{value} h"
       },
-      "empty": "Once buyers start messaging your work number, this is where you see what the AI handled for you."
+      "empty": "Once buyers start messaging you, this is where you see what the AI handled for you.",
+      "emptyNoAi": "Once buyers start writing to you, this is where you see how fast they got an answer."
     },
     "greeting": {
       "morning": "Good morning, {name}.",
@@ -474,10 +492,11 @@
     "needsYou": {
       "title": "Needs you now",
       "allClear": "Nothing is waiting on you. The AI is handling the routine.",
+      "allClearNoAi": "Nothing is waiting on you.",
       "hotLeads": "Hot leads",
       "hotLeadsHint": "active in the last 48 h",
       "awaitingReply": "Awaiting your reply",
-      "awaitingReplyHint": "the AI paused for you",
+      "awaitingReplyHint": "buyers with nobody else to answer them",
       "viewingsToday": "Viewings today",
       "viewingsTodayHint": "confirmed and pending",
       "repliesLeft": "AI replies left",
@@ -494,9 +513,11 @@
     "recent": {
       "awaiting": "Awaiting you",
       "aiHandling": "AI handling",
+      "idle": "No reply pending",
       "photos": "photos",
       "emptyTitle": "No conversations yet",
       "emptyBody": "Buyers show up once they message your work number. Start here: personal WhatsApp, work WhatsApp, an Active listing, then share.",
+      "emptyBodyNoWhatsapp": "Share your public page or a listing link. When buyers write to you there, their chats show up here.",
       "emptyCtaShare": "Open your public page",
       "emptyCtaWhatsapp": "Connect WhatsApp",
       "emptyCtaListing": "Add a listing"
@@ -580,6 +601,8 @@
       "addressFull": "Full address",
       "addressPublicPart": "Public address",
       "priceCents": "Price",
+      "monthlyRent": "Monthly rent",
+      "monthlyRentHint": "Per month. If the rent is quoted per year, divide it by 12.",
       "currency": "Currency",
       "beds": "Beds",
       "baths": "Baths",
@@ -603,7 +626,7 @@
       "lng": "Longitude",
       "market": "Market"
     },
-    "coordsHint": "Drop the map pin so buyers can see where it is. Optional, but listings with a pin convert better.",
+    "coordsHint": "Drop the map pin so buyers can see where it is. Optional, but listings with a pin convert better. The pin only shows when a public address is filled in and not private.",
     "locationPicker": {
       "coords": "Map location",
       "lat": "Latitude",
@@ -642,8 +665,8 @@
       "photos": "Photos"
     },
     "required": "Required",
-    "publicPrivateHint": "Public fields appear on your site and inside AI replies. Internal notes stay between you and the AI.",
-    "titleHint": "Used for the listing's web link. Buyers see the public address as the heading.",
+    "publicPrivateHint": "Public fields appear on your site and inside AI replies. Internal notes stay private: the AI never sees them.",
+    "titleHint": "Your name for this listing, also used for its web link. Buyers see the public address as the heading.",
     "visibility": {
       "public": "Public",
       "private": "Private"
@@ -688,6 +711,7 @@
         "failed": "Couldn't download photos",
         "failedHint": "You can upload them manually after creating the listing.",
         "watermarkWarning": "Imported photos may carry the source site's watermark, review before publishing.",
+        "wait": "Photos are still downloading. You can create the listing when they are here.",
         "noneFound": "We imported the listing details but couldn't extract any photos from the page. Add photos below, the video and the public page need them."
       },
       "flyer": {
@@ -744,6 +768,9 @@
       "security": "Security",
       "storage": "Storage",
       "rooftop": "Rooftop",
+      "terrace": "Terrace",
+      "patio": "Patio",
+      "bbq": "BBQ",
       "garden": "Garden",
       "ac": "AC",
       "heating": "Heating",
@@ -755,6 +782,7 @@
       "uploading": "Uploading…",
       "remove": "Remove",
       "tooLarge": "File too large (max 20 MB)",
+      "unsupportedType": "Use JPG, PNG or WebP photos. HEIC photos from an iPhone need to be exported as JPG first.",
       "tooMany": "Max 20 photos per upload",
       "uploadFailed": "Upload failed"
     },
@@ -809,7 +837,10 @@
     "publishNow": "Publish now",
     "unpublishedBannerTitle": "This listing is active, but not yet published publicly.",
     "unpublishedBannerBody": "Publish it so buyers can view the public page, book viewings, and chat with your AI.",
+    "unpublishedBannerBodyNoAi": "Publish it so buyers can view the public page, book viewings, and write to you.",
     "unpublishedBannerAddPhotoHint": "Add at least one photo before publishing this listing to your public storefront.",
+    "unpublishedBannerPublicPhotoHint": "Make at least one photo public before publishing this listing. All of its photos are hidden.",
+    "noPageForStatus": "A draft or on-hold listing has no public page. Set its status to Active in Details to publish it.",
     "unpublishedBannerAddPhotoCta": "Add photos"
   },
   "listingsNew": {
@@ -818,6 +849,7 @@
       "create_failed": "Couldn't save the listing. Please try again.",
       "generic": "Something went wrong. Please try again.",
       "listing_limit_exceeded": "Your workspace has reached its active-listing quota. Set this listing to draft or ask an administrator to adjust quotas.",
+      "title_too_long": "The title is too long. Shorten it to 200 characters or fewer.",
       "upgradeCta": "Open Settings",
       "viewer_read_only": "Your role is view only. Ask your team manager to create listings."
     },
@@ -825,7 +857,7 @@
     "importedReviewBelow": "We filled it in. Review the details below.",
     "manualIntroTitle": "Minimum viable listing",
     "manualIntroBody": "Start with photos, title, address, price, and the main property facts. Advanced fields can wait until after the draft is saved.",
-    "importedAiReadyHint": "Status is set to Active so WhatsApp AI can answer about this listing as soon as you save. Review price and beds, then submit.",
+    "importedAiReadyHint": "The listing will be saved as Active, which means it is available. Review price and beds, then save.",
     "pasteText": {
       "tabLabel": "Paste listing text",
       "title": "Import from pasted text",
@@ -883,6 +915,7 @@
     "searchPlaceholder": "Search buyer or message…",
     "searchLabel": "Search conversations",
     "mode": {
+      "idle": "No reply pending",
       "auto": "AI replying",
       "escalated": "Waiting on you",
       "awaiting_agent": "Awaiting reply",
@@ -894,9 +927,11 @@
     },
     "pauseAll": "Pause {brand}",
     "pauseAllHint": "Pause AI on every conversation. Take-over and escalations are untouched.",
+      "pauseAllHintNoAi": "Pause automatic replies in every conversation. Take-over and escalations are untouched.",
     "pauseAllConfirm": "Pause {brand} on __COUNT__ active conversations? You'll need to reply manually until you resume.",
     "resumeAll": "Resume {brand}",
     "resumeAllHint": "Re-enable AI on every conversation you previously paused.",
+      "resumeAllHintNoAi": "Resume automatic replies in every conversation you previously paused.",
     "resumeAllConfirm": "Resume {brand} on __COUNT__ paused conversations?",
     "confirm": "Confirm",
     "cancel": "Cancel",
@@ -920,9 +955,12 @@
     "aiReplies": "AI · {count}",
     "actions": {
       "pause": "Pause AI",
+      "pauseNoAi": "Pause automatic replies",
       "resume": "Resume AI",
+      "resumeNoAi": "Resume automatic replies",
       "takeover": "Take over",
-      "handback": "Hand back to AI"
+      "handback": "Hand back to AI",
+      "handbackNoAi": "Resume automatic replies"
     },
     "media": {
       "voice": "Voice message",
@@ -942,7 +980,9 @@
       "notPairedLink": "Connect WhatsApp",
       "optedOut": "This buyer opted out. You cannot send messages.",
       "aiPausedToast": "AI paused, you're handling this conversation now.",
+      "aiPausedToastNoAi": "Automatic replies are paused, you're handling this conversation now.",
       "sendFailed": "Couldn't send. Try again.",
+      "channelOff": "This chat's channel is switched off in Settings, so messages cannot go out.",
       "attach": "Attach a photo",
       "record": "Record a voice note",
       "recording": "Recording…",
@@ -1005,6 +1045,20 @@
     "notePlaceholder": "Add a note about this buyer",
     "addNote": "Add note",
     "timelineEmpty": "No activity recorded yet.",
+    "timelineEvent": {
+      "stage": "Stage: {from} → {to}",
+      "assigned": "Assigned to another agent",
+      "assignedTo": "Assigned to {name}",
+      "notAssigned": "Could not be assigned to {name}: they already have this buyer",
+      "claimed": "Claimed this lead",
+      "unclaimed": "Nobody claimed this lead in time. The owner was notified.",
+      "imported": "Imported from a contact list",
+      "importUpdated": "Updated from a contact list",
+      "merged": "Merged a duplicate lead into this one",
+      "mergedAway": "Merged into another lead",
+      "dormant": "Moved to sleeping after a period of silence",
+      "woken": "Active again"
+    },
     "authorAi": "{brand} AI",
     "authorSystem": "{brand}",
     "legacyNoteAdopted": "Earlier private notes",
@@ -1065,6 +1119,7 @@
       "budgetMin": "Budget min",
       "budgetMax": "Budget max",
       "budgetMinPlaceholder": "e.g. 200000",
+      "budgetCurrency": "Budget currency",
       "budgetMaxPlaceholder": "e.g. 350000",
       "neighborhoods": "Neighborhoods",
       "neighborhoodsPlaceholder": "Palermo, Recoleta, Belgrano",
@@ -1110,7 +1165,6 @@
       "assignTitle": "Assign to",
       "assignSubmit": "Assign",
       "assignUnavailable": "No other teammates to assign to.",
-      "assignSkipped": "Could not assign: that teammate already has this buyer. Merge the duplicates or pick someone else.",
       "claimLead": "Claim this lead",
       "mergeTitle": "Possible duplicates",
       "mergeSubtitle": "Merge keeps one history. Confirm only when you are sure it is the same buyer.",
@@ -1160,6 +1214,11 @@
       "showing": "Showing {count} leads",
       "back": "Back"
     },
+    "allSleeping": {
+      "title": "Every lead is sleeping",
+      "body": "Leads that have gone quiet are kept out of this list. They come back when the buyer writes again.",
+      "cta": "Show sleeping leads"
+    },
     "searchExamplesTitle": "Try:",
     "searchExample1": "2br under 300k Recoleta",
     "searchExample2": "3 dorms Palermo",
@@ -1167,7 +1226,7 @@
     "searchEmpty": "No leads match that search. Try fewer filters or a simpler phrase.",
     "import": {
       "title": "Import leads",
-      "subtitle": "Upload a CSV or vCard of contacts you already have. We never invent a country code.",
+      "subtitle": "Upload a CSV or vCard of contacts you already have. Numbers without a country code are read as local to your market.",
       "fileLabel": "CSV or vCard file",
       "hint": "Columns can be in any order. Accepted headers: phone, name, notes (and Spanish / Portuguese synonyms). Max 500 contacts.",
       "submit": "Import",
@@ -1191,7 +1250,7 @@
     "messageAgentCta": "Message {agent}",
     "metaTitleFmt": "{agent}: {context}",
     "metaTitleNoContext": "{agent}: Real estate agent",
-    "metaDescription": "Browse active listings from {agent}, message them on WhatsApp, and get answers in your language.",
+    "metaDescription": "Browse active listings from {agent}, send a message and book a visit.",
     "metaDescriptionWithBio": "{agent}: {bio}",
     "noListings": "No listings yet",
     "noListingsBuyerBody": "No public listings yet, message {agent} on WhatsApp for what's available.",
@@ -1260,6 +1319,7 @@
       "identity": "Identity",
       "whatsapp": "Personal WhatsApp",
       "credentials": "Credentials & reach",
+      "portalFeed": "Property portals",
       "languages": "Languages",
       "brand": "Brand",
       "voice": "Voice",
@@ -1279,7 +1339,7 @@
       "cityHint": "Used in your public profile header and SEO.",
       "avatar": "Profile photo",
       "avatarHint": "Square JPG or PNG. Shown on your public profile and contact card.",
-      "personalWhatsapp": "Personal number (E.164)",
+      "personalWhatsapp": "Personal number",
       "personalWhatsappHint": "Where {brand} pings you when a deal needs you. Use a separate number from your business line so hand-offs do not fall back to email. {brand} only sends alerts to this number.",
       "languages": "Languages you handle",
       "languagesHint": "Tick the languages you handle. Buyers see the names, not the codes.",
@@ -1338,7 +1398,7 @@
     "errors": {
       "slugTaken": "That slug is already taken by another agent.",
       "invalidSlug": "Slugs must start and end with a letter or digit, and contain only lowercase letters, digits, and dashes.",
-      "invalidPhone": "Phone must be E.164, start with + and country code, e.g. +5491133334444.",
+      "invalidPhone": "That phone number does not look right. Write it with the country code, e.g. +1 305 555 0123.",
       "invalidDisplayName": "Display name must be at least 2 characters (max 120).",
       "invalidLanguages": "Pick at least one language your AI replies in.",
       "invalidRentalRequirements": "One or more rental requirement values are out of range. Income multiple must be 1-10, upfront months 0-12.",
@@ -1388,6 +1448,8 @@
       "seguro_fianca": "Surety bond (fiança)",
       "caucao": "Caução",
       "titulo_capitalizacao": "Capitalization bond",
+      "aval_bancario": "Bank guarantee (aval bancario)",
+      "nomina": "Proof of salary (nómina)",
       "security_deposit": "Security deposit",
       "guarantor": "Guarantor",
       "post_dated_cheques": "Post-dated cheques",
@@ -1405,7 +1467,9 @@
       "cancel": "Cancel",
       "confirmButton": "Delete forever",
       "deleting": "Deleting…",
-      "errorActiveSubscription": "Another change in your workspace is still being processed. Wait a minute and try again.",
+      "errorOwnsTeam": "Your team still has other members, and deleting your account would erase their listings and leads too. Remove them on the Team page first.",
+      "errorLastAdmin": "You're the only administrator here. Make someone else an administrator first.",
+      "errorBusy": "Another change in your workspace is still being processed. Wait a minute and try again.",
       "errorGeneric": "Couldn't delete the account. Try again, or contact support if it keeps failing."
     },
     "cookiePreferences": {
@@ -1456,6 +1520,28 @@
       "autonomyAuto": "Send replies automatically",
       "autonomySuggest": "Draft replies for my approval",
       "qualification": "Qualification questions",
+      "questions": {
+        "area": "Which area or neighborhood are you looking in?",
+        "size": "How many bedrooms do you need?",
+        "budget": "What is your budget, and in which currency?",
+        "timeline": "When do you need to move?",
+        "financing": "Are you paying cash or financing?",
+        "barrio": "Which neighborhood or area are you looking in?",
+        "ambientes": "How many rooms (ambientes) do you need?",
+        "presupuesto": "What is your budget, and in which currency?",
+        "apto_credito": "Do you need the property to be mortgage-eligible (apto crédito)?",
+        "plazo": "When do you need to move?",
+        "requisitos": "For rentals: which guarantee can you provide, and are your documents complete?",
+        "bairro": "Which neighborhood or area are you looking in?",
+        "quartos": "How many bedrooms do you need?",
+        "orcamento": "What is your budget in reais?",
+        "financiamento": "Are you paying cash or financing (FGTS, Minha Casa)?",
+        "prazo": "When do you need to move?",
+        "garantia": "For rentals: which guarantee or deposit can you provide?",
+        "zona": "Which area or neighborhood are you looking in?",
+        "habitaciones": "How many bedrooms do you need?",
+        "hipoteca": "Do you already have mortgage pre-approval?"
+      },
       "qualificationHint": "Questions the assistant asks buyers to qualify them. Turn off any you do not need, or reword them in your own voice.",
       "questionAsk": "Ask this question",
       "questionWording": "Question wording"
@@ -1469,6 +1555,10 @@
     "calendarSyncError": "Last sync failed: {error}",
     "calendarConnectedBanner": "Google Calendar connected.",
     "calendarErrorBanner": "Could not connect Google Calendar. Try again.",
+    "portalFeed": {
+      "title": "Share my listings with property portals",
+      "help": "Turns on a public feed with your published listings, for portals that import listings from a link. Save to see the links."
+    },
     "voiceReplies": {
       "title": "Reply with voice notes on WhatsApp",
       "help": "When on, AI answers after the first disclosure can arrive as a native voice note. Off by default because each note is a paid generation. Capped per day.",
@@ -1839,8 +1929,10 @@
     "previewTitle": "Preview",
     "voiceoverScript": "Voiceover script",
     "closingCardPreview": "Your closing card",
-    "profileNudge": "Add your photo and phone number to get a complete branded closing card.",
+    "profileNudge": "Add your name and photo to get a complete branded closing card.",
     "errNoPhotos": "Add at least one photo before generating a video.",
+    "errNoPublicPhotos": "All photos of this listing are hidden. Make at least one public to generate a video.",
+    "errInProgress": "A video of this listing is already being made. Wait for it to finish, then create another.",
     "errInsufficient": "Monthly video quota reached for this workspace. Adjust limits in Settings or wait for the next cycle.",
     "errGeneric": "Couldn't queue the video. Try again.",
     "upgradeCredits": "Open Integrations ->",
@@ -1904,6 +1996,7 @@
     "uploadRunning": "Almost there, uploading...",
     "uploadDone": "Uploaded",
     "canClose": "You can close this page, we'll email you when your video is ready.",
+    "canCloseNoEmail": "You can close this page. The video will be in Videos when it is ready.",
     "estimatedRemaining": "~{minutes} min remaining",
     "failed": "Something went wrong",
     "retry": "Retry",
@@ -1979,6 +2072,7 @@
     "deleteAria": "Delete this photo",
     "deleteConfirm": "Delete this photo? This can't be undone.",
     "fileTooLarge": "{name} is over {limit}MB. Compress and try again.",
+    "unsupportedType": "{name} can't be used. Upload JPG, PNG or WebP; export iPhone HEIC photos as JPG first.",
     "tooManyAtOnce": "Upload up to {limit} photos at a time.",
     "uploadUrlFailed": "Couldn't get an upload slot. Try again in a moment.",
     "r2UploadFailed": "Upload failed mid-transfer ({status}). Check your connection and retry.",
@@ -2080,7 +2174,9 @@
       "errorTeamAccessRevoked": "Your Team access changed. Refresh the page or ask a manager to restore your membership.",
       "errorTeamSubscriptionRequired": "Outbound matching messages are currently paused by your workspace administrator.",
       "upgradeCta": "Open Settings",
-      "errorOutsideWindow": "This contact is outside WhatsApp's 24-hour window. Free-form send is blocked: re-engage needs an approved template (or wait until they message you)."
+      "errorAlreadyContacted": "You already sent this buyer a first message about this listing. Continue in the inbox.",
+        "errorUnsupportedPeer": "This buyer hasn't shared a WhatsApp number. Reply to them in the inbox.",
+        "errorOutsideWindow": "This contact is outside WhatsApp's 24-hour window. Free-form send is blocked: re-engage needs an approved template (or wait until they message you)."
     },
     "emptyHint": "Leads appear here automatically when buyers write to your WhatsApp or public page. Share your listing link to get the first ones. First-touch messages are something you start; they are never automatic."
   },
@@ -2111,15 +2207,15 @@
     },
     "titleConnected": "WhatsApp Connected",
     "trustTitle": "How {brand} uses messaging channels",
-    "trustReplyScope": "AI replies only to buyer conversations for your listings.",
+    "trustReplyScope": "Automatic replies go only to buyer conversations about your listings.",
     "trustTakeover": "You can pause automation or take over from the inbox anytime.",
     "trustPersonalNumber": "Your personal number is only for private pings when a deal needs you.",
-    "justConnected": "You're connected, your AI is live on WhatsApp.",
+    "justConnected": "You're connected. Automatic replies are live on WhatsApp.",
     "connectCta": "Connect WhatsApp Business",
     "reconnectCta": "Reconnect",
-    "connectIntro": "Connect your WhatsApp Business number. You keep your number and chats, the AI replies for you inside WhatsApp.",
+    "connectIntro": "Connect your WhatsApp Business number. You keep your number and chats, and buyers get automatic replies inside WhatsApp.",
     "connectError": "Couldn't start the connection. Please try again.",
-    "connectedBody": "Connected. Buyers who message this number get instant AI replies; you can take over anytime from the inbox or your phone.",
+    "connectedBody": "Connected. Buyers who message this number get instant automatic replies; you can take over anytime from the inbox or your phone.",
     "disconnect": "Disconnect",
     "disconnectConfirm": "Disconnect WhatsApp? {brand} will stop replying on WhatsApp until you reconnect.",
     "disconnectError": "Couldn't disconnect. Try again.",
@@ -2138,10 +2234,10 @@
     "privateNumberStepTitle": "1. Your private notification number",
     "privateNumberStepBody": "{brand} uses it only to alert you when a buyer needs your attention. It stays private and is not paired.",
     "buyerNumberStepTitle": "2. Your buyer-facing WhatsApp Business number",
-    "buyerNumberStepBody": "You choose and connect this number in the next step. Buyers message it and your AI replies there.",
+    "buyerNumberStepBody": "You choose and connect this number in the next step. Buyers message it and get automatic replies there.",
     "roleFlowAria": "How buyer messages and private alerts flow",
     "roleFlowBuyer": "Buyer",
-    "roleFlowAssistant": "Work WhatsApp + AI",
+    "roleFlowAssistant": "Work WhatsApp + automatic replies",
     "roleFlowEscalation": "Opportunity alert",
     "roleFlowPrivateAlert": "Private number only",
     "preflightNumberCta": "Add your personal number in Settings",
@@ -2194,7 +2290,17 @@
     }
   },
   "waCommand": {
-    "replyNudge": "Multiple buyers are waiting, include the token (e.g. #A3F) or quote the escalation message to reply."
+    "replyNudge": "I could not tell which buyer that is for, so I did nothing with it. Start it with the code of the chat (e.g. #A3F) or quote the alert.",
+    "buyerNotReached": "We could not deliver this message to your buyer. Please contact them yourself:\n\n{text}",
+    "visitAt": "at {place}",
+    "visitWith": "with {buyer}",
+    "outcomeRecorded": "Noted for the visit {visit}: {outcome}.",
+    "outcomeClosed": "I changed nothing: the visit {visit} already has an outcome or was cancelled.",
+    "outcomeHow": "To record how the visit {visit} went, reply with 1 (they came), 2 (no show) or 3 (cancelled on site).",
+    "outcomeUnclear": "I did nothing with that, because I am not sure if it is about a visit or for a buyer. Send it again quoting the message it answers.",
+    "outcome_attended": "they came",
+    "outcome_no_show": "no show",
+    "outcome_cancelled_onsite": "cancelled on site"
   },
   "availability": {
     "title": "Viewing availability",
@@ -2296,7 +2402,9 @@
     "listingQ": "Got a listing handy? Paste the link and I'll tailor things to it.",
     "listingPlaceholder": "https://…",
     "listingSkip": "I'll add one later",
-    "marketDetected": "Detected: {market}",
+    "marketLabel": "Country",
+    "marketHelp": "Sets currency, units and how local phone numbers are read.",
+    "phoneSavedAs": "We will save it as",
     "wowTitle": "Here's the kind of video I'll make for you",
     "wowSubtitle": "This is a sample. After you go live, I'll turn your real listings into videos like this.",
     "wowCta": "Go to dashboard",
@@ -2332,6 +2440,7 @@
     "kindMessage": "message",
     "kindTouchup": "touch-up",
     "leadUnclaimed": "A lead assigned to your team was not claimed in time.",
+    "leadAssigned": "A new buyer was passed to you. Open Leads to answer.",
     "leadDormantWarning": "A quiet lead is about to sleep. Follow up soon.",
     "leadMatchesListing": "{count} leads in your bank match this listing."
   },
@@ -2589,6 +2698,8 @@
     "unpublish": "Unpublish",
     "viewPublicPage": "View public page",
     "copyPublicLink": "Copy link",
+    "linkShowsAddress": "The link contains the address you chose to hide. Create a new link: the current one will stop working.",
+    "newPublicLink": "Create new link",
     "copied": "Copied",
     "deleteListing": "Delete listing",
     "deleteConfirmTitle": "Delete this listing?",
@@ -2623,6 +2734,8 @@
     "guaranteeSeguroFianca": "Surety bond (fiança)",
     "guaranteeCaucao": "Caução",
     "guaranteeTituloCapitalizacao": "Capitalization bond",
+    "guaranteeAvalBancario": "Bank guarantee (aval bancario)",
+    "guaranteeNomina": "Proof of salary (nómina)",
     "guaranteeSecurityDeposit": "Security deposit",
     "guaranteeGuarantor": "Guarantor",
     "guaranteePostDatedCheques": "Post-dated cheques",
@@ -2652,20 +2765,25 @@
     "videoRendering": "Rendering",
     "videoFailed": "Failed",
     "workflowTitle": "Recommended workflow",
-    "workflowStep1": "1. Keep status Active so WhatsApp AI can answer buyers",
+    "workflowStep1": "1. Keep the status Active while the property is available",
     "workflowStep2": "2. Upload photos (and generate a video if you want)",
     "workflowStep3": "3. Publish to show it on your public agent page",
     "aiReady": {
       "draftTitle": "AI cannot answer about this listing yet",
+      "draftTitleNoAi": "Buyers cannot see this listing yet",
       "draftBody": "Status is Draft. {brand} only uses Active inventory for buyer replies. Open Details and set status to Active.",
+      "draftBodyNoAi": "Status is Draft. Open Details and set status to Active, then publish it.",
       "draftCta": "Set status to Active",
       "otherTitle": "This listing is not Active",
-      "otherBody": "WhatsApp AI only answers from Active listings. Buyers asking about this property will be escalated to you until status is Active.",
+      "otherBody": "The AI only answers from Active listings. Buyers asking about this property will be escalated to you until status is Active.",
+      "otherBodyNoAi": "Buyers can only write to you and book visits from the page of an Active listing.",
       "otherCta": "Edit status in Details"
     },
     "quality": {
       "title": "Thin listing knowledge",
+      "titleNoAi": "Listing details are missing",
       "body": "The AI answers from these fields. Fill them in so buyers get accurate replies.",
+      "bodyNoAi": "Buyers see these fields on the page and in the automatic replies. Fill them in so they get the full picture.",
       "missingPrice": "Price is missing",
       "missingBeds": "Bedrooms are missing",
       "cta": "Complete details"
@@ -2718,7 +2836,6 @@
     "genericError": "Something went wrong. Please try again.",
     "errorTooManyHolds": "You already have the maximum number of pending viewing requests. Cancel an existing request or wait for confirmation.",
     "errorAgentHoldsFull": "This agent's calendar is temporarily full of pending requests. Please try again later or message them directly.",
-    "errorAssignedToAnotherAgent": "Your contact is already assigned to another agent on this team. Please reach out to your agent directly.",
     "rateLimited": "Too many requests right now. Please wait and try again.",
     "rateLimitedMinutes": "Too many requests right now. Please wait about {minutes} minutes and try again.",
     "confirmedSlotLabel": "Selected time",
@@ -2762,6 +2879,13 @@
       "mode": "Mode",
       "timestamp": "Timestamp",
       "direction": "Direction",
+      "directionValue": {
+        "in": "From buyer",
+        "out": "To buyer",
+        "escalation_out": "Alert to agent",
+        "agent_reply_in": "From agent",
+        "system": "System"
+      },
       "message": "Message"
     }
   },
@@ -2770,8 +2894,12 @@
     "approve": "Approve",
     "decline": "Decline",
     "error": "Could not update the viewing. Please try again.",
+    "errorPassed": "This visit's time has already passed. If it was never approved, decline it and offer the buyer another time.",
     "cancel": "Cancel viewing",
+    "heldBy": "This visit is on {name}'s calendar. Only they can approve or cancel it.",
     "cancelConfirm": "Cancel this viewing? The buyer is told right away.",
+    "cancelConfirmNotTold": "Cancel this viewing? The buyer won't be told automatically, so contact them yourself.",
+    "buyerNotTold": "The buyer won't be told automatically. Contact them to let them know.",
     "status": {
       "pending": "Pending",
       "confirmed": "Confirmed",
@@ -2819,6 +2947,7 @@
     },
     "title": "Marketing",
     "subtitle": "Pick a listing, tap a command, share in seconds.",
+    "ownListingsOnly": "You can create posts for your own listings. Each agent creates posts for theirs.",
     "tabs": {
       "post": "Posts"
     },
@@ -2960,12 +3089,13 @@
       "title": "Creating post package",
       "images": "Selecting the best image",
       "treatment": "Polishing the hero photo with AI",
-      "copy": "Writing AI creative direction",
+      "copy": "Writing the text",
       "render": "Rendering designed share images",
       "elapsed": "{seconds}s elapsed",
       "expectation": "Usually ready in under a minute. Keep this tab open."
     },
     "notices": {
+      "listingNotAvailable": "That property can't be used here. Choose one of your own listings.",
       "generated": "Post package ready.",
       "captionSaved": "Caption saved.",
       "captionRegenerated": "Caption regenerated.",
@@ -3025,6 +3155,7 @@
       "listing_not_found": "We couldn't find that listing in your account.",
       "photo_not_found": "Choose a photo from this listing.",
       "no_photo": "Add a photo to this listing first.",
+      "no_public_photo": "All photos of this listing are hidden. Make at least one public to create a post.",
       "missing_required_field": "Fill in the required fields before generating.",
       "invalid_template": "Choose a valid post template.",
       "invalid_aspect": "Choose at least one valid image size.",
@@ -3055,6 +3186,7 @@
     "postActions": {
       "heading": "Manage this post",
       "scheduleHint": "We send you a reminder at that time. {brand} never auto-publishes.",
+      "scheduleHintNoEmail": "The post stays scheduled here as a note for you. Email is not set up on this server, so no reminder is sent. {brand} never auto-publishes.",
       "archive": "Archive",
       "archiveConfirm": "Archive this post? It leaves your recent list."
     },
@@ -3174,7 +3306,7 @@
     },
     "invite": {
       "title": "Invite a team member",
-      "subtitle": "Send a join link. New team members join automatically when they sign up with the invited email.",
+      "subtitle": "Send a join link. New team members open it, sign in or create an account with the invited email, and accept.",
       "emailLabel": "Email",
       "emailPlaceholder": "agent@brokerage.com",
       "roleLabel": "Role",
@@ -3324,7 +3456,7 @@
     },
     "availability": {
       "title": "Lead availability",
-      "subtitle": "When you pause, new buyers skip you in the team rotation.",
+      "subtitle": "While you are paused, new buyers who write to you are passed to a teammate, or to the team owner, within a few minutes.",
       "accepting": "Accepting leads",
       "paused": "Paused",
       "turnOn": "Resume",
@@ -3350,7 +3482,8 @@
     "previous": "Previous",
     "next": "Next",
     "empty": "Nothing booked in this window.",
-    "emptyBody": "Set weekly hours so the AI can offer slots. Buyers pick a time from WhatsApp or the public listing.",
+    "upcoming": "Coming up",
+    "emptyBody": "Set your weekly hours and buyers can book a visit at a time that suits you.",
     "emptyCta": "Set viewing hours",
     "openConversation": "Open conversation",
     "unnamedBuyer": "Buyer",
@@ -3361,7 +3494,7 @@
     "weeklyHeader": "Your week, handled.",
     "weeklyEnquiries": "{count} enquiries received",
     "weeklyResolved": "{percent}% resolved without you",
-    "weeklyOffHours": "{count} buyer messages answered automatically",
+    "weeklyOffHours": "{count} replies sent outside your hours",
     "weeklyViewings": "{count} viewings booked",
     "weeklyFooter": "Open {brand} for the full week.",
     "waitingLine": "{count} waiting for your reply.",
@@ -3379,7 +3512,7 @@
     "sourceDirect": "Direct",
     "conversionTitle": "Lead to viewing",
     "responseTitle": "First response",
-    "responseAi": "AI only",
+    "responseAi": "Automatic only",
     "responseHuman": "You",
     "noShowTitle": "No-show rate",
     "noShowSample": "{count} viewings with a recorded outcome",
@@ -3401,6 +3534,7 @@
     "footer": "You can turn this off per listing in Reports.",
     "optInTitle": "Weekly owner reports",
     "optInHint": "Pick the listings you report on. We send the finished note to you every Monday and you forward it. We never message the owner.",
+    "optInHintNoEmail": "Pick the listings you report on. The weekly note reaches you by email, which is not set up on this server yet, so nothing is sent for now. We never message the owner.",
     "optInOn": "On",
     "optInOff": "Off",
     "optInSave": "Save",

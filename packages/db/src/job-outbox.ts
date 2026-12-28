@@ -156,7 +156,8 @@ function assertTopic(topic: string): asserts topic is OutboxTopic {
 
 /**
  * Insert an outbox event inside an existing domain transaction.
- * Same dedupe_key is a no-op (unique constraint) so domain retries stay safe.
+ * Same dedupe_key is a no-op (unique constraint) so domain retries stay safe;
+ * returns false when that happened.
  */
 export async function insertOutbox(
   tx: Tx,
@@ -167,10 +168,10 @@ export async function insertOutbox(
     /** Defaults to now; tests pass a fixed clock. */
     availableAt?: Date;
   },
-): Promise<void> {
+): Promise<boolean> {
   assertTopic(event.topic);
   const availableAt = event.availableAt ?? new Date();
-  await tx
+  const inserted = await tx
     .insert(jobOutbox)
     .values({
       topic: event.topic,
@@ -181,7 +182,9 @@ export async function insertOutbox(
       attempts: 0,
       availableAt,
     })
-    .onConflictDoNothing({ target: jobOutbox.dedupeKey });
+    .onConflictDoNothing({ target: jobOutbox.dedupeKey })
+    .returning({ id: jobOutbox.id });
+  return inserted.length > 0;
 }
 
 /**

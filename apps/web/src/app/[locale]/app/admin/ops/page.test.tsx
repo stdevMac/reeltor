@@ -15,6 +15,8 @@ vi.mock('@reeltor/db', () => ({
   queryFailedVideos,
   queryStuckVideos,
   queryWhatsappHealth,
+  readBackupHeartbeat: async () => null,
+  isBackupScheduled: () => false,
   db: {
     delete: () => ({ where: () => ({ returning: () => Promise.resolve([]) }) }),
   },

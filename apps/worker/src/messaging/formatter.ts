@@ -1,4 +1,5 @@
 import { getMessages, type Locale } from '@reeltor/i18n';
+import { fillNames, introduceAi } from '@reeltor/conversation';
 
 export interface FormatEscalationInput {
   buyerName: string | null | undefined;
@@ -35,6 +36,17 @@ export interface FormatEscalationInput {
    * why the AI escalated instead of guessing.
    */
   systemNote?: string | null;
+}
+
+/**
+ * An alert as an email. Its WhatsApp text asks for a reply that an email cannot
+ * take, so it is never sent as it is: only what the buyer wrote, and what we say
+ * about it.
+ */
+export interface AlertEmail {
+  /** In the buyer's own words. */
+  said: string | null;
+  note: string | null;
 }
 
 interface LocaleTemplate {
@@ -172,6 +184,46 @@ function formatPrefs(
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
+/** `text` is `ownWords` and then what we made of an attachment. */
+export interface BuyerSaid {
+  ownWords: string;
+  text: string;
+}
+
+const ATTACHMENT: Record<Locale, string> = {
+  en: 'Attachment',
+  'es-AR': 'Adjunto',
+  'pt-BR': 'Anexo',
+};
+
+function describeAttachment({ ownWords, text }: BuyerSaid, locale: Locale): string {
+  const rest = text.slice(ownWords.length).trim();
+  if (!rest) return '';
+  if (AUDIO_PLACEHOLDER_RE.test(rest)) return describeInboundForSummary(rest, locale);
+  const [, detail] =
+    /^\[(?:document|attachment): ([\s\S]*)\]$/.exec(rest) ??
+    (/^\[[^\]]*\]$/.test(rest) ? [] : [rest, rest]);
+  return detail ? `${ATTACHMENT[locale]}: ${detail}` : ATTACHMENT[locale];
+}
+
+export function escalationEmail(
+  input: Pick<
+    FormatEscalationInput,
+    'agentLocale' | 'extractedPrefs' | 'systemNote'
+  > & { messages: BuyerSaid[] },
+): AlertEmail {
+  const { messages, agentLocale } = input;
+  const notes = [
+    ...messages.map((m) => describeAttachment(m, agentLocale)),
+    input.extractedPrefs && formatPrefs(input.extractedPrefs, agentLocale),
+    input.systemNote?.trim(),
+  ];
+  return {
+    said: messages.map((m) => m.ownWords).filter(Boolean).join('\n') || null,
+    note: notes.filter(Boolean).join('\n') || null,
+  };
+}
+
 export function formatEscalationSummary(input: FormatEscalationInput): string {
   const template = TEMPLATES[input.agentLocale];
   const name =
@@ -208,17 +260,154 @@ export function formatEscalationSummary(input: FormatEscalationInput): string {
   const promptLine = token ? `${template.prompt} [#${token}]` : template.prompt;
   lines.push(promptLine);
 
-  if (input.conversationId && input.appUrl) {
-    // Locale-prefixed so the deep-link resolves directly to the agent's
-    // [locale]/app route. A bare /app/... 404s unless the middleware
-    // back-fills the locale from a cookie the WhatsApp in-app browser may
-    // not carry.
-    lines.push(
-      `${input.appUrl}/${input.agentLocale}/app/inbox/${input.conversationId}`,
-    );
-  }
+  const link = inboxLink(input);
+  if (link) lines.push(link);
 
   return lines.join('\n');
+}
+
+function inboxLink(input: {
+  conversationId?: string | null;
+  appUrl?: string | null;
+  agentLocale: Locale;
+}): string | null {
+  if (!input.conversationId || !input.appUrl) return null;
+  // Locale-prefixed so the deep-link resolves directly to the agent's
+  // [locale]/app route. A bare /app/... 404s unless the middleware
+  // back-fills the locale from a cookie the WhatsApp in-app browser may
+  // not carry.
+  return `${input.appUrl}/${input.agentLocale}/app/inbox/${input.conversationId}`;
+}
+
+const FOLLOW_UP: Record<
+  Locale,
+  {
+    added: string;
+    wrote: string;
+    draftWaits: string;
+    aiOff: string;
+    wroteAgain: string;
+    optedOut: string;
+    emailNote: { nothing: string; optedOut: string };
+  }
+> = {
+  en: {
+    added: 'added',
+    wrote: 'wrote, and the AI is off in this chat',
+    draftWaits:
+      'The draft I sent you is still waiting: reply OK to send it, or type your own reply.',
+    aiOff: 'Start your reply with {code}, or send /handback {code} and the AI answers.',
+    wroteAgain: 'wrote again after asking for no more messages',
+    optedOut:
+      'The AI will not answer. If they want to talk, send /take {code} and reply yourself.',
+    emailNote: {
+      nothing: 'The AI is off in this chat.',
+      optedOut: 'They had asked for no more messages, so the AI will not answer.',
+    },
+  },
+  'es-AR': {
+    added: 'agregó',
+    wrote: 'escribió, y la IA está apagada en este chat',
+    draftWaits:
+      'El borrador que te mandé sigue esperando: respondé OK para enviarlo, o escribí tu propia respuesta.',
+    aiOff:
+      'Empezá tu respuesta con {code}, o mandá /handback {code} y contesta la IA.',
+    wroteAgain: 'volvió a escribir después de pedir que no le mandemos más mensajes',
+    optedOut:
+      'La IA no va a contestar. Si quiere hablar, mandá /take {code} y respondé vos.',
+    emailNote: {
+      nothing: 'La IA está apagada en este chat.',
+      optedOut: 'Había pedido que no le mandemos más mensajes, así que la IA no va a contestar.',
+    },
+  },
+  'pt-BR': {
+    added: 'acrescentou',
+    wrote: 'escreveu, e a IA está desligada neste chat',
+    draftWaits:
+      'O rascunho que enviei continua esperando: responda OK para enviar, ou escreva sua própria resposta.',
+    aiOff:
+      'Comece sua resposta com {code}, ou envie /handback {code} e a IA responde.',
+    wroteAgain: 'voltou a escrever depois de pedir para não receber mais mensagens',
+    optedOut:
+      'A IA não vai responder. Se a pessoa quiser conversar, envie /take {code} e responda você.',
+    emailNote: {
+      nothing: 'A IA está desligada neste chat.',
+      optedOut: 'Essa pessoa tinha pedido para não receber mais mensagens, então a IA não vai responder.',
+    },
+  },
+};
+
+function inTheirWords(messages: string[], locale: Locale): string {
+  return messages.map((m) => describeInboundForSummary(m, locale)).join('\n');
+}
+
+/** The email of an alert the buyer kept adding to while it was held. */
+export function emailWithAdditions(
+  email: AlertEmail | undefined,
+  messages: BuyerSaid[],
+  agentLocale: Locale,
+): AlertEmail {
+  const added = escalationEmail({ messages, agentLocale });
+  return {
+    said: [email?.said, added.said].filter(Boolean).join('\n') || null,
+    note: [added.note, email?.note].filter(Boolean).join('\n') || null,
+  };
+}
+
+/** The end of an alert that was held while the buyer kept writing. */
+export function formatLaterAdditions(messages: string[], locale: Locale): string {
+  const lead = { en: 'They also wrote', 'es-AR': 'También escribió', 'pt-BR': 'Também escreveu' };
+  const said = inTheirWords(messages, locale);
+  return `${lead[locale]}:\n${quoteBody(said)}`;
+}
+
+/** What a buyer wrote while the thread is in the agent's hands. */
+export function formatFollowUp(input: {
+  /** Name, phone, listing: enough to tell buyers apart. */
+  buyer: string;
+  messages: BuyerSaid[];
+  waitingFor: 'answer' | 'approval' | 'nothing' | 'optedOut';
+  agentLocale: Locale;
+  replyToken: string | null;
+  conversationId: string | null;
+  appUrl: string | null;
+}): { text: string; email: AlertEmail } {
+  const t = FOLLOW_UP[input.agentLocale];
+  const code = input.replyToken ? `[#${input.replyToken}]` : '';
+  const said = inTheirWords(
+    input.messages.map((m) => m.text),
+    input.agentLocale,
+  );
+  const prompt = {
+    answer: `${TEMPLATES[input.agentLocale].prompt} ${code}`,
+    approval: `${t.draftWaits} ${code}`,
+    nothing: code ? t.aiOff.replaceAll('{code}', code) : '',
+    optedOut: code ? t.optedOut.replaceAll('{code}', code) : '',
+  }[input.waitingFor].trim();
+  const verb =
+    input.waitingFor === 'nothing'
+      ? t.wrote
+      : input.waitingFor === 'optedOut'
+        ? t.wroteAgain
+        : t.added;
+  const text = [
+    `${input.buyer} ${verb}:`,
+    quoteBody(said),
+    prompt,
+    inboxLink(input),
+  ]
+    .filter(Boolean)
+    .join('\n');
+  const { waitingFor } = input;
+  const email = escalationEmail({
+    messages: input.messages,
+    agentLocale: input.agentLocale,
+    systemNote:
+      waitingFor === 'nothing' || waitingFor === 'optedOut'
+        ? t.emailNote[waitingFor]
+        : null,
+  });
+  return { text, email };
 }
 
 /**
@@ -230,7 +419,7 @@ export function formatHoldingMessage(
   agentLocale: Locale,
 ): string {
   const tpl = getMessages(agentLocale).ai.escalationHolding;
-  return tpl.replace('{agent}', agentName ?? '');
+  return fillNames(tpl, { agent: agentName ?? '' });
 }
 
 /**
@@ -260,14 +449,10 @@ export function formatFirstContactPrefix(
   agentName: string,
   locale: Locale,
   aiName?: string | null,
+  /** No model is set up. */
+  automatic?: boolean,
 ): string {
   const ai = getMessages(locale).ai;
-  const brand = process.env.PRODUCT_NAME?.trim() || 'Realtor';
-  const name = (aiName ?? '').trim();
-  const identify = (
-    name
-      ? ai.firstContact.identifyNamed.replace('{name}', name).replace('{agent}', agentName)
-      : ai.firstContact.identify.replace('{agent}', agentName)
-  ).replaceAll('{brand}', brand);
+  const identify = introduceAi(locale, { agentName, aiName, automatic });
   return `${identify}\n${ai.firstContact.optOutHint}`;
 }

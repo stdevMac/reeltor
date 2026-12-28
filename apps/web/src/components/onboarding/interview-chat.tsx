@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { APP_BTN_GHOST, APP_BTN_PRIMARY, APP_INPUT } from '@/components/app-chrome';
 import type {
@@ -17,9 +16,9 @@ import {
   interviewListingUrlSchema,
   normalizeInterviewListingUrl,
 } from '@/app/[locale]/app/onboarding/interview/_listing-url';
-import { inferMarketFromCityOrLocale } from '@/lib/market-inference';
+import { guessMarket } from '@/lib/market-inference';
 import { normalizePhoneE164 } from '@/lib/normalize-phone';
-import type { MarketCode } from '@reeltor/listings/markets';
+import { MARKET_CODES, type MarketCode } from '@reeltor/listings/markets';
 import {
   INTERVIEW_STEPS as STEPS,
   nextStep,
@@ -38,6 +37,7 @@ interface InterviewInitial {
   languages: string[];
   personalWhatsappE164: string | null;
   aiName?: string | null;
+  market?: MarketCode | null;
   /** The stored onboardingListingUrl. Absent from the prefill it would be
    *  silently nulled on every rerun, taking the welcome auto-import card with
    *  it. Only the explicit Skip button is allowed to clear it. */
@@ -54,6 +54,8 @@ interface InterviewDraft {
   personalWhatsappE164: string;
   listingUrl: string;
   aiName: string;
+  /** Set once the agent chose one; until then it follows the city. */
+  market: MarketCode | null;
 }
 
 // Versioned so a future shape change can abandon stale drafts safely.
@@ -74,7 +76,6 @@ interface Props {
   /** Prefill for reruns from Settings; null for first-timers. */
   initial: InterviewInitial | null;
   labels: Labels;
-  marketDetectedLabel: string;
   marketLabels: Record<MarketCode, string>;
   sampleVideoUrl: string | null;
   paid: boolean;
@@ -113,7 +114,6 @@ export function InterviewChat({
   userId,
   initial,
   labels,
-  marketDetectedLabel,
   marketLabels,
   sampleVideoUrl,
   paid,
@@ -141,6 +141,9 @@ export function InterviewChat({
     initial?.personalWhatsappE164 ?? '',
   );
   const [listingUrl, setListingUrl] = useState(initial?.listingUrl ?? '');
+  const [chosenMarket, setChosenMarket] = useState<MarketCode | null>(initial?.market ?? null);
+  const [timeZone, setTimeZone] = useState('');
+  useEffect(() => setTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone), []);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<InterviewErrorCode | null>(null);
   const [importedId, setImportedId] = useState<string | null>(null);
@@ -170,6 +173,7 @@ export function InterviewChat({
         setPersonalWhatsappE164(draft.personalWhatsappE164);
       }
       if (typeof draft.listingUrl === 'string') setListingUrl(draft.listingUrl);
+      if (draft.market && MARKET_CODES.includes(draft.market)) setChosenMarket(draft.market);
       if (
         typeof draft.step === 'string' &&
         (STEPS as readonly string[]).includes(draft.step) &&
@@ -192,12 +196,13 @@ export function InterviewChat({
     try {
       const draft: InterviewDraft = {
         step, name, aiName, focus, specialty, city, languages, personalWhatsappE164, listingUrl,
+        market: chosenMarket,
       };
       window.localStorage.setItem(draftKey(userId), JSON.stringify(draft));
     } catch {
       // Storage full or blocked: persistence is best-effort.
     }
-  }, [userId, step, name, aiName, focus, specialty, city, languages, personalWhatsappE164, listingUrl]);
+  }, [userId, step, name, aiName, focus, specialty, city, languages, personalWhatsappE164, listingUrl, chosenMarket]);
 
   const idx = STEPS.indexOf(step);
   const progress = ((idx + 1) / STEPS.length) * 100;
@@ -221,9 +226,9 @@ export function InterviewChat({
   const clearErrorOwnedBy = (owner: Step) => {
     setError((prev) => (prev && interviewErrorStep(prev) === owner ? null : prev));
   };
-  const inferredMarket = inferMarketFromCityOrLocale(city, locale);
+  const market = chosenMarket ?? guessMarket(city, locale, timeZone);
   const normalizedPhone = personalWhatsappE164.trim()
-    ? normalizePhoneE164(personalWhatsappE164, inferredMarket)
+    ? normalizePhoneE164(personalWhatsappE164, market)
     : null;
   // Only flag once the agent has typed something that could be a full number;
   // a half-typed local number should not shout at them on every keystroke.
@@ -259,10 +264,6 @@ export function InterviewChat({
           ? { href: listingsNewHref, label: labels.wowCtaPaid }
           : { href: billingHref, label: labels.wowCta };
   const title = labels.title ?? labels.metadataTitle;
-  const marketDetectedText = marketDetectedLabel.replace(
-    '{market}',
-    marketLabels[inferredMarket] ?? inferredMarket,
-  );
   const motionTransition = reducedMotion
     ? { duration: 0 }
     : { type: 'spring' as const, stiffness: 340, damping: 32 };
@@ -277,6 +278,7 @@ export function InterviewChat({
         focus: focus ?? 'both',
         specialty: specialty.trim() || undefined,
         city: city.trim(),
+        market,
         languages,
         personalWhatsappE164: opts?.skipPhone ? '' : (normalizedPhone ?? ''),
         listingUrl: normalizeInterviewListingUrl(url) || undefined,
@@ -545,9 +547,6 @@ export function InterviewChat({
                 }}
               >
                 <Question prompt={labels.langQ}>
-                  <p className="rounded-xl border border-sand-300/20 bg-sand-300/[0.06] px-4 py-3 text-sm leading-relaxed text-sand-100">
-                    {marketDetectedText}
-                  </p>
                   <div className="flex flex-wrap gap-2">
                     {LANG_OPTIONS.map((code) => {
                       const on = languages.includes(code);
@@ -564,6 +563,21 @@ export function InterviewChat({
                       );
                     })}
                   </div>
+                  <label className="mt-3 grid gap-1.5">
+                    <span className="text-xs font-medium text-neutral-300">{labels.marketLabel}</span>
+                    <select
+                      value={market}
+                      onChange={(e) => setChosenMarket(e.target.value as MarketCode)}
+                      className={`${APP_INPUT} py-2.5`}
+                    >
+                      {MARKET_CODES.map((code) => (
+                        <option key={code} value={code}>
+                          {marketLabels[code]}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="text-xs leading-snug text-neutral-400">{labels.marketHelp}</span>
+                  </label>
                   <Row>
                     <BackBtn label={labels.back} onClick={() => go(prevStep('lang'))} />
                     <NextBtn type="submit" disabled={languages.length === 0} label={labels.next} />
@@ -606,7 +620,9 @@ export function InterviewChat({
                       className={`${APP_INPUT} py-2.5`}
                     />
                     <p id="interview-phone-help" className="text-xs leading-snug text-neutral-400">
-                      {labels.phoneHelp}
+                      {normalizedPhone
+                        ? `${labels.phoneSavedAs} ${normalizedPhone} (${marketLabels[market]})`
+                        : labels.phoneHelp}
                     </p>
                     {phoneInvalid && (
                       <p id="interview-phone-error" role="alert" className="text-sm text-rose-300">
@@ -662,12 +678,13 @@ export function InterviewChat({
                   </div>
                 </div>
                 <p className="text-sm leading-relaxed text-neutral-400">{labels.wowSubtitle}</p>
-                <Link
+                {/* A full load: the app's menu is not part of the interview's layout. */}
+                <a
                   href={wowCta.href}
                   className={`${APP_BTN_PRIMARY} w-fit`}
                 >
                   {wowCta.label}
-                </Link>
+                </a>
               </div>
             )}
           </motion.div>

@@ -8,8 +8,8 @@ import { jsonLdBlocks } from './html';
  * most accurate coordinate we can get — better than geocoding the address —
  * and it's free. When they don't, the worker falls back to geocoding.
  *
- * Returns the first in-range pin found across all ld+json blocks, or
- * undefined. Never throws (malformed JSON blocks are skipped).
+ * Returns the first in-range pin found across all ld+json blocks, skipping the
+ * agency's own (its office is not the property), or undefined. Never throws (malformed JSON blocks are skipped).
  */
 export function extractLdJsonGeo(
   html: string,
@@ -27,8 +27,16 @@ export function extractLdJsonGeo(
   return undefined;
 }
 
+/** The agency or person selling the property, not the property itself. */
+export function isAgencyNode(obj: Record<string, unknown>): boolean {
+  const types = Array.isArray(obj['@type']) ? obj['@type'] : [obj['@type']];
+  return types.some(
+    (t) => typeof t === 'string' && /(?:agent|organization|business|corporation|person)$/i.test(t),
+  );
+}
+
 /** Recursively search a parsed ld+json value for a usable `geo` coordinate. */
-function findGeo(value: unknown, depth = 0): { lat: number; lng: number } | undefined {
+export function findGeo(value: unknown, depth = 0): { lat: number; lng: number } | undefined {
   if (depth > 6 || value === null || typeof value !== 'object') return undefined;
 
   if (Array.isArray(value)) {
@@ -40,6 +48,7 @@ function findGeo(value: unknown, depth = 0): { lat: number; lng: number } | unde
   }
 
   const obj = value as Record<string, unknown>;
+  if (isAgencyNode(obj)) return undefined;
 
   // A direct GeoCoordinates-shaped object.
   const direct = readCoords(obj);

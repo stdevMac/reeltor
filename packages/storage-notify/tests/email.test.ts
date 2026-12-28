@@ -44,8 +44,6 @@ import {
 } from '../src/email';
 import {
   sendAuthMagicLinkEmail,
-  sendOpsAlertEmail,
-  sendSupportEmail,
   sendViewingRequestEmail,
 } from '../src/notify';
 
@@ -193,12 +191,10 @@ describe('unified EmailTransport (log | smtp | resend)', () => {
     process.env.RESEND_API_KEY = 're_test_123';
     process.env.EMAIL_FROM = 'Ops <ops@brokerage.test>';
 
-    const res = await sendOpsAlertEmail({
+    const res = await sendEmail({
       to: ['admin@brokerage.test'],
-      rule: 'queue_wedged',
-      severity: 'critical',
-      subject: 'media',
-      detail: 'Queue depth > 50',
+      subject: 'Queue wedged',
+      text: 'Queue depth > 50',
       idempotencyKey: 'ops-1',
     });
     expect(res).toEqual({
@@ -208,9 +204,7 @@ describe('unified EmailTransport (log | smtp | resend)', () => {
     });
     expect(resendSent).toHaveLength(1);
     expect(resendSent[0]!.opts).toEqual({ idempotencyKey: 'ops-1' });
-    expect(resendSent[0]!.payload.subject).toBe(
-      '[Realtor CRITICAL] queue_wedged: media',
-    );
+    expect(resendSent[0]!.payload.subject).toBe('Queue wedged');
 
     resendMode.fail = true;
     await expect(
@@ -228,7 +222,7 @@ describe('unified EmailTransport (log | smtp | resend)', () => {
     });
   });
 
-  it('exports sendAuthMagicLinkEmail and sendSupportEmail working on default log transport', async () => {
+  it('sends the magic link on the default log transport', async () => {
     const spy = vi.spyOn(console, 'info').mockImplementation(() => {});
     try {
       const authRes = await sendAuthMagicLinkEmail({
@@ -239,15 +233,7 @@ describe('unified EmailTransport (log | smtp | resend)', () => {
       expect(authRes.sent).toBe(true);
       expect(authRes.provider).toBe('log');
 
-      const supportRes = await sendSupportEmail({
-        to: ['ops@brokerage.test'],
-        issue: 'Cannot import listing',
-        escalationId: 'esc-1',
-        userEmail: 'agent@example.com',
-      });
-      expect(supportRes.sent).toBe(true);
-      expect(supportRes.provider).toBe('log');
-      expect(spy).toHaveBeenCalledTimes(2);
+      expect(spy).toHaveBeenCalledTimes(1);
     } finally {
       spy.mockRestore();
     }

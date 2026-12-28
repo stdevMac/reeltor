@@ -3,6 +3,7 @@ import {
   markMarketingReminderSent,
   releaseMarketingReminderClaim,
   type ClaimedMarketingReminderPost,
+  liveAppUrl,
 } from '@reeltor/db';
 import {
   appLink,
@@ -72,13 +73,21 @@ export async function runMarketingReminderSweep(
       });
       processed += 1;
     } catch (err) {
-      await deps.releaseReminderClaim({
-        postId: post.id,
-        claimToken: post.reminderClaimToken,
-      });
       // Keep going: the rest of the batch is already claimed, so bailing out
       // here would leave those reminders unsent until their claims expire.
       firstError ??= err;
+      try {
+        await deps.releaseReminderClaim({
+          postId: post.id,
+          claimToken: post.reminderClaimToken,
+        });
+      } catch (releaseErr) {
+        console.error(
+          '[marketing-reminder-sweep] claim release failed for',
+          post.id,
+          releaseErr instanceof Error ? releaseErr.message : releaseErr,
+        );
+      }
     }
   }
   if (firstError !== undefined) throw firstError;
@@ -87,7 +96,9 @@ export async function runMarketingReminderSweep(
 
 export const defaultMarketingReminderSweepDeps: MarketingReminderSweepDeps = {
   now: () => new Date(),
-  appUrl: process.env.APP_URL ?? 'http://localhost:3000',
+  get appUrl() {
+    return liveAppUrl();
+  },
   claimDuePosts: claimDueMarketingReminderPosts,
   markReminderSent: (args) =>
     markMarketingReminderSent(args.postId, args.sentAt, args.claimToken),

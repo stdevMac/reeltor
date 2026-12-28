@@ -1,12 +1,22 @@
 /**
- * Parse an area captured as `\d+(?:[.,]\d+)?`. AR/BR pages write "40,5" and MX
- * pages "40.5"; in all of them a separator followed by exactly three digits
- * groups thousands. Stripping the separator would turn 40,5 m² into 405 m².
+ * Parse an area such as "40,5", "40.5", "1.200" or "1.234,56" to two decimals.
+ * AR/BR pages write a decimal comma and MX pages a decimal point; in all of them
+ * a lone separator followed by exactly three digits groups thousands.
  */
 export function parseAreaM2(s: string | undefined): number | undefined {
-  if (!s) return undefined;
-  const n = Number(
-    /[.,]\d{3}$/.test(s) ? s.replace(/[.,]/g, '') : s.replace(',', '.'),
-  );
-  return Number.isFinite(n) && n > 0 ? Math.round(n) : undefined;
+  const raw = s?.replace(/(?<![.,])[.,]+$/, '');
+  if (!raw) return undefined;
+  const last = Math.max(raw.lastIndexOf('.'), raw.lastIndexOf(','));
+  const separators = new Set(raw.match(/[.,]/g));
+  // The last separator is the decimal one, unless it groups thousands.
+  const hasDecimals = last >= 0 && (separators.size === 2 || !/^\d{1,3}(?:[.,]\d{3})+$/.test(raw));
+  const n = hasDecimals
+    ? Number(`${raw.slice(0, last).replace(/[.,]/g, '')}.${raw.slice(last + 1)}`)
+    : Number(raw.replace(/[.,]/g, ''));
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : undefined;
+}
+
+/** The first number of a text such as "1.250 m² construidos". */
+export function firstAreaM2(s: string | undefined): number | undefined {
+  return parseAreaM2(s?.match(/\d[\d.,]*/)?.[0]);
 }

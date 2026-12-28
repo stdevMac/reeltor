@@ -30,7 +30,7 @@ export const EN_HELP: HelpCatalog = {
     sections: [
       {
         heading: 'Supported portals and paste text',
-        body: 'Paste the public URL of a listing from a supported portal, or paste raw listing copy directly in the Paste Text tab. If a portal is not supported or blocks automated fetching, the import stops with a clear message and you can still paste text or add the listing by hand.',
+        body: 'Paste the public URL of a listing from a supported portal, or paste raw listing copy directly in the Paste listing text tab. If a portal is not supported or blocks automated fetching, the import stops with a clear message and you can still paste text or add the listing by hand.',
       },
       {
         heading: 'What gets imported',
@@ -51,7 +51,7 @@ export const EN_HELP: HelpCatalog = {
     sections: [
       {
         heading: 'The triggers',
-        body: 'The AI escalates when the buyer asks something your listings do not answer, when it is not confident enough in the answer it would give, when the buyer asks for a human, when the conversation turns into a negotiation or a legal or payment question, and when a message arrives outside your working hours and needs a decision only you can make.',
+        body: 'The AI escalates when the buyer asks something your listings do not answer, when it is not confident enough in the answer it would give, when the buyer asks for a human, and when the conversation turns into a negotiation or a legal or payment question. Outside your working hours, handoffs that are not urgent wait until your next working hour.',
       },
       {
         heading: 'Where it reaches you',
@@ -76,7 +76,7 @@ export const EN_HELP: HelpCatalog = {
       },
       {
         heading: 'What it does not affect',
-        body: 'Pausing one conversation changes nothing for any other buyer. If you want the AI off everywhere at once, use Pause all in the inbox header instead.',
+        body: 'Pausing one conversation changes nothing for any other buyer. If you want the AI off everywhere at once, use the pause button in the inbox header instead.',
       },
       {
         heading: 'Opt-outs are different',

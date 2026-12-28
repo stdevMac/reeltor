@@ -1,8 +1,9 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { db, listingPhotos, listings } from '@reeltor/db';
 import { PUBLISHABLE_STATUSES } from '@reeltor/listings';
 import { THUMBNAIL_WIDTHS, type ThumbnailWidth } from '@reeltor/media/thumbnail';
+import { env } from '@/env';
 import { demoCataloguePhotos } from '@/lib/demo-catalogue-media';
 
 /** Card thumbnails: the two sizes a listing-card `srcset` needs. */
@@ -134,6 +135,32 @@ export function publicPhotoUrl(
   width: ThumbnailWidth,
 ): string {
   return `/api/public/listings/${encodeURIComponent(listingId)}/photos/${encodeURIComponent(photoId)}?w=${width}&v=${coverVersion(r2Key)}`;
+}
+
+function feedPhotoSignature(photoId: string): string {
+  return createHmac('sha256', env.AUTH_SECRET)
+    .update(`feed-photo.${photoId}`)
+    .digest('hex')
+    .slice(0, 32);
+}
+
+/**
+ * Photo address for portal feeds. A portal fetches a whole inventory from one
+ * address at once, so these carry a signature that earns a higher rate limit
+ * nobody can claim for other photo URLs.
+ */
+export function feedPhotoUrl(
+  listingId: string,
+  photoId: string,
+  r2Key: string,
+): string {
+  return `${publicPhotoUrl(listingId, photoId, r2Key, 1600)}&feed=${feedPhotoSignature(photoId)}`;
+}
+
+export function isFeedPhotoRequest(req: Request, photoId: string): boolean {
+  const given = Buffer.from(new URL(req.url).searchParams.get('feed') ?? '');
+  const expected = Buffer.from(feedPhotoSignature(photoId));
+  return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
 /** Hero `srcset` for the listing detail gallery. */

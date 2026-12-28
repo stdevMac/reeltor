@@ -13,11 +13,7 @@ import {
 } from "@reeltor/db";
 import { withAuth } from "@/lib/api";
 import { assertNotViewer, ViewerReadOnlyError } from "@/lib/org-context";
-import {
-  collectPhotoMediaKeys,
-  enqueueMediaKeyCleanup,
-  sanitizeMediaKeys,
-} from "@/lib/media-cleanup";
+import { enqueueMediaKeyCleanup } from "@/lib/media-cleanup";
 import { toPublicListingPhoto } from "@/lib/listing-photos-api-payload";
 import { publicListingPhotoColumns } from "@/lib/listing-photos-columns";
 
@@ -151,11 +147,7 @@ export const PATCH = withAuth(async (user, req, ctx: RouteContext) => {
       // Queue the orphaned derivative only after the pointer is provably gone,
       // in the SAME transaction, so a rollback can never delete a live object.
       if (revertTouchup && authorized.touchedUpR2Key) {
-        await enqueueMediaKeyCleanup(
-          tx,
-          user.id,
-          sanitizeMediaKeys(user.id, [authorized.touchedUpR2Key]),
-        );
+        await enqueueMediaKeyCleanup(tx, user.id, [authorized.touchedUpR2Key]);
       }
       return row;
     });
@@ -189,7 +181,6 @@ export const DELETE = withAuth(async (user, _req, ctx: RouteContext) => {
       // as deletion + cleanup publication. No stale preflight role can write.
       const row = await loadAuthorizedPhoto(tx, user.id, listingId, photoId);
       if (!row) return false;
-      const keys = collectPhotoMediaKeys(user.id, row);
       await tx
         .delete(listingPhotos)
         .where(
@@ -198,7 +189,10 @@ export const DELETE = withAuth(async (user, _req, ctx: RouteContext) => {
             eq(listingPhotos.listingId, listingId),
           ),
         );
-      await enqueueMediaKeyCleanup(tx, user.id, keys);
+      await enqueueMediaKeyCleanup(tx, user.id, [
+        row.r2Key,
+        row.touchedUpR2Key,
+      ]);
       return true;
     });
   } catch (err) {

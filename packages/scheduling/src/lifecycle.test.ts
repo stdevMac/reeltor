@@ -73,29 +73,29 @@ async function newUser() {
 describe('lifecycle', () => {
   it('approve sets confirmed + decidedAt', async () => {
     const userId = await newUser();
-    const v = await pending(userId, '2026-07-01T17:00:00Z');
+    const v = await pending(userId, '2099-07-01T17:00:00Z');
     const out = await approveViewing(v.id, await resolveWorkspaceScope(userId));
     expect(out?.status).toBe('confirmed');
     expect(out?.decidedAt).not.toBeNull();
   });
   it('gives the buyer a manage link with the request and keeps it on approval', async () => {
     const userId = await newUser();
-    const v = await pending(userId, '2026-07-01T19:00:00Z');
+    const v = await pending(userId, '2099-07-01T19:00:00Z');
     expect(v.buyerToken).toMatch(/^[a-f0-9]{32}$/);
     const out = await approveViewing(v.id, await resolveWorkspaceScope(userId));
     expect(out?.buyerToken).toBe(v.buyerToken);
   });
   it('decline reopens the slot (another hold can be placed)', async () => {
     const userId = await newUser();
-    const v = await pending(userId, '2026-07-02T17:00:00Z');
+    const v = await pending(userId, '2099-07-02T17:00:00Z');
     await declineViewing(v.id, await resolveWorkspaceScope(userId));
-    const again = await pending(userId, '2026-07-02T17:00:00Z');
+    const again = await pending(userId, '2099-07-02T17:00:00Z');
     expect(again.status).toBe('pending');
   });
 
   it('migrates a Personal viewing so its owner can approve it from the new Team', async () => {
     const userId = await newUser();
-    const v = await pending(userId, '2027-07-04T17:00:00Z');
+    const v = await pending(userId, '2099-07-04T17:00:00Z');
     const created = await createOrganization({
       ownerUserId: userId,
       name: `Team ${userId}`,
@@ -120,7 +120,7 @@ describe('lifecycle', () => {
   it('cannot decline a Team viewing after the actor switches to Personal', async () => {
     const userId = await newUser();
     await createOrganization({ ownerUserId: userId, name: `Team ${userId}` });
-    const v = await pending(userId, '2027-07-05T17:00:00Z');
+    const v = await pending(userId, '2099-07-05T17:00:00Z');
     await db
       .update(users)
       .set({ activeOrgId: null })
@@ -153,7 +153,7 @@ describe('lifecycle', () => {
       .update(users)
       .set({ activeOrgId: org.id })
       .where(eq(users.id, memberId));
-    const v = await pending(ownerId, '2027-07-06T17:00:00Z');
+    const v = await pending(ownerId, '2099-07-06T17:00:00Z');
 
     const out = await cancelViewing(
       v.id,
@@ -167,9 +167,39 @@ describe('lifecycle', () => {
       .where(eq(viewings.id, v.id));
     expect(unchanged?.status).toBe('pending');
   });
+  it('does not cancel a visit that already started', async () => {
+    const userId = await newUser();
+    const v = await pending(userId, '2099-07-06T17:00:00Z');
+    const past = new Date(Date.now() - 3.6e6);
+    await db
+      .update(viewings)
+      .set({ status: 'confirmed', startAt: past, endAt: new Date(past.getTime() + 1.8e6) })
+      .where(eq(viewings.id, v.id));
+    expect(await cancelViewing(v.id, await resolveWorkspaceScope(userId))).toBeNull();
+  });
+  it('ends a hold when the visit starts, however long the agent has to answer', async () => {
+    const userId = await newUser();
+    const start = new Date(Date.now() + 3 * 3.6e6);
+    const v = await pending(userId, start.toISOString());
+    expect(v.holdExpiresAt?.getTime()).toBe(start.getTime());
+  });
+  it('refuses to approve a visit whose time has passed', async () => {
+    const userId = await newUser();
+    const v = await pending(userId, '2099-07-07T17:00:00Z');
+    await db
+      .update(viewings)
+      .set({
+        startAt: new Date(Date.now() - 3.6e6),
+        endAt: new Date(Date.now() - 1.8e6),
+      })
+      .where(eq(viewings.id, v.id));
+    const scope = await resolveWorkspaceScope(userId);
+    expect(await approveViewing(v.id, scope)).toBeNull();
+    expect((await declineViewing(v.id, scope))?.status).toBe('declined');
+  });
   it('expireHolds flips overdue pending holds to expired', async () => {
     const userId = await newUser();
-    const v = await pending(userId, '2026-07-03T17:00:00Z');
+    const v = await pending(userId, '2099-07-03T17:00:00Z');
     await db
       .update(viewings)
       .set({ holdExpiresAt: new Date('2000-01-01T00:00:00Z') })

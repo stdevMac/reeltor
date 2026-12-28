@@ -1,3 +1,4 @@
+import { isUuid } from '@/lib/uuid';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { queryUserDetail } from '@reeltor/db';
@@ -39,6 +40,7 @@ export default async function AdminUserDetailPage({
 }) {
   await requireAdmin();
   const { locale, id } = await params;
+  if (!isUuid(id)) notFound();
   const d = await queryUserDetail(id);
   if (!d) notFound();
 
@@ -137,6 +139,7 @@ export default async function AdminUserDetailPage({
 
         <Panel title="Actions">
           <UserActions
+            ownedTeam={d.organization?.isOwner ? { name: d.organization.name, members: d.organization.activeMemberCount } : null}
             userId={d.id}
             email={d.email}
             locale={locale}

@@ -1,8 +1,10 @@
-import type { ListingScraper, ScrapedListing } from './types';
+import type { ListingScraper, NormalizedListing, ScrapedListing } from './types';
+import { extractNextData } from './next-data';
+import { normalizeListing } from './normalize-listing';
 import { pinPhotoHosts, PHOTO_CDN_DOMAINS } from './pin-photo-host';
 import { fetchUnlockedHtml } from './web-unlocker';
 import { usableListingOrThrow } from './challenge';
-import { M2_TO_SQFT } from '@reeltor/listings/markets';
+import { sqftToM2 } from '@reeltor/listings/markets';
 import { urlHostInAllowlist } from './host-allowlist';
 
 const PROPERTYFINDER_HOSTS = ['propertyfinder.ae'] as const;
@@ -25,27 +27,18 @@ export class PropertyfinderScraper implements ListingScraper {
     return urlHostInAllowlist(url, PROPERTYFINDER_HOSTS);
   }
 
-  static parseHtml(html: string): ScrapedListing {
+  static parseHtml(html: string): NormalizedListing {
     const fromJson = PropertyfinderScraper.parseFromJson(html);
     const listing = fromJson ?? PropertyfinderScraper.parseFromDom(html);
     listing.photos = pinPhotoHosts(listing.photos, PHOTO_CDN_DOMAINS.propertyfinder);
-    return listing;
+    return normalizeListing(listing);
   }
 
   private static parseFromJson(html: string): ScrapedListing | null {
-    const match = html.match(
-      /<script id="__NEXT_DATA__"[^>]*type="application\/json"[^>]*>([\s\S]*?)<\/script>/i,
-    );
-    if (!match?.[1]) return null;
+    const data = extractNextData(html);
+    if (!data) return null;
 
-    let data: Record<string, unknown>;
-    try {
-      data = JSON.parse(match[1].trim());
-    } catch {
-      return null;
-    }
-
-    const pageProps = (data as Record<string, unknown>).props as Record<string, unknown> | undefined;
+    const pageProps = data.props as Record<string, unknown> | undefined;
     const pageData = pageProps?.pageProps as Record<string, unknown> | undefined;
     const propertyResult = pageData?.propertyResult as Record<string, unknown> | undefined;
     const property = propertyResult?.property as Record<string, unknown> | undefined;
@@ -65,6 +58,9 @@ export class PropertyfinderScraper implements ListingScraper {
     // fallback when the period is absent/unknown.
     const period =
       typeof priceObj?.period === 'string' ? priceObj.period.toLowerCase() : '';
+    const rentPeriod = (['month', 'week', 'year', 'day'] as const).find((unit) =>
+      period.includes(unit === 'day' ? 'da' : unit),
+    );
     const offeringType =
       typeof property.offering_type === 'string'
         ? property.offering_type.toLowerCase()
@@ -72,7 +68,7 @@ export class PropertyfinderScraper implements ListingScraper {
     const operationType: ScrapedListing['operationType'] =
       period === 'sell'
         ? 'sale'
-        : /month|year|week|day/.test(period)
+        : rentPeriod
           ? 'rent'
           : /rent|let/.test(offeringType)
             ? 'rent'
@@ -87,8 +83,8 @@ export class PropertyfinderScraper implements ListingScraper {
     const m2 =
       typeof sizeVal === 'number' && sizeVal > 0
         ? sizeUnit === 'sqft'
-          ? Math.round(sizeVal / M2_TO_SQFT)
-          : Math.round(sizeVal)
+          ? sqftToM2(sizeVal)
+          : Math.round(sizeVal * 100) / 100
         : undefined;
 
     const imagesObj = property.images as Record<string, unknown> | undefined;
@@ -122,6 +118,7 @@ export class PropertyfinderScraper implements ListingScraper {
       baths,
       m2,
       operationType,
+      pricePeriod: rentPeriod ?? (operationType === 'rent' ? 'year' : undefined),
       descriptionLong: strip(
         property.description != null ? String(property.description) : undefined,
       ),
@@ -137,7 +134,7 @@ export class PropertyfinderScraper implements ListingScraper {
     };
   }
 
-  async scrape(url: string): Promise<ScrapedListing> {
+  async scrape(url: string): Promise<NormalizedListing> {
     const html = await fetchUnlockedHtml(url, {
       country: 'AE',
       languages: ['en-AE', 'en'],

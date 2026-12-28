@@ -115,7 +115,7 @@ GET    /api/public/listings/:id/photos/:photoId  Public listing photo redirect/s
 GET    /api/public/agents                        Published agent profiles JSON directory
 GET    /api/public/openapi.json                  OpenAPI 3.1.0 specification for public catalog, feeds & MCP
 GET/POST /api/mcp                                Public read-only Streamable HTTP MCP server (search_listings, get_listing, list_agents, get_viewing_slots)
-GET    /api/public/videos/:slug                  Public video share metadata
+GET    /api/public/videos/:slug                  Public video share metadata (?locale= for the title, English by default)
 POST   /api/public/videos/:slug/events           Public video play/share telemetry
 POST   /api/public/viewings/:token               Buyer self-service viewing confirmation/cancel
 POST   /api/geo/geocode                          Forward/reverse geocoding proxy
@@ -140,9 +140,13 @@ GET    /.well-known/agent-card.json              A2A (Agent2Agent) brokerage dis
 | --- | --- | --- | --- |
 | `media` | `1` | `MEDIA_CONCURRENCY` | `video.render`, `video.terminal-settlement`, `photo.classify`, `photo.touchup`, `marketing.poster`, `voice.sample` |
 | `imports` | `2` | `IMPORTS_CONCURRENCY` | `import.scrape-url`, `import.download-photos`, `import.expand-batch`, `import.text-parse`, `import.enrich`, `sweep.stale-imports` |
-| `notifications` | `4` | `NOTIFICATIONS_CONCURRENCY` | `email.viewing-request`, `email.assistant-support`, `viewing.reminder`, `viewing.notification`, `calendar.event-sync`, `messaging.outbound`, `messaging.deferred-escalation`, plus periodic sweeps (`owner-report`, `wa-health-alarm`, `lead-dormancy`, `lead-claim`, `daily-briefing`, `weekly-digest`, `escalation-reping`, `viewing-expiry`, `viewing-outcome`, `calendar-sync`, `web-chat-purge`, `marketing-reminder`, `data-cleanup`, `retention`, `ops-alert`) |
+| `notifications` | `4` | `NOTIFICATIONS_CONCURRENCY` | `email.viewing-request`, `email.assistant-support`, `viewing.reminder`, `viewing.notification`, `calendar.event-sync`, `messaging.outbound`, `messaging.thread-resume`, `messaging.deferred-escalation`, plus periodic sweeps (`owner-report`, `wa-health-alarm`, `lead-dormancy`, `lead-claim`, `daily-briefing`, `weekly-digest`, `escalation-reping`, `viewing-expiry`, `viewing-outcome`, `calendar-sync`, `web-chat-purge`, `marketing-reminder`, `data-cleanup`, `retention`, `ops-alert`) |
 
 `apps/worker/src/scheduler.ts` registers recurring jobs on a single scheduler,
 `outbox-publisher.ts` drains the transactional `job_outbox` table, and
 `apps/worker/src/messaging/runtime.ts` boots the embedded messaging engine
 whenever Telegram or WhatsApp is configured.
+
+`photo-location-cleanup.ts` runs once after the first start of 1.5 and removes GPS
+data from stored photos; the marker is `system.photo_location_cleanup` in
+`instance_settings`.

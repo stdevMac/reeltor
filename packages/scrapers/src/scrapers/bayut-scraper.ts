@@ -1,5 +1,8 @@
-import type { ListingScraper, ScrapedListing } from './types';
-import { M2_TO_SQFT } from '@reeltor/listings/markets';
+import type { ListingScraper, NormalizedListing } from './types';
+import { normalizeListing } from './normalize-listing';
+import { inferOperationType } from './operation-type';
+import { readPortalPrice } from './pasted-amounts';
+import { sqftToM2 } from '@reeltor/listings/markets';
 import { usableListingOrThrow } from './challenge';
 import { fetchUnlockedHtml, type UnlockOpts } from './web-unlocker';
 import { urlHostInAllowlist } from './host-allowlist';
@@ -17,26 +20,16 @@ function asNumber(s: string | undefined): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-const HEADER_RE = /aria-label="Property header"[^>]*>([^<]+)/i;
+const HEADER_RE = /aria-label="Property header"[^<>]{0,500}>([^<]+)/i;
 const TITLE_FALLBACK = /<title>([^<]+)<\/title>/i;
-const PRICE_RE = /aria-label="Price"[^>]*>([^<]+)/i;
-const BEDS_RE = /aria-label="Beds"[^>]*>(\d+)/i;
-const BATHS_RE = /aria-label="Baths"[^>]*>(\d+)/i;
-const AREA_RE = /aria-label="Area"[^>]*>([\d,]+)\s*(sqft|sqm|sq\.\s*ft|sq\.\s*m)?/i;
+const PRICE_RE = /aria-label="Price"[^<>]{0,500}>([^<]+)/i;
+const CURRENCY_RE = /aria-label="Currency"[^<>]{0,500}>([^<]+)/i;
+const FREQUENCY_RE = /aria-label="Frequency"[^<>]{0,500}>([^<]+)/i;
+const BEDS_RE = /aria-label="Beds"[^<>]{0,500}>(\d+)/i;
+const BATHS_RE = /aria-label="Baths"[^<>]{0,500}>(\d+)/i;
+const AREA_RE = /aria-label="Area"[^<>]{0,500}>([\d,]+)\s*(sqft|sqm|sq\.\s*ft|sq\.\s*m)?/i;
 const PHOTO_RE_PRIMARY = /src="(https:\/\/images\.bayut\.com[^"]+)"/g;
 const PHOTO_RE_DATA = /data-src="(https:\/\/images\.bayut\.com[^"]+)"/g;
-
-function parsePriceParts(raw: string): { priceCents?: number; currency?: string } {
-  const cleaned = raw.replace(/\s+/g, ' ').trim();
-  let currency: string | undefined;
-  if (/AED/i.test(cleaned)) currency = 'AED';
-  else if (/USD|US\$/i.test(cleaned)) currency = 'USD';
-
-  const numStr = cleaned.replace(/[^\d.,]/g, '').replace(/,/g, '');
-  const num = Number(numStr);
-  const priceCents = Number.isFinite(num) && num > 0 ? Math.round(num * 100) : undefined;
-  return { priceCents, currency };
-}
 
 export class BayutScraper implements ListingScraper {
   readonly source = 'bayut';
@@ -45,16 +38,15 @@ export class BayutScraper implements ListingScraper {
     return urlHostInAllowlist(url, BAYUT_HOSTS);
   }
 
-  static parseHtml(html: string): ScrapedListing {
+  static parseHtml(html: string): NormalizedListing {
     const address =
       strip(html.match(HEADER_RE)?.[1]) ??
       strip(html.match(TITLE_FALLBACK)?.[1]) ??
       'Unknown address';
 
-    const priceRaw = strip(html.match(PRICE_RE)?.[1]);
-    const { priceCents, currency } = priceRaw
-      ? parsePriceParts(priceRaw)
-      : { priceCents: undefined, currency: undefined };
+    const { priceCents, currency, pricePeriod } = readPortalPrice(
+      [CURRENCY_RE, PRICE_RE, FREQUENCY_RE].map((re) => html.match(re)?.[1] ?? '').join(' '),
+    );
 
     const beds = asNumber(html.match(BEDS_RE)?.[1]);
     const baths = asNumber(html.match(BATHS_RE)?.[1]);
@@ -69,30 +61,28 @@ export class BayutScraper implements ListingScraper {
         ? undefined
         : isSqm
           ? areaVal
-          : Math.round(areaVal / M2_TO_SQFT);
+          : sqftToM2(areaVal);
 
     const opText = `${address} ${strip(html.match(TITLE_FALLBACK)?.[1]) ?? ''}`;
-    const operationType: ScrapedListing['operationType'] = /for\s+rent|to\s+rent|rental/i.test(opText)
-      ? 'rent'
-      : /for\s+sale/i.test(opText)
-        ? 'sale'
-        : undefined;
+    const operationType = inferOperationType(opText);
 
     const photoUrls = new Set<string>();
     for (const m of html.matchAll(PHOTO_RE_PRIMARY)) photoUrls.add(m[1]!);
     for (const m of html.matchAll(PHOTO_RE_DATA)) photoUrls.add(m[1]!);
 
-    return {
+    return normalizeListing({
       source: 'bayut',
       address,
       priceCents,
       currency,
+      // Rents are yearly here unless the page says otherwise.
+      pricePeriod: pricePeriod ?? (operationType === 'rent' ? 'year' : undefined),
       beds,
       baths,
       m2,
       operationType,
       photos: Array.from(photoUrls),
-    };
+    });
   }
 
   async scrape(
@@ -100,7 +90,7 @@ export class BayutScraper implements ListingScraper {
     resolveHostOrOpts?:
       | ((host: string) => Promise<string[]>)
       | Partial<UnlockOpts>,
-  ): Promise<ScrapedListing> {
+  ): Promise<NormalizedListing> {
     const extraOpts: Partial<UnlockOpts> =
       typeof resolveHostOrOpts === 'function'
         ? { resolveHost: resolveHostOrOpts }

@@ -65,6 +65,10 @@ import {
 const REDIS_URL = process.env.REDIS_URL ?? 'redis://localhost:6379';
 const WA_HEARTBEAT_KEY = 'reeltor:wa-runner:heartbeat';
 
+vi.stubEnv('WA_TRANSPORT', 'evolution');
+vi.stubEnv('EVOLUTION_API_URL', 'http://evolution.test');
+vi.stubEnv('EVOLUTION_API_KEY', 'k');
+
 function rnd(): string {
   return Math.random().toString(36).slice(2);
 }
@@ -141,6 +145,7 @@ describe('POST /api/whatsapp/send', () => {
   });
 
   beforeEach(async () => {
+    vi.stubEnv('WA_TRANSPORT', 'evolution');
     await clearAll();
     setCurrentUser(null);
     await setHeartbeat(redis, 1_000); // fresh runner by default

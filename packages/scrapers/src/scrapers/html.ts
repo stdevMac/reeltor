@@ -1,8 +1,13 @@
 /**
  * Small HTML readers for pages from any site. Each one reads the page once from
  * start to end, so a hostile page cannot keep the worker busy: an expression
- * like `<meta[^>]+name=` rescans the rest of the page for every `<meta`.
+ * like `<meta[^>]+name=` rescans the rest of the page for every `<meta`. In the
+ * portal parsers the same holds: a repeated class never crosses the character
+ * that its expression starts with, or has an upper bound.
  */
+
+/** Longer than any real description; the readers of free text stop here. */
+export const MAX_LISTING_TEXT = 20_000;
 
 /** Longest tag worth reading attributes from. */
 const MAX_TAG_LENGTH = 16_384;
@@ -55,6 +60,20 @@ export function* elements(
     yield { tag: m[0], text: html.slice(open.lastIndex, end.index) };
     open.lastIndex = close.lastIndex;
   }
+}
+
+/** Text between the first match of `open` and the next `close`. */
+export function blockAfter(html: string, open: RegExp, close: string): string | undefined {
+  const m = html.match(open);
+  if (!m) return undefined;
+  const start = m.index! + m[0].length;
+  const end = html.indexOf(close, start);
+  return end === -1 ? undefined : html.slice(start, end);
+}
+
+/** The page without its tags. A "<" that opens none stays, and never scans past the next one. */
+export function withoutTags(html: string): string {
+  return html.replace(/<[^<>]*>/g, ' ');
 }
 
 /** Raw text of every JSON-LD block. */

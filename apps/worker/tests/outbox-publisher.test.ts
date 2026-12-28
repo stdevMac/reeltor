@@ -21,6 +21,7 @@ import {
   startOutboxPublisher,
   type OutboxPublisherMap,
 } from '../src/outbox-publisher.js';
+import { NOTIFICATION_JOBS } from '../src/queues.js';
 
 function row(
   partial: Partial<JobOutboxRow> &
@@ -62,6 +63,41 @@ function publishers(
     ...overrides,
   } as OutboxPublisherMap;
 }
+
+describe('a chat given back to the AI', () => {
+  const payload = {
+    userId: 'u-1',
+    orgId: null,
+    command: { kind: 'resume', buyerJid: 'b@s.whatsapp.net', conversationId: 'c-1' },
+  };
+
+  it('goes to its own job, never to the one that sends text', async () => {
+    const [sendText, resume] = [vi.fn(), vi.fn()];
+    const markPublished = vi.fn(async () => {});
+    await runOutboxBatch({
+      workerId: 'w1',
+      publishers: createBullMqPublishers({
+        publishWaOutbound: sendText,
+        publishThreadResume: resume,
+      } as never),
+      claim: async () => [
+        row({ topic: 'wa-outbound', dedupeKey: 'wa-resume_c-1_x', payload }),
+      ],
+      markPublished,
+      log: () => {},
+    });
+    expect(resume).toHaveBeenCalledWith(payload, 'wa-resume_c-1_x');
+    expect(sendText).not.toHaveBeenCalled();
+    expect(markPublished).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not a message to send, which is all a v1.4 worker looks for', () => {
+    expect(parseWaOutboundPayload(payload)).toBeNull();
+    expect(NOTIFICATION_JOBS.MESSAGING_THREAD_RESUME).not.toBe(
+      NOTIFICATION_JOBS.MESSAGING_OUTBOUND,
+    );
+  });
+});
 
 describe('outbox payload parsers', () => {
   it('accepts scrape-listing / import-photos / classify-photo shapes', () => {
@@ -329,6 +365,7 @@ describe('runOutboxBatch', () => {
       addExpandImportBatch: vi.fn(),
       addClassifyPhoto: addClassify,
       publishWaOutbound,
+      publishThreadResume: vi.fn(async () => {}),
       sendAssistantSupportEmail,
       publishViewingNotification,
       sendViewingRequestEmail,
@@ -579,6 +616,7 @@ describe('runOutboxBatch', () => {
       addExpandImportBatch: vi.fn(),
       addClassifyPhoto: vi.fn(),
       publishWaOutbound: vi.fn(),
+      publishThreadResume: vi.fn(async () => {}),
       sendAssistantSupportEmail: vi.fn(),
       publishViewingNotification,
       sendViewingRequestEmail,
@@ -650,6 +688,7 @@ describe('runOutboxBatch', () => {
     const composite = createBullMqPublishers({
       addScrapeListing: vi.fn(), addImportPhotos: vi.fn(), addExpandImportBatch: vi.fn(), addClassifyPhoto: vi.fn(),
       publishWaOutbound: vi.fn(), sendAssistantSupportEmail: vi.fn(),
+      publishThreadResume: vi.fn(async () => {}),
       publishViewingNotification, sendViewingRequestEmail,
       markViewingRequestEmailDelivered,
       addViewingReminder: vi.fn(), cancelViewingReminder: vi.fn(),
@@ -690,6 +729,7 @@ describe('runOutboxBatch', () => {
     const composite = createBullMqPublishers({
       addScrapeListing: vi.fn(), addImportPhotos: vi.fn(), addExpandImportBatch: vi.fn(), addClassifyPhoto: vi.fn(),
       publishWaOutbound: vi.fn(), sendAssistantSupportEmail: vi.fn(),
+      publishThreadResume: vi.fn(async () => {}),
       publishViewingNotification, sendViewingRequestEmail,
       markViewingRequestEmailDelivered,
       addViewingReminder: vi.fn(), cancelViewingReminder: vi.fn(),

@@ -15,12 +15,18 @@ not need point-in-time backups.
 
 ---
 
+Run the commands on this page in the install directory, the one that holds
+`docker-compose.yml` and `.env` (`/opt/reeltor` or `~/reeltor` by default, or
+`deploy/` in a repository checkout).
+
 ## 1. Automated Local Backups (`--profile backup`)
 
-Enable the bundled backup sidecar (`deploy/backup/backup.sh`):
+The bundled backup sidecar (`backup/backup.sh`) is on by default
+(`COMPOSE_PROFILES=backup` in `.env`). If you removed `backup` from that line, add
+it back and run:
 
 ```sh
-docker compose -f deploy/docker-compose.yml --profile backup up -d
+docker compose up -d
 ```
 
 What each backup run produces under `./backups/`:
@@ -30,10 +36,15 @@ What each backup run produces under `./backups/`:
 - `SHA256SUMS` checksum manifest
 - Health status file (`.status`) monitored for backup freshness
 
+The time of the last successful backup also appears on the admin **Ops** page
+(`/app/admin/ops`), and `ADMIN_EMAILS` get an alert when it is older than 30
+hours. Without `backup` in `COMPOSE_PROFILES` there is no daily backup to watch, so
+nobody is alerted.
+
 Run an on-demand backup anytime:
 
 ```sh
-docker compose -f deploy/docker-compose.yml --profile backup run --rm backup once
+docker compose --profile backup run --rm backup once
 ```
 
 ---
@@ -55,8 +66,12 @@ RCLONE_INTERVAL_SECONDS=3600
 Then start the off-site replication sidecar:
 
 ```sh
-docker compose -f deploy/docker-compose.yml --profile backup-offsite up -d
+docker compose up -d
 ```
+
+The Ops page shows `off-site copies working` once a backup finishes and an upload
+succeeded in the 26 hours before it. Uploads that fail are in
+`docker compose logs backup-offsite`.
 
 Also store an encrypted offline copy of `.env` (`AUTH_SECRET`,
 `APP_ENCRYPTION_KEY`, `MARKETING_RETENTION_HMAC_KEY`) in your password manager.
@@ -70,18 +85,24 @@ backups in production:
 
 ```sh
 # 1. Stop web and worker so no writes race with restore
-docker compose -f deploy/docker-compose.yml stop web worker
-#    (also stop `evolution` if you use the whatsapp-qr profile)
+docker compose stop web worker
+#    (also stop `evolution` if you use the whatsapp-qr profile, and `minio` if
+#    you use the minio profile)
 
 # 2. Run the restore profile (atomic database swap + storage volume restore).
 #    Pass `latest --yes` or a specific snapshot like `daily/20260101T033000Z --yes`.
-docker compose -f deploy/docker-compose.yml --profile restore run --rm restore \
+docker compose --profile restore run --rm restore \
   latest --yes
 
 # 3. Restart web and worker and verify readiness
-docker compose -f deploy/docker-compose.yml up -d
+docker compose up -d
 curl -fsS https://your-domain.example/api/ready
 ```
+
+Releases up to 1.4.0 gave restored MinIO files to the wrong user, and MinIO then
+could not read them. If that happened to you, restore the same set again with
+`backup/restore.sh` from a newer release (see [upgrades.md](upgrades.md)); the
+owners come from the backup.
 
 After restoring:
 

@@ -16,6 +16,14 @@ describe('quality-gate', () => {
     expect(evaluateClip(clipAtProductionThresholds).ok).toBe(true);
   });
 
+  it('accepts any real length when the engine picks its own, but not an empty clip', () => {
+    const clip = (durationSeconds: number) =>
+      evaluateClip({ ...clipAtProductionThresholds, durationSeconds }, null).ok;
+    expect(clip(5)).toBe(true);
+    expect(clip(10)).toBe(true);
+    expect(clip(0)).toBe(false);
+  });
+
   it('fails when duration is too short', () => {
     expect(
       evaluateClip({

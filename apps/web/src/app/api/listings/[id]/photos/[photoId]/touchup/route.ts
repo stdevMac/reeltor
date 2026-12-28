@@ -3,17 +3,15 @@ import { NextResponse } from 'next/server';
 import { and, eq, sql } from 'drizzle-orm';
 import {
   actorRecordPredicate,
-  checkAndIncrementUsage,
+  countMemberUsage,
   db,
   enqueueCleanupJobs,
-  getOrgContext,
   listingPhotos,
   listings,
   lockWorkspaceTransition,
   notifyMemberCapReached,
   recordMediaAiDisclosure,
   resolveWorkspaceScope,
-  utcMonthPeriodKey,
   workspaceOrgId,
 } from '@reeltor/db';
 import {
@@ -161,27 +159,17 @@ export const POST = withAuth(async (
   }
 
   // Optional per-member monthly quota for brokerages.
-  const orgId = workspaceOrgId(scope);
-  if (orgId) {
-    const orgCtx = await getOrgContext(user.id);
-    const cap = orgCtx?.membership.monthlyTouchupCap ?? null;
-    if (cap !== null) {
-      const usage = await checkAndIncrementUsage({
-        ownerUserId: orgCtx!.org.ownerUserId,
-        orgId,
-        memberUserId: user.id,
-        kind: 'touchup',
-        periodKey: utcMonthPeriodKey(),
-        cap,
-      });
-      if (!usage.allowed) {
-        await notifyMemberCapReached(user.id, 'touchup');
-        return NextResponse.json(
-          { error: 'cap_reached', kind: 'touchup', cap },
-          { status: 429 },
-        );
-      }
-    }
+  const usage = await countMemberUsage({
+    userId: user.id,
+    orgId: workspaceOrgId(scope),
+    kind: 'touchup',
+  });
+  if (!usage.allowed) {
+    await notifyMemberCapReached(user.id, 'touchup');
+    return NextResponse.json(
+      { error: 'cap_reached', kind: 'touchup', cap: usage.cap },
+      { status: 429 },
+    );
   }
 
   const attemptToken = randomUUID();

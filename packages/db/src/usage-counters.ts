@@ -1,6 +1,6 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { db } from './client';
-import { usageCounters } from './schema';
+import { orgMembers, organizations, usageCounters } from './schema';
 
 export type UsageCounterExecutor =
   | typeof db
@@ -181,6 +181,92 @@ export async function checkAndIncrementUsage(
 
   const current = await getUsageCount(input, input.kind, input.periodKey, executor);
   return { allowed: false, count: current, cap };
+}
+
+/** What a manager can cap for an agent. */
+export type MemberUsageKind = 'video' | 'message' | 'touchup';
+
+const CAP_COLUMN = {
+  video: orgMembers.monthlyVideoCap,
+  message: orgMembers.monthlyMessageCap,
+  touchup: orgMembers.monthlyTouchupCap,
+};
+
+interface MemberUsage {
+  userId: string;
+  /** Null in a personal workspace, where nothing is counted. */
+  orgId: string | null;
+  kind: MemberUsageKind;
+}
+
+async function memberCap({ userId, orgId, kind }: MemberUsage, executor: UsageCounterExecutor) {
+  if (!orgId) return null;
+  const [row] = await executor
+    .select({ ownerUserId: organizations.ownerUserId, cap: CAP_COLUMN[kind] })
+    .from(orgMembers)
+    .innerJoin(organizations, eq(organizations.id, orgMembers.orgId))
+    .where(
+      and(
+        eq(orgMembers.orgId, orgId),
+        eq(orgMembers.userId, userId),
+        eq(orgMembers.status, 'active'),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+/** Counts one use by a team member, unless their cap for the month is used up. */
+export async function countMemberUsage(
+  usage: MemberUsage,
+  executor: UsageCounterExecutor = db,
+): Promise<{ allowed: boolean; cap: number | null }> {
+  const member = await memberCap(usage, executor);
+  if (!member) return { allowed: true, cap: null };
+  const { allowed, cap } = await checkAndIncrementUsage(
+    {
+      ownerUserId: member.ownerUserId,
+      orgId: usage.orgId,
+      memberUserId: usage.userId,
+      kind: usage.kind,
+      periodKey: utcMonthPeriodKey(),
+      cap: member.cap,
+    },
+    executor,
+  );
+  return { allowed, cap };
+}
+
+/** Whether the member has nothing left this month. Counts nothing. */
+export async function memberCapReached(usage: MemberUsage): Promise<boolean> {
+  const member = await memberCap(usage, db);
+  if (!member || member.cap === null) return false;
+  const used = await getUsageCount(
+    { ownerUserId: member.ownerUserId, orgId: usage.orgId, memberUserId: usage.userId },
+    usage.kind,
+    utcMonthPeriodKey(),
+  );
+  return used >= member.cap;
+}
+
+/** Gives one use back, in the month it was counted. */
+export async function returnMemberUsage(
+  usage: MemberUsage,
+  countedAt: Date = new Date(),
+  executor: UsageCounterExecutor = db,
+): Promise<void> {
+  if (!usage.orgId) return;
+  await executor
+    .update(usageCounters)
+    .set({ count: sql`GREATEST(${usageCounters.count} - 1, 0)`, updatedAt: new Date() })
+    .where(
+      and(
+        eq(usageCounters.orgId, usage.orgId),
+        eq(usageCounters.memberUserId, usage.userId),
+        eq(usageCounters.kind, usage.kind),
+        eq(usageCounters.periodKey, utcMonthPeriodKey(countedAt)),
+      ),
+    );
 }
 
 /** Reset (delete) the counter for a scope, kind, and period. */

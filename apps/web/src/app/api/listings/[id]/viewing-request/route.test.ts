@@ -124,6 +124,26 @@ describe('POST /api/listings/:id/viewing-request', () => {
     expect(res.status).toBe(404);
   });
 
+  it('keeps an address the agent hid out of the thread the AI reads', async () => {
+    const { listingId } = await seedListing();
+    await db
+      .update(listings)
+      .set({
+        neighborhood: 'Recoleta',
+        fieldVisibility: { addressPublicPart: 'private' },
+      })
+      .where(eq(listings.id, listingId));
+    const res = await call(listingId, {
+      name: 'Ana',
+      phone: '+5491155555555',
+      preferredTime: 'Tomorrow at 15:00',
+    });
+    expect(res.status).toBe(200);
+    const [message] = await db.select().from(messages);
+    expect(message!.bodyText).toContain('Recoleta');
+    expect(message!.bodyText).not.toContain('Palermo Loft');
+  });
+
   it('silently 200s and creates nothing when honeypot hp is filled', async () => {
     const { listingId } = await seedListing();
     const res = await call(listingId, {
@@ -271,7 +291,23 @@ describe('POST /api/listings/:id/viewing-request', () => {
     );
   });
 
-  it('returns 409 contact_assigned_to_another_agent on team collision', async () => {
+  it("keeps the page's language on a thread that has none", async () => {
+    const { listingId } = await seedListing({ market: 'AR', locale: 'es-AR' });
+    const ask = async (locale: string) => {
+      const res = await call(listingId, {
+        name: 'Ana',
+        phone: '11 5555-5555',
+        preferredTime: 'Thursday',
+        locale,
+      });
+      expect(res.status).toBe(200);
+      return (await db.select().from(conversations)).map((c) => c.buyerLocale);
+    };
+    expect(await ask('en')).toEqual(['en']);
+    expect(await ask('pt-BR')).toEqual(['en']);
+  });
+
+  it('takes a request from a buyer a teammate holds, for that teammate', async () => {
     const [owner] = await db
       .insert(users)
       .values({ email: `${rnd()}@test.local`, locale: 'en' })
@@ -335,11 +371,17 @@ describe('POST /api/listings/:id/viewing-request', () => {
       phone: '+5491155555555',
       preferredTime: 'Tomorrow 4pm',
     });
-    expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({
-      ok: false,
-      error: 'contact_assigned_to_another_agent',
-    });
+    expect(res.status).toBe(200);
+    const threads = await db
+      .select({ userId: conversations.userId })
+      .from(conversations)
+      .where(eq(conversations.orgId, org!.id));
+    expect(threads).toEqual([{ userId: otherAgent!.id }]);
+    const people = await db
+      .select({ userId: leads.userId })
+      .from(leads)
+      .where(eq(leads.orgId, org!.id));
+    expect(people).toEqual([{ userId: otherAgent!.id }]);
   });
 
   it("writes the request in the agent's language", async () => {

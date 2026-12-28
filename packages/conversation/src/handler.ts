@@ -1,13 +1,13 @@
 import { getMessages, type Locale } from '@reeltor/i18n';
 import type { Listing } from '@reeltor/db';
 import { parseBusinessHours } from '@reeltor/db';
+import { introduceAi } from './buyer-text';
 import { detectLocale, type ChatLocale } from './detect-locale';
 import {
   buildPrompt,
   PROMPT_VERSION,
   replyAdmitsMissingAskedFact,
   replyHasUngroundedSignificantNumber,
-  replyLeaksPrivateNotes,
   replyMakesUnsupportedPropertyClaim,
   rewritePetPolicyAnswerWithoutEscalation,
   rewriteRentalIncomeAnswerWithoutDerivedAmount,
@@ -28,9 +28,11 @@ import { detectSensitiveHousingIntent } from './detect-sensitive-housing-intent'
 import { detectDocumentIntent, detectNegotiationIntent } from './detect-transaction-intent';
 import {
   detectViewingIntent,
+  hasAnswerableFactAsk,
   hasRecentViewingIntent,
   hasViewingIntentWithAnswerableFactAsk,
 } from './detect-viewing-intent';
+import { detectPhotoIntent } from './detect-media-intent';
 import type { LlmClient, LlmResult } from './llm-client';
 import { renderPortfolioBlock, type PortfolioCandidate } from './portfolio';
 
@@ -62,8 +64,16 @@ export interface HandleInboundInput {
   agentBio: string | null;
   listing: Listing;
   history: HistoryEntry[];
+  /** The product's name when the caller knows a newer one than the environment. */
+  brandName?: string;
   buyerName: string | null;
   buyerMessage: string;
+  /**
+   * What the buyer typed or said, when `buyerMessage` also carries our
+   * description of their photo. Rules that read intent (opt-out, offers, human
+   * request) look only at this. Defaults to `buyerMessage`.
+   */
+  buyerOwnWords?: string;
   /**
    * LLM client for AI replies. When null/undefined (no AI model configured),
    * handleInbound returns an honest deterministic factual reply grounded in
@@ -92,12 +102,18 @@ export interface HandleInboundInput {
   /** Persisted locale of this conversation, used as the first fallback when the
    *  current message + history score zero. Wins over agentMarketLocale. */
   conversationLocale?: ChatLocale;
+  /** The language to answer in, where the caller has settled it already. */
+  buyerLocale?: ChatLocale;
   /**
    * D4b: set by the caller when the buyer returns after a long gap (>30 days
    * since the last AI outbound). Forces the identification prefix on this
    * answer even though the thread is not first-contact.
    */
   redisclose?: boolean;
+  /** The buyer has a visit ahead: what they write about it is for the agent. */
+  hasVisitAhead?: boolean;
+  /** Visit times wait for their pick. Only matters without a model. */
+  timesOffered?: boolean;
   /**
    * T16: transport the buyer reached us through. 'whatsapp' (default) keeps the
    * historical prompt; 'web' switches buildPrompt to the on-listing public-page
@@ -169,18 +185,12 @@ function prependIdentification(
   agentName: string,
   locale: ChatLocale,
   aiName?: string | null,
+  brand?: string,
 ): string {
   const ai = getMessages(chatToCatalogLocale(locale)).ai;
-  const name = (aiName ?? '').trim();
-  // Naming is additive: it changes the WORDING of the mandatory disclosure, it
-  // never removes it. PRODUCT.md requires the AI to identify itself on every
-  // first contact, and this prepend is the single source of that guarantee.
-  const brand = process.env.PRODUCT_NAME?.trim() || 'Realtor';
-  const identification = (
-    name
-      ? ai.firstContact.identifyNamed.replace('{name}', name).replace('{agent}', agentName)
-      : ai.firstContact.identify.replace('{agent}', agentName)
-  ).replaceAll('{brand}', brand);
+  // PRODUCT.md requires the AI to identify itself on every first contact, and
+  // this prepend is the single source of that guarantee.
+  const identification = introduceAi(chatToCatalogLocale(locale), { agentName, aiName, brand });
   // PRODUCT.md: "the first message Realtor sends mentions how to opt out".
   // The body is optional (a photo send may have no caption) — when absent, the
   // disclosure still renders without a stray blank gap.
@@ -278,6 +288,10 @@ const OPERATION_VALUES: Record<ChatLocale, Record<string, string>> = {
   pt: { sale: 'venda', rent: 'aluguel', temporary: 'aluguel por temporada' },
 };
 
+/** "Hola", "ok, gracias!": asks for nothing. */
+const PLEASANTRY =
+  /^(?:[^\p{L}\p{N}?]*(?:hola|buen(?:os|as)?|d[ií]as?|tardes?|noches?|hi|hello|hey|oi|ol[aá]|bom|boa|ok|okay|okey|dale|perfecto?|perfect|great|genial|listo|bueno|muchas|mil|muito|many|gracias|thanks|thank you|thx|obrigad[oa]|valeu|beleza|combinado|good (?:morning|evening|afternoon)))*[^\p{L}\p{N}?]*$/iu;
+
 /**
  * `buildListingContext` writes English labels for the model. Without a model
  * the buyer reads those lines directly, so render them in their language.
@@ -291,10 +305,10 @@ function localizeFactLabels(
   const labels = FACT_LABELS[locale];
   const catalog = getMessages(chatToIntlLocale(locale) as Locale).listings;
   const types: Record<string, string> = catalog.propertyTypeOptions;
-  const amenities: Record<string, string> = catalog.amenity;
   const fees: Record<string, string> = catalog.fees;
   return summary
-    .split('\n')
+    // Text from a web form carries \r\n.
+    .split(/\r?\n/)
     .flatMap((line) => {
       const match = /^- ([^:]+): (.*)$/.exec(line);
       if (!match) return [line];
@@ -310,11 +324,6 @@ function localizeFactLabels(
         value = OPERATION_VALUES[locale][listing.operationType] ?? value;
       } else if (key === 'property type') {
         value = types[value] ?? value;
-      } else if (key === 'amenities') {
-        value = value
-          .split(', ')
-          .map((a) => amenities[a] ?? a)
-          .join(', ');
       }
       return [`- ${labels[key] ?? fees[key] ?? key}: ${value}`];
     })
@@ -336,66 +345,56 @@ export function buildNoModelFallbackReply(input: {
   listing: Listing;
   locale: ChatLocale;
   agentRentalRequirements?: unknown;
-  channel?: 'whatsapp' | 'web';
 }): string {
   const ctx = buildListingContext(input.listing, chatToIntlLocale(input.locale), {
     agentRentalRequirements: input.agentRentalRequirements,
-    channel: input.channel ?? 'web',
   });
   const facts =
     ctx.publicSummary && ctx.publicSummary !== '(no public details)'
       ? localizeFactLabels(ctx.publicSummary, ctx.title, input.listing, input.locale)
       : null;
 
+  // No visit is offered where the agent takes none.
+  const visits = input.listing.acceptsViewings === true && input.listing.status === 'active';
   if (input.locale === 'es') {
     const header = `Estos son los datos de ${ctx.title}:`;
     const note =
       `Esta es una respuesta automática. ` +
-      `Podés solicitar una visita o dejar tu consulta y tus datos de contacto para que ${input.agentName} te responda directamente.`;
+      `Podés ${visits ? 'solicitar una visita o ' : ''}dejar tu consulta y tus datos de contacto para que ${input.agentName} te responda directamente.`;
     return facts ? `${header}\n${facts}\n\n${note}` : `${header}\n\n${note}`;
   }
   if (input.locale === 'pt') {
     const header = `Estes são os dados de ${ctx.title}:`;
     const note =
       `Esta é uma resposta automática. ` +
-      `Você pode agendar uma visita ou deixar sua pergunta e seus dados de contato para que ${input.agentName} responda diretamente.`;
+      `Você pode ${visits ? 'agendar uma visita ou ' : ''}deixar sua pergunta e seus dados de contato para que ${input.agentName} responda diretamente.`;
     return facts ? `${header}\n${facts}\n\n${note}` : `${header}\n\n${note}`;
   }
   const header = `Here are the details for ${ctx.title}:`;
   const note =
     `This is an automatic reply. ` +
-    `You can request a viewing or leave your contact details and ${input.agentName} will follow up directly.`;
+    `You can ${visits ? 'request a viewing or ' : ''}leave your contact details and ${input.agentName} will follow up directly.`;
   return facts ? `${header}\n${facts}\n\n${note}` : `${header}\n\n${note}`;
 }
 
 export async function handleInbound(
   input: HandleInboundInput,
 ): Promise<HandlerAction> {
+  const ownWords = input.buyerOwnWords ?? input.buyerMessage;
   // Opt-out is enforced BEFORE the LLM is invoked. PRODUCT.md: opt-out is
   // honored instantly across the workspace; the caller is responsible for
   // persisting that decision and never sending again to this buyer.
-  if (detectOptOut(input.buyerMessage)) {
-    // Prefer the locale of the matched opt-out keyword (e.g. "BAJA" → es,
-    // "SAIR" → pt). Fall back to the accumulated buyer turns when the
-    // matched keyword is locale-neutral (e.g. "STOP"), then to the message.
-    const fromKeyword = detectOptOutLocale(input.buyerMessage);
-    if (fromKeyword === 'es' || fromKeyword === 'pt') {
-      return { kind: 'opt_out', locale: fromKeyword };
-    }
+  if (detectOptOut(ownWords)) {
     const buyerHistory = input.history
       .filter((h) => h.who === 'buyer')
-      .map((h) => h.text)
-      .join('\n');
-    const localeSource =
-      buyerHistory.length > 0
-        ? `${buyerHistory}\n${input.buyerMessage}`
-        : input.buyerMessage;
+      .map((h) => h.text);
+    const threadLocale = detectLocale([...buyerHistory, ownWords].join('\n'), {
+      conversationLocale: input.conversationLocale,
+      priorLocale: input.agentMarketLocale,
+    });
     return {
       kind: 'opt_out',
-      locale: detectLocale(localeSource, {
-        conversationLocale: input.conversationLocale,
-        priorLocale: input.agentMarketLocale,
-      }),
+      locale: detectOptOutLocale(ownWords, threadLocale) ?? threadLocale,
     };
   }
 
@@ -403,7 +402,7 @@ export async function handleInbound(
   // the conversation's established language (then the agent's market locale) as
   // priors so a terse reply ("ok") inherits the thread's language instead of
   // mis-detecting on a single token.
-  const buyerLocale = detectLocale(input.buyerMessage, {
+  const buyerLocale = input.buyerLocale ?? detectLocale(ownWords, {
     history: input.history
       .filter((h) => h.who === 'buyer')
       .slice(-5)
@@ -414,7 +413,7 @@ export async function handleInbound(
 
   // ESC-6: deterministic "I want a human" escalation, mirroring opt-out. This
   // is independent of LLM confidence so the request is always honoured.
-  if (detectHumanIntent(input.buyerMessage)) {
+  if (detectHumanIntent(ownWords)) {
     return {
       kind: 'escalate',
       reason: 'human_requested',
@@ -423,7 +422,7 @@ export async function handleInbound(
     };
   }
 
-  if (detectConfidentialIntent(input.buyerMessage)) {
+  if (detectConfidentialIntent(ownWords)) {
     return {
       kind: 'escalate',
       reason: 'confidential_requested',
@@ -445,7 +444,7 @@ export async function handleInbound(
     };
   }
 
-  if (detectSensitiveHousingIntent(input.buyerMessage)) {
+  if (detectSensitiveHousingIntent(ownWords)) {
     return {
       kind: 'escalate',
       reason: 'sensitive_housing_policy',
@@ -466,7 +465,7 @@ export async function handleInbound(
     };
   }
 
-  if (detectNegotiationIntent(input.buyerMessage)) {
+  if (detectNegotiationIntent(ownWords)) {
     return {
       kind: 'escalate',
       reason: 'price_negotiation',
@@ -487,7 +486,7 @@ export async function handleInbound(
     };
   }
 
-  if (detectDocumentIntent(input.buyerMessage)) {
+  if (detectDocumentIntent(ownWords)) {
     return {
       kind: 'escalate',
       reason: 'document_requested',
@@ -508,13 +507,32 @@ export async function handleInbound(
     };
   }
 
+  // Without a model the facts are all we can send, and "I'm outside" or "can my
+  // mother come?" is not about those. Nor is "none of them works" after a list of
+  // times.
+  if (
+    !input.llm &&
+    (input.hasVisitAhead || input.timesOffered) &&
+    !hasAnswerableFactAsk(ownWords) &&
+    !detectPhotoIntent(ownWords) &&
+    !PLEASANTRY.test(ownWords)
+  ) {
+    const reason = input.hasVisitAhead ? 'visit_change' : 'viewing_requested';
+    return {
+      kind: 'escalate',
+      reason,
+      locale: buyerLocale,
+      deferrable: false,
+      aiMeta: { escalateReason: reason },
+    };
+  }
+
   if (!input.llm) {
     const fallbackText = buildNoModelFallbackReply({
       agentName: input.agentName,
       listing: input.listing,
       locale: buyerLocale,
       agentRentalRequirements: input.agentRentalRequirements,
-      channel: input.channel ?? 'whatsapp',
     });
     return {
       kind: 'answer',
@@ -541,10 +559,6 @@ export async function handleInbound(
     chatToIntlLocale(buyerLocale),
     {
       agentRentalRequirements: input.agentRentalRequirements,
-      // CV-c/M5: on the public 'web' channel the confidential seller notes are
-      // never injected into the (third-party-LLM) context — defense-in-depth
-      // against a prompt-injection bypass on the anonymous public page.
-      channel: input.channel ?? 'whatsapp',
     },
   );
   // A1: parse and render the agent knowledge base for injection into the prompt.
@@ -558,8 +572,8 @@ export async function handleInbound(
     input.agentRentalRequirements,
   );
   // A thread is first-contact when no prior buyer-facing AI reply ('who=ai')
-  // exists in the history. The history loader excludes escalation_out and
-  // agent_reply_in rows, so 'who=ai' is the precise "prior outbound" signal
+  // exists in the history. The history loader excludes escalation_out rows
+  // and marks the agent's own as 'agent', so 'who=ai' is the precise signal
   // — not history.length === 0 (which would be wrong if the first reply was
   // escalated and then the buyer wrote again with an empty prior-AI history).
   const isFirstContact = !input.history.some((h) => h.who === 'ai');
@@ -585,6 +599,7 @@ export async function handleInbound(
     aiTone: input.aiTone ?? null,
     qualificationBlock: input.qualificationBlock ?? null,
     portfolioBlock,
+    hasVisitAhead: input.hasVisitAhead ?? false,
   });
 
   const threshold = input.confidenceThreshold ?? DEFAULT_CONFIDENCE_THRESHOLD;
@@ -683,10 +698,10 @@ export async function handleInbound(
   ]
     .filter((s) => s.length > 0)
     .join('\n');
-  const mixedViewingFactAsk = hasViewingIntentWithAnswerableFactAsk(input.buyerMessage);
+  const mixedViewingFactAsk = hasViewingIntentWithAnswerableFactAsk(ownWords);
   const recentViewingIntent = hasRecentViewingIntent(input.history);
   if (parsed.sendPhotos && !parsed.mustEscalate) {
-    if (detectViewingIntent(input.buyerMessage) && !mixedViewingFactAsk) {
+    if (detectViewingIntent(ownWords) && !mixedViewingFactAsk) {
       return {
         kind: 'escalate',
         reason: 'viewing_requested',
@@ -700,21 +715,6 @@ export async function handleInbound(
     // 'answer' path below isn't reached for a photo send. A contentless caption
     // ("ok", whitespace, punctuation) is dropped — photos still go out.
     const baseCaption = isContentful(parsed.answer) ? parsed.answer!.trim() : '';
-    // CV-c/L30: deterministic backstop — if the caption verbatim-echoes the
-    // confidential notes, escalate instead of sending it to the buyer. The
-    // prompt forbids quoting the notes, but that protection is the model
-    // obeying an instruction; this is the runtime guarantee.
-    if (
-      replyLeaksPrivateNotes(baseCaption, listingContext.privateNotes, publicGroundingText)
-    ) {
-      return {
-        kind: 'escalate',
-        reason: 'private_notes_leak',
-        locale: buyerLocale,
-        deferrable: false,
-        aiMeta,
-      };
-    }
     if (replyHasUngroundedSignificantNumber(baseCaption, publicGroundingText)) {
       return {
         kind: 'escalate',
@@ -735,27 +735,35 @@ export async function handleInbound(
     }
     const caption =
       isFirstContact || input.redisclose
-        ? prependIdentification(baseCaption, input.agentName, buyerLocale, input.aiName)
+        ? prependIdentification(baseCaption, input.agentName, buyerLocale, input.aiName, input.brandName)
         : baseCaption;
     return { kind: 'send_photos', count: 2, caption, locale: buyerLocale, aiMeta };
   }
   const hasAnswer = isContentful(parsed.answer);
+  const schedulingReason = SCHEDULING_REASON_RE.test(parsed.escalationReason ?? '');
+  // With a visit ahead a scheduling reason is about that visit, so the agent
+  // must hear of it, however good the answer reads.
+  const aboutTheirVisit = Boolean(input.hasVisitAhead) && schedulingReason;
   const keepMixedFactAnswer =
     parsed.mustEscalate &&
     hasAnswer &&
     mixedViewingFactAsk &&
-    SCHEDULING_REASON_RE.test(parsed.escalationReason ?? '');
+    schedulingReason &&
+    !aboutTheirVisit;
+  // Only of a fact they asked for: else it is a visit we did not recognise.
   const keepNonViewingFactAnswer =
     parsed.mustEscalate &&
     hasAnswer &&
-    !detectViewingIntent(input.buyerMessage) &&
+    hasAnswerableFactAsk(ownWords) &&
+    !detectViewingIntent(ownWords) &&
     !recentViewingIntent &&
-    SCHEDULING_REASON_RE.test(parsed.escalationReason ?? '');
+    schedulingReason &&
+    !aboutTheirVisit;
   const petPolicyAnswer =
-    parsed.mustEscalate && hasAnswer
+    parsed.mustEscalate && hasAnswer && !aboutTheirVisit
       ? rewritePetPolicyAnswerWithoutEscalation(
           parsed.answer!,
-          input.buyerMessage,
+          ownWords,
           publicGroundingText,
           buyerLocale,
         )
@@ -794,19 +802,6 @@ export async function handleInbound(
       publicGroundingText,
       buyerLocale,
     ) ?? rawAnswerText;
-  // CV-c/L30: deterministic backstop — if the model defied the prompt and the
-  // outgoing answer verbatim-echoes the confidential notes, escalate to a human
-  // instead of leaking them to the buyer. The prompt instruction is the model
-  // obeying a rule; this is the runtime guarantee it cannot bypass.
-  if (replyLeaksPrivateNotes(answerText, listingContext.privateNotes, publicGroundingText)) {
-    return {
-      kind: 'escalate',
-      reason: 'private_notes_leak',
-      locale: buyerLocale,
-      deferrable: false,
-      aiMeta,
-    };
-  }
   if (replyHasUngroundedSignificantNumber(answerText, publicGroundingText)) {
     return {
       kind: 'escalate',
@@ -816,7 +811,7 @@ export async function handleInbound(
       aiMeta,
     };
   }
-  if (replyAdmitsMissingAskedFact(answerText, input.buyerMessage, publicGroundingText)) {
+  if (replyAdmitsMissingAskedFact(answerText, ownWords, publicGroundingText)) {
     return {
       kind: 'escalate',
       reason: 'missing_listing_fact',
@@ -836,7 +831,7 @@ export async function handleInbound(
   }
   const text =
     isFirstContact || input.redisclose
-      ? prependIdentification(answerText, input.agentName, buyerLocale, input.aiName)
+      ? prependIdentification(answerText, input.agentName, buyerLocale, input.aiName, input.brandName)
       : answerText;
   // Map 1-based model indexes back to listing ids, dropping anything outside the
   // candidate range. An out-of-range index is a hallucinated property: dropping

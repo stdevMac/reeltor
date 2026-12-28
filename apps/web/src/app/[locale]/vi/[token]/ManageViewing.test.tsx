@@ -46,6 +46,7 @@ describe('ManageViewing', () => {
     render(
       <ManageViewing
         token={'a'.repeat(32)}
+        viewingId="v1"
         whenText="Mon, Jun 8, 17:00"
         listingLabel="Av. Libertador 1200"
         rescheduleHref="/en/p/palermo/book"
@@ -64,6 +65,8 @@ describe('ManageViewing', () => {
 
     const ics = screen.getByRole('link', { name: 'Download .ics' });
     expect(ics.getAttribute('href')).toContain('data:text/calendar');
+    // The same event as the booking page's file, so calendars replace it.
+    expect(decodeURIComponent(ics.getAttribute('href')!)).toContain('UID:viewing-v1@calendar');
     expect(ics.getAttribute('download')).toBe('viewing.ics');
 
     const wa = screen.getByRole('link', { name: 'Message on WhatsApp' });
@@ -83,6 +86,7 @@ describe('ManageViewing', () => {
     render(
       <ManageViewing
         token={'b'.repeat(32)}
+        viewingId="v1"
         whenText="Mon, Jun 8, 17:00"
         listingLabel="Av. Libertador 1200"
         rescheduleHref="/en/p/palermo/book"
@@ -118,6 +122,7 @@ describe('ManageViewing', () => {
     render(
       <ManageViewing
         token={'c'.repeat(32)}
+        viewingId="v1"
         whenText="Mon, Jun 8, 17:00"
         listingLabel={null}
         rescheduleHref="/en/p/palermo/book"
@@ -142,6 +147,7 @@ describe('ManageViewing', () => {
     render(
       <ManageViewing
         token={'d'.repeat(32)}
+        viewingId="v1"
         whenText="Mon, Jun 8, 17:00"
         listingLabel={null}
         rescheduleHref="/en/p/palermo/book"
@@ -162,6 +168,7 @@ describe('ManageViewing', () => {
     render(
       <ManageViewing
         token={'a'.repeat(32)}
+        viewingId="v1"
         whenText="Mon, Jun 8, 17:00"
         listingLabel="Av. Libertador 1200"
         rescheduleHref="/en/p/palermo/book"

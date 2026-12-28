@@ -62,7 +62,6 @@ async function loadVideoOgData(slug: string, locale: string) {
     addressPublicPart: projected.addressPublicPart,
     neighborhood: projected.neighborhood,
     propertyType: projected.propertyType,
-    slug: projected.slug,
   }, locale);
 
   let heroKey: string | null = null;
@@ -78,6 +77,7 @@ async function loadVideoOgData(slug: string, locale: string) {
     address,
     agentName: profile?.displayName ?? owner?.brandName ?? 'Realtor',
     priceCents: projected.priceCents,
+    operationType: projected.operationType,
     currency: projected.currency ?? 'USD',
     imageKey,
   };
@@ -102,7 +102,7 @@ export default async function Image({
   const agentName = data?.agentName || brand;
   const price =
     data?.priceCents != null
-      ? formatPrice(data.priceCents, data.currency, locale)
+      ? formatPrice(data.priceCents, data.currency, locale, data.operationType)
       : null;
 
   const heroUrl = await loadStorageImageDataUri(data?.imageKey);

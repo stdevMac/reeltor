@@ -48,7 +48,9 @@ export async function GET(req: Request): Promise<NextResponse> {
       ? {
           id: `listing:${h.id}`,
           label: h.label,
-          href: `/${locale}/app/listings/${h.id}`,
+          href: h.own
+            ? `/${locale}/app/listings/${h.id}`
+            : `/${locale}/app/listings/company/${h.id}`,
           hint: tNav('listings'),
         }
       : {

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const replace = vi.fn();
@@ -38,5 +38,23 @@ describe('ListingTabs allowed-tab normalization', () => {
     render(<ListingTabs tabs={allTabs} ariaLabel="Property sections" />);
     expect(screen.getAllByRole('tab')).toHaveLength(7);
     expect(screen.getByText('Publish controls')).toBeTruthy();
+  });
+
+  it('follows a link that only changes ?tab= while the page stays open', () => {
+    requestedTab = 'overview';
+    const tabs = <ListingTabs tabs={allTabs} ariaLabel="Property sections" />;
+    const { rerender } = render(tabs);
+    requestedTab = 'photos';
+    rerender(<ListingTabs tabs={allTabs} ariaLabel="Property sections" />);
+    expect(screen.getByRole('tab', { selected: true }).textContent).toBe('Photos');
+    expect(screen.getByText('Photos content')).toBeTruthy();
+  });
+
+  it('keeps a clicked tab selected while the URL catches up', () => {
+    requestedTab = 'overview';
+    const { rerender } = render(<ListingTabs tabs={allTabs} ariaLabel="Property sections" />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Video' }));
+    rerender(<ListingTabs tabs={allTabs} ariaLabel="Property sections" />);
+    expect(screen.getByRole('tab', { selected: true }).textContent).toBe('Video');
   });
 });

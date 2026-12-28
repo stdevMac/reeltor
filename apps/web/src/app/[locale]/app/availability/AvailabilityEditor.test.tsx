@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./_actions', () => ({
-  saveAvailabilityAction: vi.fn(),
+  saveAvailabilityAction: vi.fn(async () => ({ ok: true })),
+  saveOverridesAction: vi.fn(async () => ({ ok: true })),
 }));
 
+import { saveAvailabilityAction, saveOverridesAction } from './_actions';
 import { AvailabilityEditor } from './AvailabilityEditor';
 
 const LABELS = {
@@ -99,5 +101,37 @@ describe('AvailabilityEditor', () => {
 
     const save = screen.getByRole('button', { name: 'Save availability' });
     expect(save.closest('[data-cookie-consent-avoid-bottom="true"]')).not.toBeNull();
+  });
+
+  it('stores blocked dates with the main button, and says when it could not', async () => {
+    const day = { localDate: '2027-01-01', kind: 'block' as const, startMinute: null, endMinute: null, label: null };
+    render(
+      <AvailabilityEditor
+        timezone="UTC"
+        locale="en"
+        timezones={['UTC']}
+        timezoneLabelTimestamp={0}
+        initialSettings={{ slotLengthMin: 30, bufferMin: 15, minNoticeHours: 12, horizonDays: 21, holdExpiryHours: 24, reminderLeadMin: 120, bookingsEnabledDefault: true }}
+        initialWindows={[]}
+        holidayPresets={[day]}
+        labels={{ ...LABELS, dateOverrides: 'Dates', overridesSaveError: 'Dates not saved.' }}
+      />,
+    );
+    const save = () =>
+      fireEvent.click(screen.getAllByRole('button', { name: 'Save availability' }).at(-1)!);
+    save();
+    await screen.findByText('Saved');
+    expect(saveOverridesAction).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add holidays' }));
+    expect(screen.queryByText('Saved')).toBeNull();
+    save();
+    await screen.findByText('Saved');
+    expect(saveOverridesAction).toHaveBeenCalledWith({ locale: 'en', overrides: [day] });
+
+    vi.mocked(saveOverridesAction).mockResolvedValueOnce({ ok: false } as never);
+    save();
+    await screen.findByText('Dates not saved.');
+    expect(saveAvailabilityAction).toHaveBeenCalledTimes(3);
   });
 });

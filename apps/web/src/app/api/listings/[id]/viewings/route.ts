@@ -2,11 +2,10 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import {
-  AssignedRecordCollisionError,
   conversations,
+  buyerOptedOut,
   db,
   insertOutbox,
-  leads,
   listings,
   agentProfile,
   users,
@@ -20,10 +19,14 @@ import {
   MAX_BUYER_PENDING_HOLDS,
   MAX_AGENT_PENDING_HOLDS,
 } from '@reeltor/scheduling';
-import { appLink } from '@reeltor/storage-notify/notify';
+import { viewingLink } from '@reeltor/storage-notify/notify';
 import { env } from '@/env';
 import { maybeCelebrateFirstLead } from '@/lib/first-lead';
-import { findOrCreateConversation } from '@/lib/viewing-conversation';
+import {
+  findOrCreateConversation,
+  recordViewingLead,
+} from '@/lib/viewing-conversation';
+import { pageToChatLocale } from '@/lib/chat-locale';
 import { checkRateLimit, clientIpFromHeaders } from '@/lib/rate-limit';
 import { verifyCaptcha } from '@/lib/captcha';
 import { isPubliclyServeable } from '@reeltor/listings';
@@ -42,6 +45,8 @@ const Body = z.object({
   // Optional CAPTCHA token (ALTCHA or Turnstile). No-op when CAPTCHA_PROVIDER=none.
   turnstileToken: z.string().optional(),
   captchaToken: z.string().optional(),
+  // The language of the page the buyer is reading.
+  locale: z.string().max(10).optional(),
 });
 
 function e164ToJid(e164: string): string {
@@ -165,24 +170,15 @@ export async function POST(req: Request, ctx: Ctx) {
     );
   }
 
-  let conversationId: string;
-  let buyerJid: string;
-  try {
-    ({ conversationId, buyerJid } = await findOrCreateConversation({
+  // A teammate may already be this buyer's agent.
+  const { conversationId, buyerJid } =
+    await findOrCreateConversation({
       userId: listing.userId,
       listingId,
       buyerE164: whatsapp,
       buyerName: name,
-    }));
-  } catch (error) {
-    if (error instanceof AssignedRecordCollisionError) {
-      return NextResponse.json(
-        { ok: false, error: 'contact_assigned_to_another_agent' },
-        { status: 409 },
-      );
-    }
-    throw error;
-  }
+      buyerLocale: pageToChatLocale(parsed.data.locale),
+    });
 
   // M8: cap this buyer's concurrent future pending holds against this agent.
   // Each pending hold removes its slot from computeOpenSlots for the whole hold
@@ -232,7 +228,7 @@ export async function POST(req: Request, ctx: Ctx) {
     owner?.locale === 'es-AR' || owner?.locale === 'pt-BR'
       ? owner.locale
       : 'en';
-  const inboxHref = appLink(env.APP_URL, owner?.locale ?? null, '/app/inbox');
+  const inboxHref = viewingLink(env.APP_URL, owner?.locale ?? null, start);
   const whenText = new Intl.DateTimeFormat(owner?.locale ?? undefined, {
     timeZone: profile?.timezone ?? 'UTC',
     weekday: 'short',
@@ -264,20 +260,14 @@ export async function POST(req: Request, ctx: Ctx) {
         .update(conversations)
         .set({ lastMessageAt: now, pendingContact: false })
         .where(eq(conversations.id, conversationId));
-      await tx
-        .insert(leads)
-        .values({
-          userId: listing.userId,
-          orgId: listing.orgId,
-          conversationId,
-          listingId,
-          buyerJid,
-          preferences: { source: 'viewing_request', phone: whatsapp },
-          state: 'soft',
-          lastUpdatedAt: now,
-          lastMessageAt: now,
-        })
-        .onConflictDoNothing();
+      await recordViewingLead(tx, {
+        orgId: listing.orgId,
+        listingId,
+        conversationId,
+        buyerJid,
+        phoneE164: whatsapp,
+        now,
+      });
       await insertOutbox(tx, {
         topic: 'viewing-notification',
         dedupeKey: `viewing-request_${viewing.id}`,
@@ -352,8 +342,13 @@ export async function POST(req: Request, ctx: Ctx) {
     startAtIso: res.viewing.startAt.toISOString(),
     endAtIso: res.viewing.endAt.toISOString(),
     ...(res.viewing.buyerToken ? { buyerToken: res.viewing.buyerToken } : {}),
-    heldUntilIso: new Date(
-      Date.now() + settings.holdExpiryHours * 3.6e6,
-    ).toISOString(),
+    heldUntilIso: res.viewing.holdExpiresAt?.toISOString() ?? null,
+    // They said STOP to our messages: the form must not promise one.
+    noMessages: await buyerOptedOut(db, {
+      userId: listing.userId,
+      orgId: listing.orgId,
+      buyerJid,
+      conversationId,
+    }),
   });
 }

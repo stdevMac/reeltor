@@ -35,7 +35,10 @@ import {
   listPublicListingPhotos,
   listPublicListingPhotosById,
   listPublicListings,
+  renewPublicSlug,
   setFieldVisibility,
+  slugGivesAwayAddress,
+  videoSlugGivesAwayAddress,
   updateListing,
 } from '../src/services';
 import { upsertAgentProfile } from '../src/agent';
@@ -191,6 +194,91 @@ describe('listings services', () => {
   });
 
   describe('createListing', () => {
+    it('keeps a hidden address out of the web address', async () => {
+      const { userId } = await seedAgent();
+      const make = (extra: Partial<Parameters<typeof createListing>[1]>) =>
+        createListing(userId, {
+          title: 'Venta Avenida Santa Fe 1234',
+          addressFull: 'Av. Santa Fe 1234, Piso 5 B',
+          propertyType: 'apartment',
+          market: 'AR',
+          ...extra,
+        });
+      const hidden = await make({ neighborhood: 'Palermo' });
+      expect(hidden.publicSlug).toBe('departamento-en-palermo');
+      expect(hidden.slug).toBe('departamento-en-palermo');
+      // The agent's own title is kept, for the agent.
+      expect(hidden.title).toBe('Venta Avenida Santa Fe 1234');
+      const same = await make({ title: 'Av. Santa Fe 1234, Piso 5 B' });
+      expect(same.publicSlug).toBe('departamento');
+
+      // Shown on the page anyway, or not the address at all: the title stands.
+      const open = await make({ fieldVisibility: { addressFull: 'public' } });
+      expect(open.publicSlug).toBe('venta-avenida-santa-fe-1234');
+      const part = await make({ addressPublicPart: 'Av. Santa Fe 1234' });
+      expect(part.publicSlug).toBe('venta-avenida-santa-fe-1234-2');
+      const plain = await make({ title: 'Luminoso 3 ambientes' });
+      expect(plain.publicSlug).toBe('luminoso-3-ambientes');
+
+      // Editing never moves a link that may already be shared.
+      const edited = await updateListing(userId, plain.id, {
+        title: 'Av. Santa Fe 1234',
+      });
+      expect(edited.publicSlug).toBe('luminoso-3-ambientes');
+    });
+
+    it.each([
+      ['US', 'Charming home at 123 N Main St', '123 N Main St, Austin, TX 78701', 'house-in-centro'],
+      ['US', '350 5th Ave, great light', '5th Ave 350, New York', 'house-in-centro'],
+      ['US', '10 Baker St flat', 'Flat 2, 10 Baker St', 'house-in-centro'],
+      ['BR', 'Rua Augusta 1500 - 2 quartos', 'Rua Augusta, nº 1500, apto 52', 'casa-em-centro'],
+      ['BR', 'Sala comercial SCN 210', 'SCN 210 Bloco B', 'casa-em-centro'],
+      ['MX', 'Casa en Reforma 222', 'Av. Reforma No. 222', 'casa-en-centro'],
+      ['ES', 'Piso Mayor 12', 'Calle Mayor nº12', 'casa-en-centro'],
+      ['AR', 'Depto Calle 50 1234', 'Calle 50 1234, La Plata', 'casa-en-centro'],
+      // Not the address: only the city, the zip or a room count in common.
+      ['US', '2 bed house in Austin 78701', '123 N Main St, Austin, TX 78701', '2-bed-house-in-austin-78701'],
+      ['US', 'Loft on 5th Ave', '5th Ave 350, New York', 'loft-on-5th-ave'],
+      ['AR', 'Casa en Mayor 3 ambientes', 'Calle Mayor 1200', 'casa-en-mayor-3-ambientes'],
+    ] as const)('%s: "%s" for a hidden "%s"', async (market, title, addressFull, slug) => {
+      const { userId } = await seedAgent();
+      const made = await createListing(userId, {
+        title,
+        addressFull,
+        market,
+        neighborhood: 'Centro',
+        propertyType: 'house',
+      });
+      expect(made.publicSlug).toBe(slug);
+    });
+
+    it('keeps the street out of the web address when the public address is hidden too', async () => {
+      const { userId } = await seedAgent();
+      const make = (title: string) =>
+        createListing(userId, {
+          title,
+          addressFull: 'Arce 950, Palermo',
+          addressPublicPart: 'Arce al 900',
+          neighborhood: 'Palermo',
+          propertyType: 'apartment',
+          market: 'AR',
+          fieldVisibility: { addressPublicPart: 'private' },
+        });
+      expect((await make('Luminoso en Arce')).publicSlug).toBe('departamento-en-palermo');
+      expect((await make('Luminoso en Palermo')).publicSlug).toBe('luminoso-en-palermo');
+    });
+
+    it('shows the part of the number that is public and no more', async () => {
+      const { userId } = await seedAgent();
+      const made = await createListing(userId, {
+        title: 'Calle 50 1234',
+        addressFull: 'Calle 50 1234',
+        addressPublicPart: 'Calle 50',
+        market: 'AR',
+      });
+      expect(made.publicSlug).toBe('calle-50');
+    });
+
     it('accepts a title with no Latin characters', async () => {
       const { userId } = await seedAgent();
       const a = await createListing(userId, { title: 'شقة في دبي', addressFull: 'x' });
@@ -405,6 +493,120 @@ describe('listings services', () => {
       const after = await setFieldVisibility(userId, row.id, 'beds', 'private');
       expect(after.fieldVisibility?.priceCents).toBe('private');
       expect(after.fieldVisibility?.beds).toBe('private');
+    });
+  });
+
+  describe('renewPublicSlug', () => {
+    const hidden = {
+      title: 'Arce 950',
+      addressFull: 'Arce 950, CABA',
+      neighborhood: 'Palermo',
+      propertyType: 'apartment' as const,
+      market: 'AR' as const,
+      isPublished: true,
+    };
+
+    it('replaces a slug that tells the hidden address, and the old one stops working', async () => {
+      const { userId, slug: agent } = await seedAgent();
+      const { id } = await createListing(userId, hidden);
+      await db
+        .update(listings)
+        .set({ slug: 'arce-950', publicSlug: 'arce-950' })
+        .where(eq(listings.id, id));
+      const { before, after } = await renewPublicSlug(userId, id);
+      expect(slugGivesAwayAddress(before.publicSlug!, before)).toBe(true);
+      expect(after.publicSlug).toMatch(/^departamento-en-palermo/);
+      expect(after.slug).toMatch(/^departamento-en-palermo/);
+      expect(slugGivesAwayAddress(after.publicSlug!, after)).toBe(false);
+      expect(await getListingByPublicSlug('arce-950')).toBeNull();
+      expect(await getListingPublicBySlug(agent, 'arce-950')).toBeNull();
+      expect((await getListingByPublicSlug(after.publicSlug!))?.id).toBe(id);
+    });
+
+    it('disambiguates, and keeps a workspace slug that tells nothing', async () => {
+      const { userId } = await seedAgent();
+      const taken = await createListing(userId, hidden);
+      const { id } = await createListing(userId, hidden);
+      await db
+        .update(listings)
+        .set({ slug: 'depto-luminoso', publicSlug: 'arce-950' })
+        .where(eq(listings.id, id));
+      const { after } = await renewPublicSlug(userId, id);
+      expect(after.publicSlug).not.toBe(taken.publicSlug);
+      expect(after.slug).toBe('depto-luminoso');
+    });
+
+    it("refuses another agent's listing", async () => {
+      const a = await seedAgent('agent-a');
+      const b = await seedAgent('agent-b');
+      const { id } = await createListing(a.userId, hidden);
+      await expect(renewPublicSlug(b.userId, id)).rejects.toThrow();
+    });
+
+    it('only flags what is hidden', () => {
+      const listing = { ...hidden, addressPublicPart: null };
+      const flagged = (slug: string, over: object = {}) =>
+        slugGivesAwayAddress(slug, { ...listing, ...over });
+      expect(flagged('arce-950')).toBe(true);
+      expect(flagged('hermoso-depto-arce-950-2')).toBe(true);
+      expect(flagged('depto-luminoso')).toBe(false);
+      // Thousands separators become dashes.
+      const paulista = { addressFull: 'Avenida Paulista, 1.578, São Paulo' };
+      expect(flagged('avenida-paulista-1-578', paulista)).toBe(true);
+      expect(flagged('avenida-paulista-1578', paulista)).toBe(true);
+      expect(flagged('depto-av-cabildo-2-134', { addressFull: 'Av. Cabildo 2134, CABA' })).toBe(true);
+      expect(flagged('depto-3-120-m2')).toBe(false);
+      // Links from before accents were folded, and letters slugify still drops.
+      const hiddenPart = { fieldVisibility: { addressPublicPart: 'private' as const } };
+      for (const [slug, addressPublicPart] of [
+        ['av-c-rdoba-1234', 'Av. Córdoba 1234'],
+        ['rua-s-o-jo-o-55', 'Rua São João 55'],
+        ['calle-jun-n-1500', 'Calle Junín 1500'],
+        ['av-jos-mart-300', 'Av. José Martí 300'],
+        ['ul-odz-5', 'ul. Łódź 5'],
+      ] as const) {
+        const over = { addressFull: addressPublicPart, addressPublicPart, ...hiddenPart };
+        expect(flagged(slug, over), slug).toBe(true);
+        expect(
+          videoSlugGivesAwayAddress(`${slug}-0123456789abcdef`, { ...listing, ...over }),
+          slug,
+        ).toBe(true);
+      }
+      expect(
+        videoSlugGivesAwayAddress('departamento-en-n-ez-0123456789abcdef', {
+          ...listing,
+          neighborhood: 'Núñez',
+          addressFull: 'Núñez 123',
+          ...hiddenPart,
+        }),
+      ).toBe(false);
+      expect(
+        videoSlugGivesAwayAddress('video-0123456789abcdef', {
+          ...listing,
+          addressFull: 'Video 50',
+        }),
+      ).toBe(false);
+      expect(
+        videoSlugGivesAwayAddress('arce-950-0123456789abcdef', { ...listing }),
+      ).toBe(true);
+      expect(
+        videoSlugGivesAwayAddress('palermo-0123456789abcdef', { ...listing }),
+      ).toBe(false);
+      expect(flagged('arce-950', { fieldVisibility: { addressFull: 'public' } })).toBe(false);
+      expect(flagged('arce-950', { addressPublicPart: 'Arce 950' })).toBe(false);
+      expect(
+        flagged('arce-al-900', {
+          addressPublicPart: 'Arce al 900',
+          fieldVisibility: { addressPublicPart: 'private' },
+        }),
+      ).toBe(true);
+      // The neighborhood shares the street's name: a new link would read the same.
+      expect(
+        flagged('departamento-en-palermo-2', {
+          addressFull: 'Palermo 123',
+          fieldVisibility: { addressPublicPart: 'private' },
+        }),
+      ).toBe(false);
     });
   });
 
@@ -1328,16 +1530,13 @@ describe('listings services', () => {
 
       const res = await getPublicVideoBySlug('vid-title-priv');
       expect(res).not.toBeNull();
-      // Title must fall back to the generic prettified-slug label — never the
-      // private public-part or neighborhood the agent hid.
+      // Title must fall back to the generic label — never the private
+      // public-part or neighborhood the agent hid, nor the slug.
       expect(res!.listing.address).not.toContain('Secreta');
       expect(res!.listing.address).not.toContain('Recoleta');
-      expect(res!.listing.address).toBe(
-        slug
-          .split('-')
-          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-          .join(' '),
-      );
+      expect(res!.listing.address).toBe('Property');
+      const es = await getPublicVideoBySlug('vid-title-priv', 'es-AR');
+      expect(es!.listing.address).toBe('Propiedad');
     });
 
     it('returns operationType on the listing shape so /v can gate price-per-area for rentals', async () => {

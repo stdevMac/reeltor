@@ -19,6 +19,7 @@ export interface ComposeBarLabels {
   optedOut: string;
   aiPausedToast: string;
   sendFailed: string;
+  channelOff: string;
   outsideWindow: string;
   needsTemplate: string;
   attach: string;
@@ -287,6 +288,8 @@ export function ComposeBar({
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         if (body.error === 'viewer_read_only') {
           setError(labels.viewerReadOnly);
+        } else if (body.error === 'channel_off') {
+          setError(labels.channelOff);
         } else if (body.error === 'outside_window') {
           setError(`${labels.outsideWindow} ${labels.needsTemplate}`);
         } else {
@@ -324,6 +327,7 @@ export function ComposeBar({
     router,
     labels.sendFailed,
     labels.viewerReadOnly,
+    labels.channelOff,
     labels.outsideWindow,
     labels.needsTemplate,
     clearPending,

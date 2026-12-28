@@ -4,20 +4,28 @@ import './instrumentation.js';
 import { env } from './env.js';
 
 import { Worker, Queue, UnrecoverableError, type Job } from 'bullmq';
-import { eq } from 'drizzle-orm';
+import { eq, lt } from 'drizzle-orm';
 import { readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import IORedis from 'ioredis';
+import type { AgentAlert } from './messaging/agent-alerts.js';
+import { cleanOldPhotoLocations } from './photo-location-cleanup.js';
+import { recordHandoffGivenUp } from './messaging/handoff-failure.js';
 import {
+  applyLiveAppUrl,
   db,
   getSetting,
   invalidateSettingsCache,
   markImportBatchFailed,
   markViewingRequestEmailDelivered,
+  passOnLeadsOfPausedMembers,
+  reencryptSettings,
   subscribeSettingsInvalidation,
+  verificationTokens,
   videos,
   viewings,
+  withVideoRenderLock,
 } from '@reeltor/db';
 import { processVideo } from '@reeltor/media';
 import { configureSharpRuntime } from '@reeltor/media/ken-burns';
@@ -45,9 +53,11 @@ import { registerSchedules } from './scheduler.js';
 import {
   createBullMqPublishers,
   startOutboxPublisher,
+  type ThreadResumePayload,
 } from './outbox-publisher.js';
 import {
   createVideoTerminalSettlementProcessor,
+  failStrandedVideos,
   persistVideoTerminalSettlementIntent,
   reconcileFailedProcessVideoJobs,
   reconcileFailedVideoTerminalSettlementJobs,
@@ -70,6 +80,7 @@ import {
   isTerminalJobFailure,
 } from './import-terminal-failure.js';
 import { runStaleImportSweep } from './stale-import-sweep.js';
+import { getEmailTransportAsync } from '@reeltor/storage-notify/email';
 import { runOwnerReportSweep, makeDefaultOwnerReportDeps } from './owner-report-sweep.js';
 import { runWaHealthAlarm, makeDefaultWaHealthAlarmDeps } from './wa-health-alarm.js';
 import type { opsAlert } from './ops-alert.js';
@@ -99,6 +110,7 @@ import {
   cappedExponentialDelayMs,
   clampLegacyReminderRetries,
   viewingHandoffJobOptions,
+  threadResumeJobOptions,
   viewingReminderJobOptions,
   waOutboundHandoffJobOptions,
 } from './viewing-handoff-policy.js';
@@ -107,6 +119,7 @@ import {
   type ViewingNotificationHandoffData,
   type WaOutboundHandoffData,
 } from './messaging/runtime.js';
+import { postViewingNoticeToWebChat } from './messaging/viewing-web-chat.js';
 
 // Bound Sharp/libvips memory cache & thread concurrency on small VPS containers.
 configureSharpRuntime({ cache: false, concurrency: 2 });
@@ -283,12 +296,31 @@ async function enqueueClassifyPhoto(
 // mirror the live setting there (falling back to the value we booted with).
 const bootProductName = process.env.PRODUCT_NAME;
 async function applyLiveProductName(): Promise<void> {
-  const live = await getSetting('PRODUCT_NAME').catch(() => undefined);
+  // Resolve against the boot value: the live one is what this function wrote.
+  const live = await getSetting('PRODUCT_NAME', {
+    env: { ...process.env, PRODUCT_NAME: bootProductName },
+  }).catch(() => undefined);
   const name = live?.trim() || bootProductName?.trim();
   if (name) process.env.PRODUCT_NAME = name;
   else delete process.env.PRODUCT_NAME;
 }
 await applyLiveProductName();
+
+// Finishes an APP_ENCRYPTION_KEY change, so the previous key can be removed.
+await reencryptSettings()
+  .then(({ reencrypted, unreadable }) => {
+    if (reencrypted > 0) {
+      console.log(`[worker] stored ${reencrypted} secret setting(s) under the current encryption key`);
+    }
+    if (unreadable.length > 0) {
+      console.error(`[worker] no configured encryption key can read: ${unreadable.join(', ')}`);
+    }
+  })
+  .catch((err) => console.error('[worker] could not re-encrypt settings', err));
+
+void cleanOldPhotoLocations().catch((err) =>
+  console.error('[worker] could not remove locations from older photos', err),
+);
 
 // ── Embedded Messaging Module (folded wa-runner) ──────────────────────────
 const messaging = await startMessagingModule({
@@ -313,6 +345,7 @@ const messaging = await startMessagingModule({
 // ── Cross-process live instance_settings invalidation subscriber ──────────
 // Keeps @reeltor/db's settings cache synchronized with /app/settings/integrations
 // saves in apps/web and live-reloads the embedded messaging runtime with zero restarts.
+await applyLiveAppUrl();
 const settingsSubRedis = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
 settingsSubRedis.on('error', (err) => {
   console.error('[worker:settings-sub] redis error:', err.message);
@@ -320,10 +353,12 @@ settingsSubRedis.on('error', (err) => {
 await subscribeSettingsInvalidation(settingsSubRedis, () => {
   invalidateSettingsCache();
   console.log('[worker] settings invalidated — cache cleared and reloading messaging');
-  void applyLiveProductName().then(() => messaging.reload());
+  void Promise.all([applyLiveAppUrl(), applyLiveProductName()]).then(() => messaging.reload());
 }).catch((err) => {
   console.warn('[worker] failed to subscribe to settings invalidation:', err);
 });
+// Catches up when Postgres was not ready at boot or an invalidation was missed.
+setInterval(() => void Promise.all([applyLiveAppUrl(), applyLiveProductName()]), 60_000).unref();
 
 // ── 1. Media Worker (concurrency: 1) ──────────────────────────────────────
 const settleVideoTerminal = createVideoTerminalSettlementProcessor();
@@ -365,7 +400,9 @@ const mediaRouter = createJobRouter(QUEUE_NAMES.media, {
     const isFinalAttempt =
       (job.attemptsMade ?? 0) + 1 >= (job.opts?.attempts ?? 1);
     try {
-      await processVideo(videoId, { isFinalAttempt, attemptToken });
+      await withVideoRenderLock(videoId, () =>
+        processVideo(videoId, { isFinalAttempt, attemptToken }),
+      );
     } catch (err) {
       if (
         err &&
@@ -589,7 +626,13 @@ const importsRouter = createJobRouter(QUEUE_NAMES.imports, {
   },
 
   [IMPORT_JOBS.STALE_SWEEP]: async () => {
-    const res = await runStaleImportSweep({ olderThanMinutes: 30 });
+    const res = await runStaleImportSweep({
+      olderThanMinutes: 30,
+      hasLiveScrapeJob: async (importId) => {
+        const state = await importsQueue.getJobState(`scrape-listing_${importId}`);
+        return !['unknown', 'completed', 'failed'].includes(state);
+      },
+    });
     console.log(`[imports:stale-sweep] reaped=${res.reaped}`);
   },
 });
@@ -677,9 +720,11 @@ const notificationsRouter = createJobRouter(QUEUE_NAMES.notifications, {
   },
 
   [NOTIFICATION_JOBS.VIEWING_NOTIFICATION]: async (job) => {
-    await messaging.deliverViewingNotification(
-      job.data as ViewingNotificationHandoffData,
+    const data = job.data as ViewingNotificationHandoffData;
+    await postViewingNoticeToWebChat(data.notification, (channel, message) =>
+      connection.publish(channel, message),
     );
+    await messaging.deliverViewingNotification(data);
   },
 
   [NOTIFICATION_JOBS.CALENDAR_EVENT_SYNC]: async (job) => {
@@ -691,15 +736,17 @@ const notificationsRouter = createJobRouter(QUEUE_NAMES.notifications, {
     await messaging.deliverWaOutbound(job.data as WaOutboundHandoffData);
   },
 
+  [NOTIFICATION_JOBS.MESSAGING_THREAD_RESUME]: async (job) => {
+    await messaging.deliverThreadResume(job.data as ThreadResumePayload);
+  },
+
   [NOTIFICATION_JOBS.MESSAGING_DEFERRED_ESCALATION]: async (job) => {
-    const { userId, summary } = job.data as { userId: string; summary: string };
-    const result = await messaging.deliverDeferredEscalation(userId, summary);
-    if (result === 'dropped') {
-      throw new Error(`deferred escalation dropped for ${userId} (transport reconnecting)`);
-    }
+    await messaging.deliverDeferredEscalation(job.data as AgentAlert);
   },
 
   [NOTIFICATION_JOBS.SWEEP_OWNER_REPORT]: async () => {
+    // Without email nobody would get it, and the week would count as sent.
+    if ((await getEmailTransportAsync()).provider === 'log') return;
     const res = await runOwnerReportSweep(makeDefaultOwnerReportDeps());
     console.log(
       `[sweep:owner-report] sent=${res.sent} listings=${res.listings} costUsd=${res.costUsd.toFixed(4)}`,
@@ -724,8 +771,9 @@ const notificationsRouter = createJobRouter(QUEUE_NAMES.notifications, {
   },
 
   [NOTIFICATION_JOBS.SWEEP_LEAD_CLAIM]: async () => {
+    const passedOn = await passOnLeadsOfPausedMembers();
     const res = await runLeadClaimSweep(defaultLeadClaimSweepDeps);
-    console.log(`[sweep:lead-claim] escalated=${res.escalated}`);
+    console.log(`[sweep:lead-claim] passedOn=${passedOn} escalated=${res.escalated}`);
   },
 
   [NOTIFICATION_JOBS.SWEEP_DAILY_BRIEFING]: async () => {
@@ -739,7 +787,11 @@ const notificationsRouter = createJobRouter(QUEUE_NAMES.notifications, {
   },
 
   [NOTIFICATION_JOBS.SWEEP_ESCALATION_REPING]: async () => {
-    const res = await runEscalationReping(makeDefaultEscalationRepingDeps(connection));
+    const res = await runEscalationReping(
+      makeDefaultEscalationRepingDeps(connection, (alert) =>
+        messaging.deliverDeferredEscalation(alert),
+      ),
+    );
     console.log(
       `[sweep:escalation-reping] pinged=${res.pinged} skipped=${res.skipped}`,
     );
@@ -772,6 +824,8 @@ const notificationsRouter = createJobRouter(QUEUE_NAMES.notifications, {
 
   [NOTIFICATION_JOBS.SWEEP_DATA_CLEANUP]: async () => {
     const res = await runDataCleanupSweep(defaultDataCleanupSweepDeps);
+    // Sign-in links that nobody followed.
+    await db.delete(verificationTokens).where(lt(verificationTokens.expires, new Date()));
     console.log(
       `[sweep:data-cleanup] claimed=${res.claimed} succeeded=${res.succeeded} retried=${res.retried} terminalFailed=${res.terminalFailed}`,
     );
@@ -819,6 +873,34 @@ notificationsWorker.on('failed', (job, err) => {
     queue: `${QUEUE_NAMES.notifications}:${job?.name ?? 'unknown'}`,
     jobId: job?.id,
   });
+  if (
+    job?.name === NOTIFICATION_JOBS.MESSAGING_OUTBOUND &&
+    job.attemptsMade >= (job.opts.attempts ?? 1)
+  ) {
+    recordHandoffGivenUp(job.data as WaOutboundHandoffData).catch((recordErr: unknown) => {
+      console.error('[notifications] could not mark message as not delivered', recordErr);
+    });
+  }
+  if (
+    job?.name === NOTIFICATION_JOBS.VIEWING_NOTIFICATION &&
+    job.attemptsMade >= (job.opts.attempts ?? 1)
+  ) {
+    messaging
+      .giveUpViewingNotification(job.data as ViewingNotificationHandoffData)
+      .catch((notifyErr: unknown) => {
+        console.error('[notifications] could not report an untold buyer', notifyErr);
+      });
+  }
+  if (
+    job?.name === NOTIFICATION_JOBS.MESSAGING_THREAD_RESUME &&
+    job.attemptsMade >= (job.opts.attempts ?? 1)
+  ) {
+    messaging
+      .giveUpThreadResume(job.data as ThreadResumePayload)
+      .catch((notifyErr: unknown) => {
+        console.error('[notifications] could not report an unanswered buyer', notifyErr);
+      });
+  }
 });
 
 // ── Register 1 Unified Cron Scheduler onto imports + notifications ────────
@@ -843,6 +925,10 @@ async function reconcileTerminalFailures(): Promise<void> {
       mediaQueue,
       { seen: redrivenSettlementJobs },
     );
+    const stranded = await failStrandedVideos(mediaQueue);
+    if (stranded > 0) {
+      console.log(`[worker] failed ${stranded} video(s) without a render job`);
+    }
     if (redriven > 0) {
       console.log(`[worker] redrove ${redriven} exhausted video settlement(s)`);
     }
@@ -873,6 +959,13 @@ const outboxPublishers = createBullMqPublishers({
       waOutboundHandoffJobOptions(jobId),
     );
   },
+  publishThreadResume: async (data, jobId) => {
+    await notificationsQueue.add(
+      NOTIFICATION_JOBS.MESSAGING_THREAD_RESUME,
+      data,
+      threadResumeJobOptions(jobId),
+    );
+  },
   sendAssistantSupportEmail: deliverAssistantSupportEmail,
   sendViewingRequestEmail: deliverViewingRequestEmail,
   markViewingRequestEmailDelivered,
@@ -886,6 +979,7 @@ const outboxPublishers = createBullMqPublishers({
               ...data.notification,
               deliveryKey: jobId,
             },
+            emailedSeparately: data.email !== undefined,
           }
         : data;
     await notificationsQueue.add(
@@ -1031,6 +1125,15 @@ async function shutdown(signal?: string) {
   clearInterval(heartbeatTimer);
   clearInterval(terminalReconcileTimer);
   await settle('settings subscriber quit', () => settingsSubRedis.quit());
+  // Its jobs send through the messaging module, so give them a moment to finish
+  // first. Bounded: some platforms kill the container after 30s, and buyers
+  // still waiting for a reply matter more than a sweep that will be retried.
+  await settle('notifications worker', () =>
+    Promise.race([
+      notificationsWorker.close(),
+      new Promise((resolve) => setTimeout(resolve, 5_000)),
+    ]),
+  );
   await settle('messaging module', () => messaging.stop());
   await settle('outbox publisher', () => outboxPublisher.stop());
   await closeAll('worker', trackedWorkers);

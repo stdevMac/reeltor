@@ -80,4 +80,16 @@ describe('renderFlyer', () => {
     const png = await renderFlyer({ lang: 'en' }, { aspect: '1x1' });
     expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
   });
+
+  it('paints the copy panel in the brand background so brand text stays readable', async () => {
+    const png = await renderFlyer(
+      { ...baseInput, palette: { background: '#ffffff', text: '#111111' } },
+      { aspect: '1x1' },
+    );
+    const { data } = await sharp(png)
+      .extract({ left: 10, top: 1060, width: 1, height: 1 })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    expect([...data.subarray(0, 3)]).toEqual([255, 255, 255]);
+  });
 });

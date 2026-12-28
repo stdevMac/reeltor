@@ -86,6 +86,7 @@ describe('viewing notification composite reconciliation', () => {
       addExpandImportBatch: vi.fn(),
       addClassifyPhoto: vi.fn(),
       publishWaOutbound: vi.fn(),
+      publishThreadResume: vi.fn(async () => {}),
       sendAssistantSupportEmail: vi.fn(),
       publishViewingNotification,
       sendViewingRequestEmail,

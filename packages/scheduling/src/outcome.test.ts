@@ -9,7 +9,6 @@ describe('parseOutcomeReply', () => {
   });
 
   it('reads plain-language answers (en / es-AR voseo / pt-BR)', () => {
-    expect(parseOutcomeReply('yes')).toBe('attended');
     expect(parseOutcomeReply('vino')).toBe('attended');
     expect(parseOutcomeReply('veio')).toBe('attended');
     expect(parseOutcomeReply('no show')).toBe('no_show');
@@ -23,7 +22,9 @@ describe('parseOutcomeReply', () => {
     expect(parseOutcomeReply('4')).toBeNull();
     // A bare "no" is ambiguous (it could answer any prior question) so we do
     // NOT consume it as a no-show.
-    expect(parseOutcomeReply('no')).toBeNull();
+    for (const bare of ['no', 'yes', 'sí', 'Si', 'sim', 'yeah', 'ok']) {
+      expect(parseOutcomeReply(bare)).toBeNull();
+    }
   });
 });
 

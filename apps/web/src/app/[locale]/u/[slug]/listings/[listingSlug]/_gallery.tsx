@@ -70,10 +70,11 @@ export function ListingGallery({
     ? (groups.get(activeGroup) ?? photos)
     : photos;
 
-  // Reset visible index when filter changes
-  useEffect(() => {
+  // Together: with the old index the shorter list has no such photo.
+  const filterBy = (group: string | null) => {
+    setActiveGroup(group);
     setActiveVisible(0);
-  }, [activeGroup]);
+  };
 
   // Clamp visible index
   useEffect(() => {
@@ -154,7 +155,7 @@ export function ListingGallery({
   const tPublic = useTranslations('publicSite');
 
   if (photos.length === 0) return null;
-  const currentVisible = visiblePhotos[activeVisible]!;
+  const currentVisible = visiblePhotos[activeVisible] ?? visiblePhotos[0]!;
   const position = tPublic('galleryPosition', {
     n: activeVisible + 1,
     total: visiblePhotos.length,
@@ -166,7 +167,7 @@ export function ListingGallery({
         <div className="mb-4 flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => setActiveGroup(null)}
+            onClick={() => filterBy(null)}
             className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 ${
               activeGroup === null
                 ? 'border-sand-300/50 bg-sand-200/10 text-sand-100'
@@ -179,7 +180,7 @@ export function ListingGallery({
             <button
               key={tag}
               type="button"
-              onClick={() => setActiveGroup(tag)}
+              onClick={() => filterBy(tag)}
               className={`min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-medium tabular-nums transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-300/50 ${
                 activeGroup === tag
                   ? 'border-sand-300/50 bg-sand-200/10 text-sand-100'

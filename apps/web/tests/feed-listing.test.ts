@@ -1,13 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { agentProfile, db, listingPhotos, listings, users } from '@reeltor/db';
 
-vi.mock('@reeltor/storage-notify/r2', () => ({
-  publicAssetUrl: (key: string) => `https://cdn.test/${key}`,
-  publicDownload: vi.fn(),
-  presignDownload: vi.fn(),
-}));
-
 import { loadFeedBundle } from '../src/lib/feed-listing';
+import { feedPhotoUrl } from '../src/lib/public-cover';
+import { publicOrigin } from '../src/lib/public-url';
 
 const rnd = () => Math.random().toString(36).slice(2, 10);
 
@@ -69,7 +65,10 @@ describe('loadFeedBundle', () => {
     const fed = bundle!.listings[0]!;
     expect(fed.id).toBe(listing.id);
     expect(fed.publicUrl).toMatch(/\/p\/pub-/);
-    expect(fed.photoUrls).toEqual([`https://cdn.test/photos/${listing.id}.jpg`]);
+    expect(fed.photoUrls).toHaveLength(1);
+    expect(fed.photoUrls[0]).toContain(
+      `${publicOrigin()}/api/public/listings/${listing.id}/photos/`,
+    );
     expect(fed.title).toBe('Caballito');
   });
 
@@ -96,14 +95,29 @@ describe('loadFeedBundle', () => {
 
   it('uses the enhanced photo and leaves private photos out', async () => {
     const listing = await seedListing(agent.userId);
-    await db.insert(listingPhotos).values([
+    const added = await db.insert(listingPhotos).values([
       { listingId: listing.id, r2Key: 'photos/raw.jpg', touchedUpR2Key: 'photos/enhanced.jpg', orderIndex: 1, isPublic: true },
       { listingId: listing.id, r2Key: 'photos/private.jpg', orderIndex: 2, isPublic: false },
-    ]);
+    ]).returning();
     const bundle = await loadFeedBundle(agent.slug);
-    expect(bundle!.listings[0]!.photoUrls).toEqual([
-      `https://cdn.test/photos/${listing.id}.jpg`,
-      'https://cdn.test/photos/enhanced.jpg',
-    ]);
+    const urls = bundle!.listings[0]!.photoUrls;
+    expect(urls).toHaveLength(2);
+    expect(urls[1]).toBe(
+      publicOrigin() +
+        feedPhotoUrl(listing.id, added[0]!.id, 'photos/enhanced.jpg'),
+    );
+  });
+
+  it("uses the agent's market for a listing that has none", async () => {
+    await seedListing(agent.userId, { market: null });
+    const bundle = await loadFeedBundle(agent.slug);
+    expect(bundle!.listings[0]!.market).toBe('AR');
+  });
+
+  it("never carries the agent's private title", async () => {
+    await seedListing(agent.userId, { title: 'Divorce sale, take any offer' });
+    const bundle = await loadFeedBundle(agent.slug);
+    expect(bundle!.listings).toHaveLength(1);
+    expect(JSON.stringify(bundle)).not.toContain('Divorce');
   });
 });

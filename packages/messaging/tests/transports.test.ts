@@ -1,12 +1,14 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  classifySendFailure,
   DisabledTransport,
   EvolutionTransport,
   isExternalMessagingEnabled,
   MetaCloudTransport,
   OutsideWindowError,
   parseEvolutionWebhook,
+  parseMetaDeliveryFailures,
   parseMetaWebhookPayload,
   parseTelegramUpdate,
   resolveMessagingConfig,
@@ -659,6 +661,44 @@ describe('EvolutionTransport pairing and media', () => {
     expect(upsert({ remoteJid: '123456789012345@lid' }).kind).toBe('ignored');
   });
 
+  it('leaves inbound alone when the sidecar is down', async () => {
+    const sub = makeFakeSubscriber();
+    const onInbound = vi.spyOn(sub, 'onInbound');
+    const t = evo(async () => {
+      throw new Error('ECONNREFUSED');
+    }, sub);
+    await expect(t.connect()).rejects.toThrow('ECONNREFUSED');
+    expect(onInbound).not.toHaveBeenCalled();
+    expect(t.getOwnJid()).toBeNull();
+  });
+
+  it.each([
+    ['text', { extendedTextMessage: { text: 'ok', contextInfo: { stanzaId: 'A1' } } }],
+    ['voice note', { audioMessage: { contextInfo: { stanzaId: 'A1' } } }],
+    ['photo', { imageMessage: { contextInfo: { stanzaId: 'A1' } } }],
+    ['video', { videoMessage: { contextInfo: { stanzaId: 'A1' } } }],
+    ['document', { documentMessage: { contextInfo: { stanzaId: 'A1' } } }],
+    [
+      'captioned document',
+      {
+        documentWithCaptionMessage: {
+          message: { documentMessage: { caption: 'plano', contextInfo: { stanzaId: 'A1' } } },
+        },
+      },
+    ],
+  ])('knows which message a %s answers', (_kind, message) => {
+    const event = (data: object) =>
+      parseEvolutionWebhook({
+        event: 'messages.upsert',
+        instance: 'reeltor_u1',
+        data: { key: { remoteJid: '5491122223333@s.whatsapp.net', id: 'M1' }, ...data },
+      });
+    expect(event({ message })).toMatchObject({ message: { quotedMessageId: 'A1' } });
+    expect(
+      event({ message: { conversation: 'ok' }, contextInfo: { stanzaId: 'A1' } }),
+    ).toMatchObject({ message: { quotedMessageId: 'A1' } });
+  });
+
   it('downloads decrypted media through Evolution', async () => {
     const t = evo(async () =>
       jsonResponse({
@@ -670,4 +710,310 @@ describe('EvolutionTransport pairing and media', () => {
     expect(media.buffer.toString()).toBe('voice');
     expect(media.mimeType).toBe('audio/ogg');
   });
+});
+
+describe('parseMetaDeliveryFailures', () => {
+  const payload = (statuses: unknown[]) => ({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        changes: [
+          {
+            field: 'messages',
+            value: { metadata: { phone_number_id: 'pn_1' }, statuses },
+          },
+        ],
+      },
+    ],
+  });
+
+  it('returns failed sends and ignores delivered and read receipts', () => {
+    expect(
+      parseMetaDeliveryFailures(
+        payload([
+          { id: 'wamid.1', status: 'delivered', recipient_id: '549' },
+          { id: 'wamid.2', status: 'read', recipient_id: '549' },
+          {
+            id: 'wamid.3',
+            status: 'failed',
+            recipient_id: '549',
+            errors: [{ code: 131047, title: 'Re-engagement message' }],
+          },
+          { id: 'wamid.4', status: 'failed' },
+        ]),
+      ),
+    ).toEqual([
+      { phoneNumberId: 'pn_1', providerMessageId: 'wamid.3', code: 131047 },
+      { phoneNumberId: 'pn_1', providerMessageId: 'wamid.4', code: null },
+    ]);
+  });
+
+  it('ignores unrelated payloads', () => {
+    expect(parseMetaDeliveryFailures(null)).toEqual([]);
+    expect(parseMetaDeliveryFailures({ object: 'page', entry: [] })).toEqual([]);
+  });
+});
+
+describe('stopping inbound while replies still go out', () => {
+  it('telegram waits for the update being handled and confirms it', async () => {
+    const offsets: Array<number | undefined> = [];
+    let served = false;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const method = String(input).split('/').pop() ?? '';
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (method === 'getMe') {
+        return jsonResponse({ ok: true, result: { id: 1, username: 'b' } });
+      }
+      if (method === 'sendMessage') {
+        return jsonResponse({ ok: true, result: { message_id: 9 } });
+      }
+      if (method !== 'getUpdates') return jsonResponse({ ok: true, result: true });
+      if (body.timeout === 0) {
+        offsets.push(body.offset);
+        return jsonResponse({ ok: true, result: [] });
+      }
+      if (!served) {
+        served = true;
+        return jsonResponse({
+          ok: true,
+          result: [
+            {
+              update_id: 41,
+              message: {
+                message_id: 1,
+                date: 1700000000,
+                chat: { id: 7, type: 'private' },
+                text: 'hola',
+              },
+            },
+          ],
+        });
+      }
+      return new Promise<Response>((_, reject) =>
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+      );
+    });
+    const t = new TelegramTransport({
+      botToken: '1:T',
+      mode: 'polling',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    let handled = false;
+    let started = false;
+    t.onMessage(async () => {
+      started = true;
+      await new Promise((r) => setTimeout(r, 20));
+      handled = true;
+    });
+    await t.connect();
+    await vi.waitFor(() => expect(started).toBe(true));
+    await t.stopInbound();
+    expect(handled).toBe(true);
+    expect(offsets).toEqual([42]);
+    await expect(t.sendTextTracked('tg:7', 'chau')).resolves.toEqual({
+      providerMessageId: 'tg:7:9',
+    });
+    await t.disconnect();
+  });
+
+  it('telegram never confirms updates it did not handle', async () => {
+    const message = (id: number) => ({
+      update_id: id,
+      message: {
+        message_id: id,
+        date: 1700000000,
+        chat: { id: 7, type: 'private' },
+        text: `m${id}`,
+      },
+    });
+    const confirmed: number[] = [];
+    let served = false;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const method = String(input).split('/').pop() ?? '';
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (method === 'getMe') {
+        return jsonResponse({ ok: true, result: { id: 1, username: 'b' } });
+      }
+      if (method !== 'getUpdates') return jsonResponse({ ok: true, result: true });
+      if (body.timeout === 0) {
+        confirmed.push(body.offset);
+        return jsonResponse({ ok: true, result: [] });
+      }
+      if (served) {
+        return new Promise<Response>((_, reject) =>
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+        );
+      }
+      served = true;
+      return jsonResponse({ ok: true, result: [message(41), message(42), message(43)] });
+    });
+    const t = new TelegramTransport({
+      botToken: '1:T',
+      mode: 'polling',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    const handled: string[] = [];
+    let release!: () => void;
+    const busy = new Promise<void>((resolve) => (release = resolve));
+    t.onMessage(async (m) => {
+      handled.push(m.text);
+      if (m.text === 'm42') await busy;
+    });
+    await t.connect();
+    await vi.waitFor(() => expect(handled).toEqual(['m41', 'm42']));
+    const stopped = t.stopInbound();
+    release();
+    await stopped;
+    expect(handled).toEqual(['m41', 'm42']);
+    expect(confirmed).toEqual([43]);
+    await t.disconnect();
+  });
+});
+
+describe('sending', () => {
+  const PHONE = '5491155550000@s.whatsapp.net';
+  const TELEGRAM = 'tg:5491155550000';
+  const transports = {
+    'meta-cloud': (fetchImpl: typeof fetch) =>
+      new MetaCloudTransport({
+        userId: 'u1',
+        ownJid: '5491100000000@s.whatsapp.net',
+        subscriber: makeFakeSubscriber(),
+        phoneNumberId: 'pn',
+        accessToken: 'token',
+        fetchImpl,
+      }),
+    evolution: (fetchImpl: typeof fetch) =>
+      new EvolutionTransport({
+        userId: 'u1',
+        ownJid: '5491100000000@s.whatsapp.net',
+        subscriber: makeFakeSubscriber(),
+        apiUrl: 'http://evolution.test',
+        apiKey: 'k',
+        instanceName: 'i',
+        fetchImpl,
+      }),
+    telegram: (fetchImpl: typeof fetch) =>
+      new TelegramTransport({
+        botToken: 'token',
+        mode: 'webhook',
+        fetchImpl,
+      }),
+  };
+  /** Connected, with `fetchImpl` answering from then on. */
+  async function connected(kind: Kind, fetchImpl: () => Promise<Response>) {
+    let ready = false;
+    const t = transports[kind](async () =>
+      ready ? fetchImpl() : jsonResponse({ ok: true, result: {}, instance: { state: 'open' } }),
+    );
+    await t.connect();
+    ready = true;
+    return t;
+  }
+  type Kind = keyof typeof transports;
+  const kinds = Object.keys(transports) as Kind[];
+  const ownPeer = (kind: Kind) => (kind === 'telegram' ? TELEGRAM : PHONE);
+
+  it.each(kinds)('%s only writes to its own addresses', async (kind) => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ ok: true, result: {} }));
+    const t = await connected(kind, fetchImpl);
+    const foreign = [
+      kind === 'telegram' ? PHONE : TELEGRAM,
+      'web:5491155550000',
+      '5491155550000-123@g.us',
+      '',
+    ];
+    for (const peer of foreign) {
+      const sends = [
+        t.sendText(peer, 'hola'),
+        t.sendTextTracked!(peer, 'hola'),
+        t.sendImage!(peer, 'https://example.com/a.jpg'),
+        t.sendAudio!(peer, 'https://example.com/a.ogg'),
+      ];
+      for (const result of await Promise.allSettled(sends)) {
+        expect(result.status, peer).toBe('rejected');
+        expect(classifySendFailure((result as PromiseRejectedResult).reason)).toBe('rejected');
+      }
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  const refusal = { error: { code: 100, message: 'no' }, description: 'no', message: 'no' };
+  const answers: Array<[string, () => Response | Promise<Response>, string]> = [
+    ['400', () => jsonResponse(refusal, 400), 'rejected'],
+    ['403', () => jsonResponse(refusal, 403), 'rejected'],
+    ['500', () => jsonResponse(refusal, 500), 'unknown'],
+    ['502 without JSON', () => new Response('<html>', { status: 502 }), 'unknown'],
+    ['a timeout', () => Promise.reject(new DOMException('late', 'TimeoutError')), 'unknown'],
+    ['a broken connection', () => Promise.reject(new TypeError('fetch failed')), 'unknown'],
+    [
+      'no connection',
+      () =>
+        Promise.reject(
+          new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }),
+        ),
+      'not_sent',
+    ],
+  ];
+  it.each(kinds.flatMap((kind) => answers.map((a) => [kind, ...a] as const)))(
+    '%s: %s',
+    async (kind, _name, answer, outcome) => {
+      const fetchImpl = vi.fn(async () => answer());
+      const t = await connected(kind, fetchImpl);
+      const err = await t.sendTextTracked!(ownPeer(kind), 'hola').catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect(classifySendFailure(err)).toBe(outcome);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(kinds)('%s waits out a rate limit', async (kind) => {
+    vi.useFakeTimers();
+    try {
+      const ok = {
+        ok: true,
+        result: { message_id: 1 },
+        messages: [{ id: 'm1' }],
+        key: { id: 'm1' },
+      };
+      const fetchImpl = vi
+        .fn()
+        .mockImplementationOnce(async () => jsonResponse(refusal, 429))
+        .mockImplementation(async () => jsonResponse(ok));
+      const t = await connected(kind, fetchImpl);
+      const sending = t.sendTextTracked!(ownPeer(kind), 'hola');
+      await vi.runAllTimersAsync();
+      expect((await sending).providerMessageId).toBeTruthy();
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+      fetchImpl.mockImplementation(async () => jsonResponse(refusal, 429));
+      const failing = t.sendTextTracked!(ownPeer(kind), 'hola').catch(
+        (e: unknown) => e,
+      );
+      await vi.runAllTimersAsync();
+      expect(classifySendFailure(await failing)).toBe('not_sent');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+it.each([
+  ['/start casa-en-palermo', 'es-419', 'Hola, me interesa esta propiedad. [#casa-en-palermo]'],
+  ['/start casa-1', 'pt-br', 'Olá, tenho interesse neste imóvel. [#casa-1]'],
+  ['/start@CasaBot casa-1', undefined, "Hi, I'm interested in this property. [#casa-1]"],
+  ['/start', 'es', 'Hola'],
+  ['/start now please', 'en', '/start now please'],
+])('reads the Telegram Start button as words: %s (%s)', (text, language_code, words) => {
+  const wire = parseTelegramUpdate({
+    update_id: 1,
+    message: {
+      message_id: 1,
+      date: 1700000000,
+      chat: { id: 5, type: 'private' },
+      from: { id: 5, language_code },
+      text,
+    },
+  });
+  expect(wire?.text).toBe(words);
 });

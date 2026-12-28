@@ -9,7 +9,12 @@ import {
   lockWorkspaceTransition,
   WorkspaceMutationViewerError,
 } from '@reeltor/db';
-import { createListing, setFieldVisibility, updateListing } from './services';
+import {
+  createListing,
+  renewPublicSlug,
+  setFieldVisibility,
+  updateListing,
+} from './services';
 
 async function seedViewer() {
   const [owner] = await db.insert(users).values({
@@ -77,6 +82,8 @@ describe('createListing authoritative Viewer guard', () => {
     await expect(updateListing(viewer.id, listing.id, {
       addressFull: 'Forbidden Viewer Write',
     })).rejects.toBeInstanceOf(WorkspaceMutationViewerError);
+    await expect(renewPublicSlug(viewer.id, listing.id))
+      .rejects.toBeInstanceOf(WorkspaceMutationViewerError);
     await expect(setFieldVisibility(
       viewer.id,
       listing.id,

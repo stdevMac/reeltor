@@ -138,4 +138,18 @@ describe('campaign copy', () => {
     });
     expect(out.caption).toBe('Nueva propiedad · $350,000. Escribime para saber más.');
   });
+
+  it('says the price once when it is written with a non-breaking space', () => {
+    const out = fallbackCampaignCopy({
+      ...input,
+      lang: 'es-AR',
+      price: 'US$\u00a0185.000',
+      variant: {
+        ...input.variant,
+        creative: { ...input.variant.creative, headline: 'Nuevo precio: US$ 185.000' },
+      },
+    });
+    expect(out.caption.match(/185\.000/g)).toHaveLength(1);
+    expect(out.copyPack.description.match(/185\.000/g)).toHaveLength(1);
+  });
 });

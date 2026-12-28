@@ -348,7 +348,14 @@ export function CredentialsRegisterForm({
   );
 }
 
-export function ForgotPasswordForm({ locale }: { locale: string }) {
+export function ForgotPasswordForm({
+  locale,
+  emailOn = true,
+}: {
+  locale: string;
+  /** Without email the link is only in the log of the server. */
+  emailOn?: boolean;
+}) {
   const t = useTranslations('auth');
   const [email, setEmail] = useState('');
   const [pending, setPending] = useState(false);
@@ -392,7 +399,7 @@ export function ForgotPasswordForm({ locale }: { locale: string }) {
     return (
       <div className={`${APP_CARD} space-y-4`}>
         <p className="text-sm leading-relaxed text-neutral-200">
-          {t('forgotPassword.sentBody')}
+          {t(emailOn ? 'forgotPassword.sentBody' : 'forgotPassword.sentBodyNoEmail')}
         </p>
         <Link
           href={`/${locale}/sign-in`}

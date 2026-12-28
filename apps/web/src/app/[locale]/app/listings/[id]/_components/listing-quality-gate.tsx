@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { ArrowRight } from '@phosphor-icons/react/dist/ssr';
 
+const NO_BEDROOMS = new Set(['land', 'office', 'commercial', 'warehouse']);
+
 /**
  * Soft gate for AI answer quality: thin listings produce weak replies.
  * Surfaces missing price / beds on the overview so agents fix knowledge before
@@ -9,12 +11,14 @@ import { ArrowRight } from '@phosphor-icons/react/dist/ssr';
 export function ListingQualityGate({
   priceCents,
   beds,
+  propertyType,
   status,
   detailsHref,
   labels,
 }: {
   priceCents: number | null;
   beds: number | null;
+  propertyType: string | null;
   status: string;
   detailsHref: string;
   labels: {
@@ -28,7 +32,7 @@ export function ListingQualityGate({
   if (status !== 'active') return null;
   const missing: string[] = [];
   if (priceCents == null || priceCents <= 0) missing.push(labels.missingPrice);
-  if (beds == null) missing.push(labels.missingBeds);
+  if (beds == null && !NO_BEDROOMS.has(propertyType ?? '')) missing.push(labels.missingBeds);
   if (missing.length === 0) return null;
 
   return (

@@ -27,7 +27,7 @@ interface Phrases {
   bedsOnly: (beds: number) => string;
   sqft: (n: string) => string;
   sqm: (n: string) => string;
-  offered: (price: string) => string;
+  offered: (price: string, operation: ListingMeta['operationType']) => string;
   cta: string;
 }
 
@@ -39,7 +39,12 @@ const PHRASES: Record<Lang, Phrases> = {
     bedsOnly: (b) => `${b} bedroom${b === 1 ? '' : 's'}.`,
     sqft: (n) => `${n} square feet.`,
     sqm: (n) => `${n} square meters.`,
-    offered: (p) => `Offered at ${stripDigitGrouping(p)}.`,
+    offered: (p, op) => {
+      const price = stripDigitGrouping(p);
+      if (op === 'rent') return `For rent at ${price} per month.`;
+      if (op === 'temporary') return `Short-term rental at ${price}.`;
+      return `Offered at ${price}.`;
+    },
     cta: 'Schedule a viewing today.',
   },
   es: {
@@ -49,15 +54,22 @@ const PHRASES: Record<Lang, Phrases> = {
     welcome: (a) => `Bienvenido a ${spellIntegersInText(a)}.`,
     bedsBaths: (b, ba) =>
       `${cardinalEs(b, { apocope: true })} ${b === 1 ? 'dormitorio' : 'dormitorios'}, ` +
-      `${cardinalEs(ba, { apocope: true })} ${ba === 1 ? 'baño' : 'baños'}.`,
+      `${cardinalEs(Math.floor(ba), { apocope: true })} ${ba < 2 ? 'baño' : 'baños'}${ba % 1 ? ' y medio' : ''}.`,
     bedsOnly: (b) =>
       `${cardinalEs(b, { apocope: true })} ${b === 1 ? 'dormitorio' : 'dormitorios'}.`,
     sqft: (n) =>
       `${cardinalEs(Number(n), { apocope: true })} pie${Number(n) === 1 ? '' : 's'} cuadrado${Number(n) === 1 ? '' : 's'}.`,
     sqm: (n) =>
       `${cardinalEs(Number(n), { apocope: true })} metro${Number(n) === 1 ? '' : 's'} cuadrado${Number(n) === 1 ? '' : 's'}.`,
-    offered: (p) => `En venta por ${spellPriceEs(p)}.`,
-    cta: 'Agendá una visita hoy.',
+    offered: (p, op) => {
+      const price = spellPriceEs(p);
+      if (op === 'sale') return `En venta por ${price}.`;
+      if (op === 'rent') return `En alquiler por ${price} por mes.`;
+      if (op === 'temporary') return `En alquiler temporal por ${price}.`;
+      return `Precio: ${price}.`;
+    },
+    // Read the same in Argentina, Mexico and Spain.
+    cta: 'Coordinemos una visita hoy.',
   },
   pt: {
     // Spell numbers out (same rationale as es): street number, counts, area,
@@ -65,13 +77,19 @@ const PHRASES: Record<Lang, Phrases> = {
     welcome: (a) => `Bem-vindo a ${spellIntegersInTextPt(a)}.`,
     bedsBaths: (b, ba) =>
       `${cardinalPt(b)} quarto${b === 1 ? '' : 's'}, ` +
-      `${cardinalPt(ba)} banheiro${ba === 1 ? '' : 's'}.`,
+      `${cardinalPt(Math.floor(ba))} banheiro${ba < 2 ? '' : 's'}${ba % 1 ? ' e meio' : ''}.`,
     bedsOnly: (b) => `${cardinalPt(b)} quarto${b === 1 ? '' : 's'}.`,
     sqft: (n) =>
       `${cardinalPt(Number(n))} pé${Number(n) === 1 ? '' : 's'} quadrado${Number(n) === 1 ? '' : 's'}.`,
     sqm: (n) =>
       `${cardinalPt(Number(n))} metro${Number(n) === 1 ? '' : 's'} quadrado${Number(n) === 1 ? '' : 's'}.`,
-    offered: (p) => `À venda por ${spellPricePt(p)}.`,
+    offered: (p, op) => {
+      const price = spellPricePt(p);
+      if (op === 'sale') return `À venda por ${price}.`;
+      if (op === 'rent') return `Para alugar por ${price} por mês.`;
+      if (op === 'temporary') return `Aluguel por temporada por ${price}.`;
+      return `Preço: ${price}.`;
+    },
     cta: 'Agende uma visita hoje.',
   },
 };
@@ -170,14 +188,15 @@ export function buildScriptFor(meta: ListingMeta, lang: Lang): string {
   if (meta.beds && meta.baths) parts.push(p.bedsBaths(meta.beds, meta.baths));
   else if (meta.beds) parts.push(p.bedsOnly(meta.beds));
   // Areas are emitted as bare digits ("1200"), never locale-grouped, so the
-  // TTS never mistakes a grouping separator for a decimal point.
-  if (meta.sqft) parts.push(p.sqft(String(meta.sqft)));
-  else if (meta.sqm) parts.push(p.sqm(String(meta.sqm)));
+  // TTS never mistakes a grouping separator for a decimal point. Whole units:
+  // sizes are stored with decimals, which nobody says out loud.
+  if (meta.sqft) parts.push(p.sqft(String(Math.round(meta.sqft))));
+  else if (meta.sqm) parts.push(p.sqm(String(Math.round(meta.sqm))));
   // "En venta por Precio a consultar" is not a sentence: say it on its own.
   parts.push(
-    Object.values(PRICE_ON_REQUEST).includes(meta.price)
+    !meta.price || Object.values(PRICE_ON_REQUEST).includes(meta.price)
       ? `${PRICE_ON_REQUEST[lang]}.`
-      : p.offered(meta.price),
+      : p.offered(meta.price, meta.operationType),
   );
   parts.push(p.cta);
   return parts.join(' ');

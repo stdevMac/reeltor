@@ -28,6 +28,7 @@ import {
   leadTemperature,
   timeAgo,
 } from '@/lib/lead-temperature';
+import { extractEscalationAsk } from '@/lib/inbox-format';
 import { messageAuthor, leadPreviewPrefix } from '@/lib/message-author';
 import { localizePrefValue } from '@/lib/lead-pref-labels';
 import { FilterChipBar } from './_components/filter-chip-bar';
@@ -164,7 +165,7 @@ export default async function LeadsPage({
   const workspaceCurrency = getMarketProfile(profile?.market ?? null).defaultCurrency;
   const page = await queryLeads(user.id, { q, filters, sort, cursor, workspaceCurrency });
   const rows = page.rows;
-  const enrichments = await getLeadEnrichments(rows);
+  const enrichments = await getLeadEnrichments(user.id, rows);
 
   const nextCursorParam = page.nextCursor
     ? Buffer.from(JSON.stringify(page.nextCursor), 'utf8').toString('base64url')
@@ -318,6 +319,23 @@ export default async function LeadsPage({
             </Link>
           </div>
         </div>
+      ) : rows.length === 0 && totalLeads > 0 ? (
+        <div className="mx-auto mt-16 max-w-md" data-testid="all-sleeping-empty">
+          <div className={`${APP_CARD} p-8 text-center`}>
+            <h2 className="font-display text-xl font-semibold leading-snug tracking-tight text-neutral-50">
+              {t('allSleeping.title')}
+            </h2>
+            <p className="mt-4 text-sm leading-relaxed text-neutral-400">
+              {t('allSleeping.body')}
+            </p>
+            <Link
+              href={`/${locale}/app/leads?dormant=1`}
+              className={`mt-6 ${APP_BTN_SECONDARY} text-sand-200 hover:text-sand-100`}
+            >
+              {t('allSleeping.cta')}
+            </Link>
+          </div>
+        </div>
       ) : rows.length === 0 ? (
         <div className="mx-auto mt-16 max-w-md" data-testid="onboarding-empty">
           <div className={`${APP_CARD} p-8 text-center`}>
@@ -406,7 +424,7 @@ export default async function LeadsPage({
             const temperature = leadTemperature(lead.lastMessageAt);
             const ago = timeAgo(lead.lastMessageAt, locale);
             const detailHref = `/${locale}/app/leads/${lead.id}`;
-            const inboxHref = lead.conversationId
+            const inboxHref = enrichments.get(lead.id)?.canOpenConversation
               ? `/${locale}/app/inbox/${lead.conversationId}`
               : null;
             return (
@@ -454,20 +472,22 @@ export default async function LeadsPage({
                       const author = enr
                         ? messageAuthor({
                             direction: enr.lastMessageDirection ?? 'system',
+                            waMessageId: enr.lastMessageWaId,
+                            bodyText: lastMsg,
                             aiMeta: enr.lastMessageAiMeta,
                           })
                         : ('system' as const);
                       const p = leadPreviewPrefix(author);
                       const prefix =
                         p === 'ai'
-                          ? t('row.aiPrefix', { brand })
+                          ? (instance?.capabilities.ai ? t('row.aiPrefix', { brand }) : `${brand}:`)
                           : p === 'you'
                             ? t('row.youPrefix')
                             : null;
                       return (
                         <div className="mt-2 line-clamp-2 max-w-[60ch] text-xs text-neutral-300">
                           {prefix !== null && <span className="text-neutral-400">{prefix}</span>}{' '}
-                          {lastMsg}
+                          {author === 'escalation' ? extractEscalationAsk(lastMsg) : lastMsg}
                         </div>
                       );
                     })()}

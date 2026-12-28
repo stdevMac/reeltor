@@ -21,7 +21,7 @@ import AdminOrganizationDetailPage from './page';
 
 async function renderPage() {
   const el = await AdminOrganizationDetailPage({
-    params: Promise.resolve({ locale: 'en', id: 'org-1' }),
+    params: Promise.resolve({ locale: 'en', id: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f' }),
   });
   return renderToStaticMarkup(el);
 }
@@ -30,7 +30,7 @@ describe('AdminOrganizationDetailPage', () => {
   beforeEach(() => {
     getAdminOrganizationDetail.mockReset();
     getAdminOrganizationDetail.mockResolvedValue({
-      id: 'org-1',
+      id: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f',
       name: 'Brokerage Co',
       slug: 'brokerage-co',
       brandName: null,
@@ -79,6 +79,6 @@ describe('AdminOrganizationDetailPage', () => {
     expect(html).toMatch(/Team activity/i);
     expect(html).toMatch(/\/en\/app\/admin\/users\/owner-1/);
     expect(html).toMatch(/\/en\/app\/admin\/users\/agent-1/);
-    expect(getAdminOrganizationDetail).toHaveBeenCalledWith('org-1');
+    expect(getAdminOrganizationDetail).toHaveBeenCalledWith('4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f');
   });
 });

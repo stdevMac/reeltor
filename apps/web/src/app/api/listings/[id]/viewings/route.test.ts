@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import {
   agentProfile,
   availabilityWindows,
+  conversations,
   db,
   jobOutbox,
   listings,
@@ -14,7 +15,7 @@ import {
 // computeOpenSlots + requestViewing exercise the real DB/availability logic
 // (slot validation is the whole point of the new tests).
 vi.mock('@reeltor/storage-notify/notify', () => ({
-  appLink: () => 'http://localhost/app/inbox',
+  viewingLink: () => 'http://localhost/app/inbox',
 }));
 
 // Regression tripwire: public booking must not construct an ephemeral Redis
@@ -230,6 +231,7 @@ describe('POST /api/listings/:id/viewings', () => {
       name: 'Ana',
       whatsapp: '+5491150000000',
       startAt: slots[0]!.startUtc.toISOString(),
+      locale: 'pt-BR',
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
@@ -248,6 +250,12 @@ describe('POST /api/listings/:id/viewings', () => {
     expect(rateLimitKeys.some((k) => k.startsWith('viewing-book-agent:'))).toBe(
       true,
     );
+    // The notices of the visit are written in the page's language.
+    const [thread] = await db
+      .select({ buyerLocale: conversations.buyerLocale })
+      .from(conversations)
+      .where(eq(conversations.userId, listing!.userId));
+    expect(thread!.buyerLocale).toBe('pt');
   });
 
   // M8: a single buyer can flood an agent's calendar by holding many distinct

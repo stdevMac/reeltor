@@ -6,6 +6,7 @@ import {
   conversations,
   createOrganization,
   db,
+  leadEvents,
   leads,
   listingPhotos,
   listings,
@@ -485,6 +486,81 @@ describe('public agent + contact', () => {
       });
       const rows = await leadRowsFor(userId);
       expect(rows).toHaveLength(1);
+    });
+
+    it('updates the lead a merged contact now lives on', async () => {
+      const { userId, slug } = await seedAgent();
+      const jid = '5491122223333@s.whatsapp.net';
+      const [conv] = await db
+        .insert(conversations)
+        .values({ userId, buyerJid: jid, mode: 'auto', lastMessageAt: new Date(0) })
+        .returning();
+      const [survivor] = await db
+        .insert(leads)
+        .values({
+          userId,
+          buyerJid: 'web:survivor',
+          preferences: { beds: 3 },
+          dormantAt: new Date(),
+        })
+        .returning();
+      const [merged] = await db
+        .insert(leads)
+        .values({
+          userId,
+          buyerJid: jid,
+          mergedIntoLeadId: survivor!.id,
+          mergedAt: new Date(),
+        })
+        .returning();
+      await createContactConversation({
+        agentSlug: slug,
+        buyerPhoneE164: '+5491122223333',
+        bodyText: 'sigo interesada',
+      });
+      const rows = await leadRowsFor(userId);
+      expect(rows).toHaveLength(2);
+      const now = rows.find((l) => l.id === survivor!.id)!;
+      expect(now.conversationId).toBe(conv!.id);
+      expect(now.lastMessageAt).not.toBeNull();
+      expect(now.dormantAt).toBeNull();
+      const events = await db.select().from(leadEvents).where(eq(leadEvents.leadId, now.id));
+      expect(events.map((e) => [e.kind, e.body])).toEqual([['woken', 'reply']]);
+      expect(rows.find((l) => l.id === merged!.id)?.lastMessageAt).toBeNull();
+    });
+
+    it('leaves a teammate’s surviving lead on its own thread', async () => {
+      const { userId, slug } = await seedAgent();
+      const { userId: teammateId } = await seedAgent();
+      const { org } = await createOrganization({ ownerUserId: userId, name: 'Merge team' });
+      const orgId = org.id;
+      await db
+        .insert(orgMembers)
+        .values({ orgId, userId: teammateId, role: 'agent', status: 'active' });
+      const [listing] = await db
+        .insert(listings)
+        .values({ userId, orgId, slug: `l-${rnd()}`, addressFull: '1 St', status: 'active' })
+        .returning();
+      const jid = '5491122224444@s.whatsapp.net';
+      await db
+        .insert(conversations)
+        .values({ userId, orgId, listingId: listing!.id, buyerJid: jid, mode: 'auto' });
+      const [survivor] = await db
+        .insert(leads)
+        .values({ userId: teammateId, orgId, buyerJid: 'web:teammate' })
+        .returning();
+      await db
+        .insert(leads)
+        .values({ userId, orgId, buyerJid: jid, mergedIntoLeadId: survivor!.id });
+      await createContactConversation({
+        agentSlug: slug,
+        listingId: listing!.id,
+        buyerPhoneE164: '+5491122224444',
+        bodyText: 'hola',
+      });
+      const [now] = await db.select().from(leads).where(eq(leads.id, survivor!.id));
+      expect(now?.lastMessageAt).not.toBeNull();
+      expect(now?.conversationId).toBeNull();
     });
 
     it('without phone creates a web_only conversation (IS-1)', async () => {

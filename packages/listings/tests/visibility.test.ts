@@ -19,7 +19,6 @@ const REVIEWED_PUBLIC_DEFAULTS = new Set<PublicFieldName>([
   'addressPublicPart',
   'operationType',
   'priceCents',
-  'currency',
   'beds',
   'baths',
   'm2',

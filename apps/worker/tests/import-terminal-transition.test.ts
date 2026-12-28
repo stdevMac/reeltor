@@ -99,7 +99,6 @@ describe('import terminal failure transition reconciliation', () => {
     expect(notifyImportFailed).toHaveBeenCalledWith(
       expect.objectContaining({
         to: 'owner@example.test',
-        reason: 'provider failed',
       }),
     );
   });
@@ -122,7 +121,6 @@ describe('import terminal failure transition reconciliation', () => {
       expect.objectContaining({
         to: 'owner@example.test',
         sourceUrl: 'https://example.test/listing',
-        reason: 'scrape failed',
       }),
     );
   });

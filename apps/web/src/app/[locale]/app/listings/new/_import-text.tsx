@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { ClipboardText } from '@phosphor-icons/react';
@@ -15,7 +15,10 @@ export function ImportFromText({ locale }: { locale: string }) {
   const router = useRouter();
   const t = useTranslations('imports');
   const [text, setText] = useState('');
-  const [pending, setPending] = useState(false);
+  const [sending, setPending] = useState(false);
+  // The page stays the same one, so this ends when the filled form is there.
+  const [opening, startOpening] = useTransition();
+  const pending = sending || opening;
   const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -46,8 +49,11 @@ export function ImportFromText({ locale }: { locale: string }) {
         return;
       }
       const data = (await res.json()) as { id: string };
-      router.replace(`/${locale}/app/listings/new?importId=${encodeURIComponent(data.id)}#listing-form`);
-      router.refresh();
+      setPending(false);
+      startOpening(() => {
+        router.replace(`/${locale}/app/listings/new?importId=${encodeURIComponent(data.id)}#listing-form`);
+        router.refresh();
+      });
     } catch {
       setError(t('pasteText.networkError'));
       setPending(false);

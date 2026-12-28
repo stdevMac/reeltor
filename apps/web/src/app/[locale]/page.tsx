@@ -165,6 +165,7 @@ export default async function StorefrontRootPage({
             slug={res.data.profile.slug}
             t={{ listings: tListings, public: tPublic }}
             brand={orgBrand}
+            aiConfigured={instance.capabilities.ai}
           />
         </RouteMessagesProvider>
       );
@@ -219,6 +220,7 @@ export default async function StorefrontRootPage({
             slug={res.data.profile.slug}
             t={{ listings: tListings, public: tPublic }}
             brand={orgBrand}
+            aiConfigured={instance.capabilities.ai}
           />
         </RouteMessagesProvider>
       );

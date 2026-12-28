@@ -19,10 +19,10 @@ vi.mock('@reeltor/db', () => ({ recordAdminAction: mocks.recordAdminAction }));
 
 import { GET, POST } from './route';
 
-const ctx = { params: Promise.resolve({ requestId: 'request-1' }) };
+const ctx = { params: Promise.resolve({ requestId: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f' }) };
 const status = {
   state: 'resolution_required',
-  requestId: 'request-1',
+  requestId: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f',
   userId: 'user-1',
   threadId: 'thread-1',
   assistantMessageId: 'assistant-1',
@@ -77,7 +77,7 @@ describe('ops request operator reconciliation route', () => {
 
     expect(response.status).toBe(200);
     expect(mocks.reconcileSuccess).toHaveBeenCalledWith({
-      requestId: 'request-1',
+      requestId: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f',
       leaseReference: body.leaseReference,
       reason: body.reason,
       completionAudit: {
@@ -104,7 +104,8 @@ describe('ops request operator reconciliation route', () => {
     expect(auditBlob).toContain(status.leaseReference);
     expect(auditBlob).toContain(status.workspaceLeaseReference);
     expect(auditBlob).toContain(status.workspaceAuthorityEpoch);
-    expect(auditBlob).not.toMatch(
+    // Apart from the request itself, no raw id (a lease token) is written.
+    expect(auditBlob.replaceAll('4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f', '')).not.toMatch(
       /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
     );
     expect(mocks.recordAdminAction.mock.calls.map((call) => call[0].action)).toEqual([

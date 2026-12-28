@@ -41,6 +41,7 @@ describe('runEscalationReping', () => {
     const d = deps();
     expect(await runEscalationReping(d)).toEqual({ pinged: 1, skipped: 0 });
     expect(d.recordPing).toHaveBeenCalledWith('c1', NOW);
+    expect(d.publishAgentMessage).toHaveBeenCalledWith('u1', expect.any(String), 'c1');
   });
 
   it('never nags past the cap', async () => {

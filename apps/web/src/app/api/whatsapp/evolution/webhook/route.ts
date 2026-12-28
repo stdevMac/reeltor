@@ -4,6 +4,8 @@ import {
   agentProfile,
   db,
   getSettings,
+  loadWhatsappPairing,
+  loadWhatsappServer,
   markWaConnected,
   markWaDisconnected,
   whatsappSessions,
@@ -112,19 +114,30 @@ export async function POST(request: Request) {
   }
 
   if (parsed.kind === 'connection') {
-    await waPublisher.publishEvent(userId, parsed.event);
+    // A sidecar left running after the switch to Meta has nothing to say about
+    // the number of Meta, and one just started nothing about its old row.
+    const server = await loadWhatsappServer();
+    if (
+      server.waTransport !== 'evolution' ||
+      (parsed.event.kind !== 'connected' &&
+        !(await loadWhatsappPairing(userId, { server })).session)
+    ) {
+      return NextResponse.json({ ok: true, ignored: 'not_evolution' }, { status: 200 });
+    }
     if (parsed.event.kind === 'connected') {
       const workJid =
         parsed.event.jid ??
         (parsed.phoneNumber ? e164ToJid(parsed.phoneNumber) : null) ??
         `${parsed.instance}@s.whatsapp.net`;
-      await markWaConnected(userId, workJid).catch(() => {});
+      if (!(await markWaConnected(userId, workJid, 'evolution'))) {
+        return NextResponse.json({ ok: true, ignored: 'disconnected' }, { status: 200 });
+      }
       await waPublisher.publishCommand(userId, { kind: 'connect' }).catch(() => {});
     } else {
-      await markWaDisconnected(userId, parsed.event.reason ?? 'disconnected').catch(
-        () => {},
-      );
+      await markWaDisconnected(userId, parsed.event.reason ?? 'disconnected');
     }
+    // Last: the page that hears it reads what was stored.
+    await waPublisher.publishEvent(userId, parsed.event);
     return NextResponse.json({ ok: true, event: parsed.event.kind }, { status: 200 });
   }
 

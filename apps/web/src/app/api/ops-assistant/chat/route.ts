@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { asc, and, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, ne } from 'drizzle-orm';
 import {
   ToolRegistry,
   createOpsReadHandlers,
@@ -365,10 +365,12 @@ export const POST = withAuth(async (user, req: NextRequest) => {
         ne(opsAssistantMessages.id, requestId),
       ),
     )
-    .orderBy(asc(opsAssistantMessages.createdAt))
+    .orderBy(desc(opsAssistantMessages.createdAt))
     .limit(20);
 
+  // Newest first from the query, so a long thread keeps its latest turns.
   const history = prior
+    .reverse()
     .filter((m) => m.role === 'user' || m.role === 'assistant')
     .map((m) => ({
       role: m.role as 'user' | 'assistant',
@@ -406,7 +408,7 @@ export const POST = withAuth(async (user, req: NextRequest) => {
     permissions,
   };
 
-  const { primary, fallback } = getAssistantLlm();
+  const { primary, fallback } = await getAssistantLlm();
   try {
     await beginOpsRequestProvider({
       requestId,

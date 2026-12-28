@@ -5,6 +5,7 @@ import {
   getSetting,
   getSettings,
   invalidateSettingsCache,
+  isBackupScheduled,
   isSettingsLocked,
   listSettingsForAdmin,
   maskSecretValue,
@@ -267,6 +268,29 @@ describe('settings-store resolution, encryption, locking, and invalidation', () 
       env: { ...envBase, GEMINI_API_KEY: 'gemini-alias-key' },
     });
     expect(geminiRuntime.GOOGLE_AI_API_KEY).toBe('gemini-alias-key');
+  });
+});
+
+describe('rotating keys on an instance that only had AUTH_SECRET', () => {
+  it('reads old secrets when PREVIOUS is an AUTH_SECRET that is also a raw key', async () => {
+    const oldAuthSecret = randomBytes(32).toString('base64');
+    const { db } = createFakeSettingsDb();
+    await setSetting('SMTP_PASS', 'mail-password', { db, env: { AUTH_SECRET: oldAuthSecret } });
+
+    const env = {
+      AUTH_SECRET: randomBytes(48).toString('base64'),
+      APP_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+      APP_ENCRYPTION_KEY_PREVIOUS: oldAuthSecret,
+    };
+    await expect(getSetting('SMTP_PASS', { db, env })).resolves.toBe('mail-password');
+  });
+});
+
+describe('isBackupScheduled', () => {
+  it('follows the backup Compose profile', () => {
+    expect(isBackupScheduled({ COMPOSE_PROFILES: 'minio, backup' })).toBe(true);
+    expect(isBackupScheduled({ COMPOSE_PROFILES: 'backup-offsite' })).toBe(false);
+    expect(isBackupScheduled({})).toBe(false);
   });
 });
 

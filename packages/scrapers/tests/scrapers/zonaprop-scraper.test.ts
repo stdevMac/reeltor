@@ -335,3 +335,23 @@ describe('ZonapropScraper — Firecrawl web-unlocker', () => {
     ).rejects.toThrow(/firecrawl/i);
   });
 });
+
+describe('Zonaprop gallery', () => {
+  const photos = (path: string, from: number, count: number) =>
+    Array.from(
+      { length: count },
+      (_, i) => `<img src="https://imgar.zonapropcdn.com/avisos/${path}/360x266/${from + i}.jpg">`,
+    ).join('');
+
+  it.each([
+    ['the posting id', '<script>{"postingId":"55512345"}</script>', '1/00/55512345'],
+    ['an id split into path pieces', '<script>{"postingId":"55512345"}</script>', '1/00/55/51/23/45'],
+    ['the canonical link', '<link rel="canonical" href="https://www.zonaprop.com.ar/depto-55512345.html">', '1/00/55/51/23/45'],
+  ])('keeps its own photos over a bigger similar listing, by %s', (_, id, path) => {
+    const page = `<h1>Depto</h1>${id}${photos(path, 100, 2)}${photos('1/00/77/00/00/01', 200, 5)}`;
+    expect(ZonapropScraper.parseHtml(page).photos).toEqual([
+      `https://imgar.zonapropcdn.com/avisos/${path}/1200x1200/100.jpg`,
+      `https://imgar.zonapropcdn.com/avisos/${path}/1200x1200/101.jpg`,
+    ]);
+  });
+});

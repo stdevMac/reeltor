@@ -93,6 +93,13 @@ describe('decryptSecretWithRotation (WA-02)', () => {
     expect(decryptSecretWithRotation(env, KEY, PREV_KEY)).toBe('rotated-secret');
   });
 
+  it('tries every previous key', () => {
+    const other = randomBytes(32).toString('base64');
+    const env = encryptSecret('older-secret', PREV_KEY);
+    expect(decryptSecretWithRotation(env, KEY, [other, PREV_KEY])).toBe('older-secret');
+    expect(() => decryptSecretWithRotation(env, KEY, [other])).toThrow();
+  });
+
   it('throws when neither primary nor previous can decrypt', () => {
     const other = randomBytes(32).toString('base64');
     const env = encryptSecret('x', other);

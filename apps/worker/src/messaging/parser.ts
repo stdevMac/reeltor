@@ -23,7 +23,7 @@ const SLASH_COMMANDS: Record<string, BareSlashKind> = {
   '/back': 'available',
 };
 
-// Patterns are matched against the FULL token-stripped, trimmed message
+// Patterns are matched against the FULL trimmed message
 // (case-insensitive). They must NOT match mid-sentence phrasing.
 const TAKEOVER_PATTERNS: RegExp[] = [
   // ES
@@ -96,30 +96,24 @@ const AVAILABLE_PATTERNS: RegExp[] = [
   /^resume my leads\.?$/,
 ];
 
-const TOKEN_BRACKET = /\s*\[#[A-Z0-9]{3}\]\s*/g;
-
-function stripTokenBrackets(s: string): string {
-  return s.replace(TOKEN_BRACKET, ' ').replace(/\s+/g, ' ').trim();
-}
+/** ES / PT / EN. Followed by a separator, so a mere mention is relayed. */
+export const NOTE_PREFIX =
+  '(?:\\/nota|\\/note|nota|note|anotar|anota|anote|apunta|apunte)\\s*[:,]?\\s+';
+const NOTE_RE = new RegExp(`^${NOTE_PREFIX}(.+)$`, 'is');
 
 function normalize(s: string): string {
   // The patterns are written without accents; phones autocorrect them in.
   return s.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 }
 
+/** `raw` comes without the thread's code, which no buyer must see. */
 export function parseAgentReply(raw: string): ParsedIntent {
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
     return { kind: 'relay', text: '' };
   }
 
-  // De-token the message before matching so `/take [#A3F]` and
-  // `yo me encargo [#A3F]` both resolve correctly (AI-13). Only strip+collapse
-  // when a token is actually present, so token-free multi-line relays keep
-  // their newlines.
-  const hasToken = /\[#[A-Z0-9]{3}\]/.test(trimmed);
-  const commandText = hasToken ? stripTokenBrackets(trimmed) : trimmed;
-  const lower = normalize(commandText);
+  const lower = normalize(trimmed);
 
   const slashKind = SLASH_COMMANDS[lower];
   if (slashKind) return { kind: slashKind };
@@ -140,13 +134,8 @@ export function parseAgentReply(raw: string): ParsedIntent {
     if (re.test(lower)) return { kind: 'available' };
   }
 
-  // ES / PT / EN note prefixes. Anchored at the start and followed by a
-  // separator, so an ordinary sentence that merely mentions the word is relayed.
-  const NOTE_PREFIX_RE =
-    /^(?:\/nota|\/note|nota|note|anotar|anota|anote|apunta|apunte)\s*[:,]?\s+(.+)$/is;
-  const noteBody = commandText.match(NOTE_PREFIX_RE)?.[1]?.trim();
+  const noteBody = trimmed.match(NOTE_RE)?.[1]?.trim();
   if (noteBody) return { kind: 'note', text: noteBody };
 
-  // Relay: forward the de-tokenized text so the buyer never sees `[#XYZ]`.
-  return { kind: 'relay', text: commandText };
+  return { kind: 'relay', text: trimmed };
 }

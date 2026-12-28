@@ -8,6 +8,7 @@ import {
   resolveBrandName,
   resolveBrandLogoKey,
   recordMediaAiDisclosure,
+  loadWhatsappPairing,
 } from '@reeltor/db';
 import { mkdtemp, writeFile, unlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -292,7 +293,12 @@ export async function processVideo(
               : videoEngineName === 'slideshow'
                 ? (Number(process.env.KEN_BURNS_CLIP_SECONDS) ||
                     env.KEN_BURNS_CLIP_SECONDS)
-                : env.VEO_DURATION_SECONDS;
+                : videoEngineName === 'fal'
+                  ? // Each fal model has its own clip length and we do not
+                    // request one, so a mismatch is not a defect. Rejecting it
+                    // would re-bill every clip.
+                    null
+                  : env.VEO_DURATION_SECONDS;
           tmpFiles.push(localPath);
           if (videoEngine.generative) {
             clipsDone = true;
@@ -431,7 +437,8 @@ export async function processVideo(
       displayName:
         profile?.displayName ?? owner?.email?.split('@')[0] ?? 'Agent',
       email: owner?.email ?? '',
-      phone: profile?.personalWhatsappE164 ?? undefined,
+      // The number buyers write to; the personal one is private.
+      phone: (await loadWhatsappPairing(v.userId)).publicE164 ?? undefined,
       brandName,
       brandLogoPng,
       primaryColor: (profile?.palette as any)?.primary ?? undefined,

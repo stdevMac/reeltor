@@ -125,7 +125,7 @@ describe('getStoredMatchesForListing tenant scope', () => {
     expect(rows.map((r) => r.lead.id)).toEqual([ownLeadId]);
   });
 
-  it('still shows the whole org to a manager', async () => {
+  it('shows a manager only the buyers they can write to', async () => {
     const owner = await seedUser();
     const agentB = await seedUser();
     created.push(agentB, owner);
@@ -145,9 +145,11 @@ describe('getStoredMatchesForListing tenant scope', () => {
     const listingId = await seedListing(owner, org.id);
     const teammateLeadId = await seedLead(agentB, org.id);
     await seedMatch(listingId, teammateLeadId, 92);
+    const ownLeadId = await seedLead(owner, org.id);
+    await seedMatch(listingId, ownLeadId, 61);
 
     const rows = await getStoredMatchesForListing(owner, listingId, 5);
-    expect(rows.map((r) => r.lead.id)).toEqual([teammateLeadId]);
+    expect(rows.map((r) => r.lead.id)).toEqual([ownLeadId]);
   });
 
   it('still returns a Personal workspace own leads', async () => {

@@ -1,3 +1,4 @@
+import { NotSentError } from '../send-failure';
 import type {
   CarouselCard,
   ConnectionHandler,
@@ -52,7 +53,7 @@ export class FakeTransport implements MessagingTransport {
     peerId: string,
     text: string,
   ): Promise<OutboundTextReceipt> {
-    if (!this.connected) throw new Error('FakeTransport.sendText while disconnected');
+    if (!this.connected) throw new NotSentError('FakeTransport.sendText while disconnected');
     this.sent.push({ jid: peerId, text, kind: 'text' });
     return { providerMessageId: `fake-msg-${++this.seq}` };
   }
@@ -66,7 +67,7 @@ export class FakeTransport implements MessagingTransport {
     link: string,
     caption?: string,
   ): Promise<OutboundTextReceipt> {
-    if (!this.connected) throw new Error('FakeTransport.sendImage while disconnected');
+    if (!this.connected) throw new NotSentError('FakeTransport.sendImage while disconnected');
     this.sent.push({ jid: peerId, text: caption ?? '', kind: 'image', link });
     return { providerMessageId: `fake-img-${++this.seq}` };
   }
@@ -79,13 +80,13 @@ export class FakeTransport implements MessagingTransport {
     peerId: string,
     link: string,
   ): Promise<OutboundTextReceipt> {
-    if (!this.connected) throw new Error('FakeTransport.sendAudio while disconnected');
+    if (!this.connected) throw new NotSentError('FakeTransport.sendAudio while disconnected');
     this.sent.push({ jid: peerId, text: '', kind: 'audio', link });
     return { providerMessageId: `fake-aud-${++this.seq}` };
   }
 
   async sendVideo(peerId: string, link: string, caption?: string): Promise<void> {
-    if (!this.connected) throw new Error('FakeTransport.sendVideo while disconnected');
+    if (!this.connected) throw new NotSentError('FakeTransport.sendVideo while disconnected');
     this.sent.push({ jid: peerId, text: caption ?? '', kind: 'video', link });
   }
 
@@ -94,7 +95,7 @@ export class FakeTransport implements MessagingTransport {
     bodyText: string,
     _cards: CarouselCard[],
   ): Promise<void> {
-    if (!this.connected) throw new Error('FakeTransport.sendCarousel while disconnected');
+    if (!this.connected) throw new NotSentError('FakeTransport.sendCarousel while disconnected');
     this.sent.push({ jid: peerId, text: bodyText, kind: 'carousel' });
   }
 

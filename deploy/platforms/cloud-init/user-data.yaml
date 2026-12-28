@@ -59,4 +59,5 @@ write_files:
         --yes
 
 runcmd:
-  - ["/bin/bash", "-c", "/root/bootstrap-reeltor.sh > /var/log/reeltor-install.log 2>&1 && chmod 600 /var/log/reeltor-install.log"]
+  # The log holds the one-time admin password, so it is private from the start.
+  - ["/bin/bash", "-c", "install -m 600 /dev/null /var/log/reeltor-install.log && /root/bootstrap-reeltor.sh > /var/log/reeltor-install.log 2>&1"]

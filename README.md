@@ -198,7 +198,7 @@ and local `ffmpeg` (optional, for video rendering).
 cp .env.example .env
 docker compose up -d postgres redis mailpit
 
-# 2. Install workspace dependencies and run genesis migration
+# 2. Install workspace dependencies and apply the SQL migrations
 pnpm install
 pnpm -F @reeltor/db exec tsx src/migrate.ts up
 

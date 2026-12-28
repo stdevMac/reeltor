@@ -14,6 +14,7 @@ import {
   organizations,
   users,
 } from '@reeltor/db';
+import { classifyScrapeFailure } from '@reeltor/scrapers';
 import {
   durableJobScopeMatches,
   durableJobScopePredicate,
@@ -28,7 +29,6 @@ export type ImportTerminalFailureDeps = {
     to: string;
     locale?: string | null;
     sourceUrl?: string | null;
-    reason?: string | null;
   }) => Promise<unknown>;
 };
 
@@ -134,7 +134,6 @@ export async function handlePhotoTerminalFailure(
       await notifyImportFailed({
         to: owner.email,
         locale: owner.locale,
-        reason: err.message,
       });
     }
   } catch (mailErr) {
@@ -143,10 +142,8 @@ export async function handlePhotoTerminalFailure(
 }
 
 /**
- * Scrape terminal path: when the import is still non-terminal (pending /
- * downloading — crash/OOM/stall never hit processScrapeListing's catch), mark
- * status='failed' and email once. Already-failed rows (processScrapeListing
- * already notified) are a no-op so we don't double-email.
+ * Scrape terminal path: retries are exhausted (or the job stalled), so mark the
+ * still-pending import failed and email once. Settled rows are a no-op.
  */
 export async function handleScrapeTerminalFailure(
   importId: string,
@@ -169,7 +166,13 @@ export async function handleScrapeTerminalFailure(
     if (!effectiveScope) return undefined;
     const [settled] = await tx
       .update(listingImports)
-      .set({ status: 'failed', error: err.message })
+      .set({
+        status: 'failed',
+        error: err.message,
+        payload: sql`${listingImports.payload} || ${JSON.stringify({
+          failureCode: classifyScrapeFailure(err.message),
+        })}::jsonb`,
+      })
       .where(
         and(
           eq(listingImports.id, importId),
@@ -196,7 +199,6 @@ export async function handleScrapeTerminalFailure(
         to: owner.email,
         locale: owner.locale,
         sourceUrl: sourceUrl ?? claimed.sourceUrl,
-        reason: err.message,
       });
     }
   } catch (mailErr) {

@@ -18,10 +18,10 @@ vi.mock('@reeltor/db', () => ({ recordAdminAction: mocks.recordAdminAction }));
 
 import { GET, POST } from './route';
 
-const ctx = { params: Promise.resolve({ messageId: 'message-1' }) };
+const ctx = { params: Promise.resolve({ messageId: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f' }) };
 const status = {
   state: 'delivery_unknown',
-  messageId: 'message-1',
+  messageId: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f',
   leaseReference: 'b'.repeat(64),
   providerStarted: true,
   providerMessageId: null,
@@ -72,7 +72,7 @@ describe('manual delivery operator reconciliation route', () => {
 
     expect(response.status).toBe(200);
     expect(mocks.reconcile).toHaveBeenCalledWith({
-      messageId: 'message-1',
+      messageId: '4f0f5a52-6c1e-4b7a-9d53-0a1b2c3d4e5f',
       leaseReference: body.leaseReference,
       reason: body.reason,
       outcome: {

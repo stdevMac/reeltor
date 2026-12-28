@@ -10,7 +10,7 @@ them tell you what is left.
 export interface ListingScraper {
   readonly source: string;              // stable id, lowercase, no spaces
   canHandle(url: string): boolean;      // host match only, never a path match
-  scrape(url: string): Promise<ScrapedListing>;
+  scrape(url: string): Promise<NormalizedListing>;
 }
 ```
 
@@ -35,9 +35,11 @@ export class ExampleScraper implements ListingScraper {
 
   // STATIC and pure: takes HTML, returns a listing. This is what the tests call,
   // so no test ever needs a browser or the network.
-  static parseHtml(html: string): ScrapedListing { /* ... */ }
+  static parseHtml(html: string): NormalizedListing {
+    return normalizeListing({ source: 'example', /* ... */ });
+  }
 
-  async scrape(url: string): Promise<ScrapedListing> {
+  async scrape(url: string): Promise<NormalizedListing> {
     const html = await fetchUnlockedHtml(url, { country: 'XX', languages: ['xx-XX', 'xx'] });
     return usableListingOrThrow(html, ExampleScraper.parseHtml, 'example');
   }
@@ -47,6 +49,12 @@ export class ExampleScraper implements ListingScraper {
 `usableListingOrThrow` (`challenge.ts`) is not optional: it is what turns a
 Cloudflare interstitial into `blocked by an anti-bot challenge` instead of a
 silently empty listing.
+
+`normalizeListing` is the one place for rules about periods, currencies, sizes,
+operation and implausible values, and the return type does not compile without
+it. Read the price block with `readPortalPrice`, and pass `pricePeriod` when the
+page has it: the form takes monthly rents only, so a weekly or yearly one is
+left empty. Add the portal to `portal-rules.test.ts`.
 
 ## Pick an extraction strategy, in this order
 

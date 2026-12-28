@@ -9,8 +9,8 @@
  */
 import type { JobsOptions } from 'bullmq';
 import { createHash } from 'node:crypto';
-import { db, insertOutbox, videos } from '@reeltor/db';
-import { eq } from 'drizzle-orm';
+import { db, insertOutbox, isVideoRendering, jobOutbox, videos } from '@reeltor/db';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
   handleVideoTerminalFailure,
   type VideoTerminalFailureInput,
@@ -290,6 +290,65 @@ export async function reconcileFailedVideoTerminalSettlementJobs(
     recovered += 1;
   }
   return recovered;
+}
+
+type RenderQueue = {
+  getJob(
+    id: string,
+  ): Promise<{ failedReason?: string; getState(): Promise<string> } | undefined>;
+};
+
+const FINISHED_STATES = ['completed', 'failed', 'unknown'];
+
+/**
+ * Fail every queued or processing video that no job can finish any more, for
+ * example after Redis lost its data. Age is no evidence either way: a render
+ * can wait for hours behind others. The outbox is read before the queue because
+ * a row is marked published only once its job exists.
+ */
+export async function failStrandedVideos(
+  queue: RenderQueue,
+  settle: SettleTerminalVideo = handleVideoTerminalFailure,
+): Promise<number> {
+  const open = await db
+    .select({ id: videos.id, attemptToken: videos.attemptToken })
+    .from(videos)
+    .where(inArray(videos.status, ['queued', 'processing']))
+    .orderBy(videos.createdAt)
+    .limit(500);
+  if (open.length === 0) return 0;
+
+  const unpublished = await db
+    .select({ videoId: sql<string>`${jobOutbox.payload} ->> 'videoId'` })
+    .from(jobOutbox)
+    .where(
+      and(
+        eq(jobOutbox.topic, 'process-video'),
+        inArray(jobOutbox.status, ['pending', 'publishing']),
+      ),
+    );
+  const waiting = new Set(unpublished.map((row) => row.videoId));
+
+  let failed = 0;
+  for (const video of open) {
+    if (waiting.has(video.id)) continue;
+    // Jobs from before attempt tokens carry the video id alone.
+    const jobs = await Promise.all([
+      queue.getJob(`process-video_${video.id}_${video.attemptToken}`),
+      queue.getJob(`process-video_${video.id}`),
+    ]);
+    const states = await Promise.all(jobs.map((job) => job?.getState() ?? 'unknown'));
+    if (states.some((state) => !FINISHED_STATES.includes(state))) continue;
+    // A render goes on and saves its result even when Redis has lost the job.
+    if (await isVideoRendering(video.id)) continue;
+    await settle({
+      videoId: video.id,
+      attemptToken: video.attemptToken,
+      error: new Error(jobs[0]?.failedReason || 'video render job was lost'),
+    });
+    failed += 1;
+  }
+  return failed;
 }
 
 /**

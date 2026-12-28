@@ -16,6 +16,9 @@ import {
   type ChatLocale,
   type HistoryEntry,
 } from '@reeltor/conversation';
+import { aiReplySql, messageSpeaker } from '@reeltor/db/message-kind';
+import { knownMarket } from '@reeltor/listings';
+import { buyerTurnText } from './buyer-turn-text';
 import { resolveConversationListing } from './listing-anchor';
 import { isLocale, defaultLocale, type Locale } from '@reeltor/i18n';
 import type {
@@ -85,6 +88,15 @@ export function createDrizzleConversationLookup(
       .where(eq(listings.id, resolved.id))
       .limit(1);
     if (!listing) return null;
+    // What holds for the listing is up to its own agent, whoever has the thread.
+    const [listingAgent] =
+      listing.userId === userId
+        ? [agent]
+        : await db
+            .select()
+            .from(agentProfile)
+            .where(eq(agentProfile.userId, listing.userId))
+            .limit(1);
 
     // Take the NEWEST HISTORY_LIMIT turns (desc + limit), then reverse to
     // restore ascending (oldest-first) order for the prompt. Ordering ascending
@@ -94,6 +106,7 @@ export function createDrizzleConversationLookup(
       await db
         .select({
           direction: messages.direction,
+          waMessageId: messages.waMessageId,
           bodyText: messages.bodyText,
           aiMeta: messages.aiMeta,
         })
@@ -111,26 +124,13 @@ export function createDrizzleConversationLookup(
     // repeat ask instead of contradicting itself.
     let hasWebChatAiTurn = false;
     for (const r of rows) {
-      if (r.bodyText === null) continue;
-      if (r.direction === 'in')
-        history.push({ who: 'buyer', text: r.bodyText });
-      else if (r.direction === 'out') {
-        // An outbound row is the AI only when it carries the ai_assist or
-        // web_chat marker; a human agent replying from the inbox writes
-        // direction='out' with aiMeta=null. Labeling those 'agent' (not 'ai')
-        // keeps the prompt honest AND — crucially — keeps isFirstContact (no
-        // prior 'ai' turn) true so the AI's *first* reply still self-identifies
-        // even when a human spoke first (D4: the legal disclosure must not be
-        // suppressed by a human-first thread).
-        const source = (r.aiMeta as { source?: string } | null)?.source;
-        if (source === 'web_chat') hasWebChatAiTurn = true;
-        history.push({
-          who: source === 'ai_assist' || source === 'web_chat' ? 'ai' : 'agent',
-          text: r.bodyText,
-        });
-      }
-      // 'escalation_out', 'agent_reply_in', 'system' deliberately omitted —
-      // they never reached the buyer and don't belong in the AI's view of the chat.
+      // Not only whose words they are: until an 'ai' turn exists, the AI's first
+      // reply identifies itself (D4), also when the agent spoke first.
+      const who = messageSpeaker(r);
+      const text = who === 'buyer' ? buyerTurnText(r) : r.bodyText;
+      if (!who || !text) continue;
+      if (who === 'ai' && r.aiMeta?.source === 'web_chat') hasWebChatAiTurn = true;
+      history.push({ who, text });
     }
 
     const marketCatalogLocale: Locale =
@@ -158,7 +158,7 @@ export function createDrizzleConversationLookup(
       .where(
         and(
           eq(messages.conversationId, conv.id),
-          eq(messages.direction, 'out'),
+          aiReplySql(),
           sql`${messages.aiMeta}->>'source' = 'ai_assist'`,
         ),
       )
@@ -178,13 +178,14 @@ export function createDrizzleConversationLookup(
       agentBio: agent.bio,
       toneSummary: agent.toneSummary,
       conversationId: conv.id,
-      listing,
+      // Areas are given in the unit of the listing's market, else its agent's.
+      listing: { ...listing, market: knownMarket(listing.market, listingAgent?.market) },
       history,
       buyerName: conv.buyerName,
       agentMarketLocale,
       conversationLocale,
       redisclose,
-      rentalRequirements: agent.rentalRequirements,
+      rentalRequirements: listingAgent?.rentalRequirements,
       focus: agent.focus ?? null,
       city: agent.city,
       specialty: agent.specialty,

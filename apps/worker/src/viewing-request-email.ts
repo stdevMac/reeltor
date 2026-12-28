@@ -1,4 +1,8 @@
-import { buildViewingRequestedEmail, emailBrand, greet } from '@reeltor/storage-notify/notify';
+import {
+  buildViewingCancelledEmail,
+  buildViewingRequestedEmail,
+  emailBrand,
+} from '@reeltor/storage-notify/notify';
 import { buildViewingIcs, viewingIcsUid } from '@reeltor/scheduling';
 import { sendWorkerEmail } from './email-sender.js';
 
@@ -32,9 +36,8 @@ export async function deliverViewingRequestEmail(
   } = {},
 ): Promise<void> {
   const cancel = payload.calendar?.method === 'CANCEL';
-  const { subject, html } = cancel
-    ? viewingCancelledCopy(payload)
-    : buildViewingRequestedEmail({ ...payload, brand: await emailBrand() });
+  const build = cancel ? buildViewingCancelledEmail : buildViewingRequestedEmail;
+  const { subject, html } = build({ ...payload, brand: await emailBrand() });
   const ics = ICS_COPY[payload.agentLocale];
   const attachments = payload.calendar
     ? [
@@ -109,48 +112,3 @@ const ICS_COPY = {
   'es-AR': { viewing: 'Visita', buyer: 'Comprador' },
   'pt-BR': { viewing: 'Visita', buyer: 'Comprador' },
 } as const;
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#039;');
-}
-
-function viewingCancelledCopy(payload: ViewingRequestEmailPayload): {
-  subject: string;
-  html: string;
-} {
-  const label = payload.listingLabel?.trim() || fallbackListing(payload.agentLocale);
-  // buyerName comes from an anonymous booking form: escape everything that
-  // lands in the HTML body (the subject is plain text and stays raw).
-  const agent = escapeHtml(payload.agentDisplayName);
-  const buyer = escapeHtml(payload.buyerName);
-  const when = escapeHtml(payload.whenText);
-  const safeLabel = escapeHtml(label);
-  const href = escapeHtml(payload.inboxHref);
-  if (payload.agentLocale === 'es-AR') {
-    return {
-      subject: `Visita cancelada: ${label}`,
-      html: `<p>${greet('Hola', agent)}</p><p>Se canceló la visita de ${buyer} (${when}) para ${safeLabel}.</p><p><a href="${href}">Abrir bandeja</a></p>`,
-    };
-  }
-  if (payload.agentLocale === 'pt-BR') {
-    return {
-      subject: `Visita cancelada: ${label}`,
-      html: `<p>${greet('Olá', agent)}</p><p>A visita de ${buyer} (${when}) para ${safeLabel} foi cancelada.</p><p><a href="${href}">Abrir caixa de entrada</a></p>`,
-    };
-  }
-  return {
-    subject: `Viewing cancelled: ${label}`,
-    html: `<p>${greet('Hi', agent)}</p><p>The viewing with ${buyer} (${when}) for ${safeLabel} was cancelled.</p><p><a href="${href}">Open inbox</a></p>`,
-  };
-}
-
-function fallbackListing(locale: 'en' | 'es-AR' | 'pt-BR'): string {
-  if (locale === 'es-AR') return 'una propiedad';
-  if (locale === 'pt-BR') return 'um imóvel';
-  return 'a listing';
-}

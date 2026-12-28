@@ -16,13 +16,12 @@ import {
   APP_PANEL,
 } from '@/components/app-chrome';
 
-function summary(reqs: RentalRequirements | null, market: string | null, labels: { months: string; petsYes: string; petsNo: string }): string | null {
+function summary(reqs: RentalRequirements | null, guaranteeLabels: Record<string, string>, labels: { months: string; petsYes: string; petsNo: string }): string | null {
   if (!reqs) return null;
   const parts: string[] = [];
   if (reqs.incomeMultiple != null) parts.push(`${reqs.incomeMultiple}x`);
   if (reqs.acceptedGuarantees?.length) {
-    const suggested = getQualificationSchema(market as MarketCode | null).rental.suggestedGuarantees;
-    parts.push(reqs.acceptedGuarantees.map((g) => suggested.includes(g) ? g : g).join(', '));
+    parts.push(reqs.acceptedGuarantees.map((g) => guaranteeLabels[g] ?? g).join(', '));
   }
   if (reqs.upfrontMonths != null) parts.push(`${reqs.upfrontMonths} ${labels.months}`);
   if (reqs.petsAllowed != null) parts.push(reqs.petsAllowed ? labels.petsYes : labels.petsNo);
@@ -76,7 +75,7 @@ export function RentalRequirementsCard({
   if (operationType !== 'rent' && operationType !== 'temporary') return null;
 
   const effective = listingReqs ?? agentReqs;
-  const effectiveSummary = summary(effective, market, labels);
+  const effectiveSummary = summary(effective, guaranteeLabels, labels);
   const suggested = getQualificationSchema(market as MarketCode | null).rental.suggestedGuarantees;
   const editDefault = listingReqs ?? agentReqs ?? {};
 

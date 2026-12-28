@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
+import { shownWording } from '@/lib/qualification-wording';
 import { locales } from '@reeltor/i18n';
 import { ensureUserCached as ensureUser } from '@/lib/ensure-user';
 import {
@@ -9,6 +10,7 @@ import {
   mergeQualificationQuestions,
 } from '@reeltor/listings';
 import type { MarketCode } from '@reeltor/listings';
+import { PortalFeedRegistry } from '@reeltor/listings/feeds';
 import { publicDownload } from '@reeltor/storage-notify/r2';
 import { saveAgentProfileAction, type SettingsActionErrorCode } from './_actions';
 import { resolveKnowledgeAllowance } from './_knowledge';
@@ -16,7 +18,7 @@ import { LogoUploader } from './_components/logo-uploader';
 import { AvatarUploader } from './_components/avatar-uploader';
 import { CopyLink } from './_components/copy-link';
 import { SubmitButton } from '@/components/submit-button';
-import { UnsavedChangesForm } from '@/components/unsaved-changes-form';
+import { SaveForm } from '@/components/save-form';
 import { TagInput } from './_components/tag-input';
 import { tzLabel } from '@/lib/tz-label';
 import { SlugWarning } from './_components/slug-warning';
@@ -43,6 +45,7 @@ import {
 } from './_components/settings-tabs';
 import { languageName } from '@/lib/language-name';
 import {
+  publicOrigin,
   publicProfileUrlAbsolute,
   publicProfileUrlDisplay,
   publicProfileUrlPrefix,
@@ -88,7 +91,6 @@ export default async function SettingsPage({
   params: Promise<{ locale: string }>;
   searchParams: Promise<{
     saved?: string;
-    error?: SettingsActionErrorCode;
     tab?: string;
     focus?: string;
     calendar?: string;
@@ -252,16 +254,19 @@ export default async function SettingsPage({
       {sp.saved === '1' && (
         <SavedBanner>{t('saved')}</SavedBanner>
       )}
-      {sp.error && (
-        <Banner tone="err">{t(ERROR_KEYS[sp.error] as 'errors.generic')}</Banner>
-      )}
 
       <SettingsTabs
         tabs={tabDefs}
         initialTab={initialTab}
         focusTarget={sp.focus === 'timezone' ? 'timezone' : undefined}
       >
-      <UnsavedChangesForm action={action} className="max-w-2xl">
+      <SaveForm
+        action={action}
+        className="max-w-2xl"
+        messages={Object.fromEntries(
+          Object.entries(ERROR_KEYS).map(([code, key]) => [code, t(key as 'errors.generic')]),
+        )}
+      >
         <SettingsTabPanel value="profile">
         <ProfileCompletionCard
           gaps={profileGaps}
@@ -469,6 +474,57 @@ export default async function SettingsPage({
               </span>
             </span>
           </label>
+        </Group>
+
+        <Group label={t('section.portalFeed')}>
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-white/[0.08] bg-surface-elevated px-4 py-3 transition-colors duration-150 ease-out has-checked:border-sand-300/60 has-checked:bg-sand-300/[0.06]">
+            <input
+              type="checkbox"
+              name="portalFeed"
+              value="1"
+              defaultChecked={profile?.portalFeedEnabled ?? false}
+              className="mt-0.5 h-3.5 w-3.5 accent-sand-300"
+            />
+            <span>
+              <span className="block text-sm text-neutral-100">
+                {t('portalFeed.title')}
+              </span>
+              <span className="mt-1 block text-xs leading-relaxed text-neutral-400">
+                {t('portalFeed.help')}
+              </span>
+            </span>
+          </label>
+          {profile?.slug && profile.portalFeedEnabled && (
+            <ul className="space-y-2">
+              {PortalFeedRegistry.forMarket(
+                profile.market as MarketCode | null,
+              ).map((portal) => {
+                const url = `${publicOrigin()}/feed/${profile.slug}/${portal.id}.${portal.format}`;
+                return (
+                  <li
+                    key={portal.id}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-xs text-neutral-400">
+                        {portal.label}
+                      </span>
+                      <span className="block break-all font-mono text-xs text-neutral-300">
+                        {url}
+                      </span>
+                    </span>
+                    <CopyLink
+                      value={url}
+                      copyLabel={t('copyLink')}
+                      copiedLabel={t('copyLinkCopied')}
+                      ariaLabel={`${t('copyLink')}: ${portal.label}`}
+                      errorLabel={tCommon('copyError')}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </Group>
 
         <Group label={t('section.credentials')}>
@@ -864,14 +920,14 @@ export default async function SettingsPage({
                       value={question.key}
                       defaultChecked={question.enabled}
                       className="h-4 w-4 accent-sand-300"
-                      aria-label={`${t('ai.questionAsk')}: ${question.label}`}
+                      aria-label={`${t('ai.questionAsk')}: ${shownWording(question, profile?.market ?? null, locale)}`}
                     />
                   </label>
                   <input
                     type="text"
                     name={`qualificationLabel:${question.key}`}
                     maxLength={160}
-                    defaultValue={question.label}
+                    defaultValue={shownWording(question, profile?.market ?? null, locale)}
                     aria-label={t('ai.questionWording')}
                     className={inputCls}
                   />
@@ -947,7 +1003,7 @@ export default async function SettingsPage({
             {t('saveProfile')}
           </SubmitButton>
         </SettingsSaveBar>
-      </UnsavedChangesForm>
+      </SaveForm>
 
       {voiceEnabled && (
         <SettingsTabPanel value="ai">
@@ -1060,7 +1116,9 @@ export default async function SettingsPage({
               cancel: t('dangerZone.cancel'),
               confirmButton: t('dangerZone.confirmButton'),
               deleting: t('dangerZone.deleting'),
-              errorActiveSubscription: t('dangerZone.errorActiveSubscription'),
+              errorBusy: t('dangerZone.errorBusy'),
+              errorOwnsTeam: t('dangerZone.errorOwnsTeam'),
+              errorLastAdmin: t('dangerZone.errorLastAdmin'),
               errorGeneric: t('dangerZone.errorGeneric'),
             }}
           />
@@ -1198,25 +1256,6 @@ function PublicUrlPreview({
           <span className="text-neutral-400">{empty}</span>
         )}
       </div>
-    </div>
-  );
-}
-
-function Banner({
-  tone,
-  children,
-}: {
-  tone: 'ok' | 'err';
-  children: React.ReactNode;
-}) {
-  return (
-    <div
-      className={
-        'mt-8 rounded-lg border px-3 py-2 text-sm ' +
-        (tone === 'ok' ? 'surface-info' : 'surface-error')
-      }
-    >
-      {children}
     </div>
   );
 }

@@ -1,10 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { sendEmail } = vi.hoisted(() => ({ sendEmail: vi.fn() }));
-vi.mock('@reeltor/storage-notify/notify', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  sendEmail,
-}));
+// No importOriginal: a renamed or moved export must break this suite.
+vi.mock('@reeltor/storage-notify/email', () => ({ sendEmail }));
 
 import { sendWorkerEmail } from '../src/email-sender.js';
 import { opsAlert } from '../src/ops-alert.js';

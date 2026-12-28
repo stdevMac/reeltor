@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../src/client';
 import {
   conversations,
@@ -15,6 +15,10 @@ import {
   whatsappSessions,
 } from '../src/schema';
 import { queryCommandCenterMetrics } from '../src/admin-metrics';
+
+vi.stubEnv('WA_TRANSPORT', 'evolution');
+vi.stubEnv('EVOLUTION_API_URL', 'http://evolution.test');
+vi.stubEnv('EVOLUTION_API_KEY', 'k');
 
 const now = () => new Date();
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);

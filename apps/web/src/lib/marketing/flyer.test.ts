@@ -19,6 +19,7 @@ describe('buildFlyerPosterInput', () => {
     const input = buildFlyerPosterInput({
       lang: 'es',
       price: '$450,000',
+      where: 'Palermo',
       addressPublic: 'Palermo',
       stats: { beds: 3, baths: 2, m2: 85 },
       description: 'x'.repeat(400),
@@ -33,5 +34,14 @@ describe('buildFlyerPosterInput', () => {
     expect(input.agentEmail).toBe('m@x.com');
     // description is truncated for the dense sheet
     expect(input.description!.length).toBeLessThanOrEqual(160);
+  });
+});
+
+it('names a place in the headline only when there is one', () => {
+  const base = { lang: 'es' as const, addressPublic: 'Departamento en Palermo' };
+  expect(buildFlyerPosterInput(base).headline).toBe('Recién publicado');
+  expect(buildFlyerPosterInput({ ...base, where: 'Palermo' })).toMatchObject({
+    headline: 'Recién publicado en Palermo',
+    addressPublic: 'Departamento en Palermo',
   });
 });

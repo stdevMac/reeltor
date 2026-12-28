@@ -29,14 +29,20 @@ import {
   type ListingImportPayload,
 } from '@reeltor/db';
 import { parseStringArray } from '@/lib/parse-string-array';
+import type { Refusal } from '@/lib/use-save-form';
 import { isOwnUploadKey } from '@/lib/r2-key-guard';
 import { checkUploadedObjectSize } from '@/lib/upload-object-size';
 import { loadImportForUser } from '@/lib/listing-import';
 import { headObject } from '@reeltor/storage-notify/r2';
 import { attachCreatedListingPhotos } from '@/lib/listing-photo-creation';
+import { publishListing } from '@/lib/listing-publish';
+import {
+  matchFieldsChanged,
+  refreshListingMatches,
+} from '@/lib/lead-match-refresh';
 // Pure money/fee helpers live in a sibling module: a 'use server' file may
 // only export async functions, so synchronous helpers cannot live here.
-import { wholeUnitsToCents, nonNegativeInt, parseFees } from './_money';
+import { halfSteps, priceToCents, nonNegativeInt, parseFees } from './_money';
 import { locales } from '@reeltor/i18n';
 import {
   cancelListingViewingsAndNotify,
@@ -96,7 +102,8 @@ function areaInUnitToM2(
   if (entered === null || entered < 0) return null;
   const imperial = getMarketProfile(market).areaUnit === 'sqft';
   const m2 = imperial ? entered / M2_TO_SQFT : entered;
-  return Math.round(m2);
+  // Two decimals keep the ft² the agent typed; whole m² would lose up to 5 ft².
+  return Math.round(m2 * 100) / 100;
 }
 
 // Coord parsing for CREATE: blank → null (no pin), a valid in-range number
@@ -143,7 +150,7 @@ function nullUnpairedCoords<
 }
 
 const createSchema = z.object({
-  title: z.string().min(1, 'title is required'),
+  title: z.string().trim().min(1, 'title is required').max(200, 'title_too_long'),
   slug: z.string().optional(),
   status: z.enum(STATUSES).default('active'),
   addressFull: z.string().min(1, 'address is required'),
@@ -165,9 +172,9 @@ const createSchema = z.object({
     )
     .default([]),
   beds: z.number().int().nonnegative().nullable(),
-  baths: z.number().int().nonnegative().nullable(),
-  m2: z.number().int().nonnegative().nullable(),
-  m2Covered: z.number().int().nonnegative().nullable(),
+  baths: z.number().multipleOf(0.5).nonnegative().nullable(),
+  m2: z.number().nonnegative().nullable(),
+  m2Covered: z.number().nonnegative().nullable(),
   operationType: z.enum(OPERATION_TYPES).nullable().default(null),
   propertyType: z.enum(PROPERTY_TYPES).nullable().default(null),
   neighborhood: z.string().nullable(),
@@ -185,38 +192,6 @@ const createSchema = z.object({
   lat: z.number().nullable(),
   lng: z.number().nullable(),
 });
-
-// Fee inputs (fee_<key>_amount / fee_<key>_currency) are dynamic per market,
-// so they aren't in `raw` — append the non-empty ones to the retry params so a
-// validation bounce doesn't wipe the user's expensas/HOA entries.
-function appendFeeParams(formData: FormData, params: URLSearchParams): void {
-  for (const [k, v] of formData.entries()) {
-    if (
-      /^fee_.+_(amount|currency)$/.test(k) &&
-      typeof v === 'string' &&
-      v.trim() !== ''
-    ) {
-      params.set(k, v);
-    }
-  }
-}
-
-/**
- * Read-only (role 'viewer') team members cannot create content. Bounce back to
- * /new with a typed error so the page renders a translated read-only notice
- * (mirrors the subscription-required bounce). No-op for solo users and for
- * manager/agent members — assertNotViewer only throws for an active viewer.
- */
-async function guardNotViewerOnCreate(locale: string): Promise<void> {
-  try {
-    await assertNotViewer();
-  } catch (err) {
-    if (err instanceof ViewerReadOnlyError) {
-      redirect(`/${locale}/app/listings/new?error=viewer_read_only`);
-    }
-    throw err;
-  }
-}
 
 /**
  * Read-only (role 'viewer') team members cannot mutate an existing org listing.
@@ -238,84 +213,49 @@ async function guardNotViewerOnListing(
   }
 }
 
+function refusedInput(err: unknown): Refusal {
+  const issue = err instanceof z.ZodError ? err.issues[0] : undefined;
+  return {
+    error: issue?.message ?? 'invalid_input',
+    errorField: String(issue?.path?.[0] ?? ''),
+  };
+}
+
+/** Redirects once saved. A refused save returns, so the form keeps its values. */
 export async function createListingAction(
   locale: string,
   importId: string | null,
   formData: FormData,
-): Promise<void> {
+): Promise<Refusal | void> {
   const user = await ensureUserOrRedirect(locale);
-  await guardNotViewerOnCreate(locale);
+  try {
+    await assertNotViewer();
+  } catch (err) {
+    if (err instanceof ViewerReadOnlyError) return { error: 'viewer_read_only' };
+    throw err;
+  }
 
   const createMarket =
     (nullableString(formData.get('market')) as MarketCode | null) ?? null;
-  // Round-trip values via search params on validation failure so the user
-  // doesn't have to retype every field. Keys are short to keep URLs sane.
-  // H7: area is round-tripped as canonical m² (NOT the raw entered ft²) so the
-  // retry seed reads it back as m² without re-applying the ft²→m² conversion —
-  // mirroring how price (whole units, no per-bounce transform) round-trips.
-  const raw = {
-    title: String(formData.get('title') ?? ''),
-    addressFull: String(formData.get('addressFull') ?? ''),
-    addressPublicPart: String(formData.get('addressPublicPart') ?? ''),
-    price: String(formData.get('price') ?? ''),
-    currency: String(formData.get('currency') ?? 'USD'),
-    market: String(formData.get('market') ?? ''),
-    beds: String(formData.get('beds') ?? ''),
-    baths: String(formData.get('baths') ?? ''),
-    m2: ((): string => {
-      const m2 = areaInUnitToM2(formData.get('m2'), createMarket);
-      return m2 == null ? '' : String(m2);
-    })(),
-    operationType: String(formData.get('operationType') ?? ''),
-    m2Covered: ((): string => {
-      const m2 = areaInUnitToM2(formData.get('m2Covered'), createMarket);
-      return m2 == null ? '' : String(m2);
-    })(),
-    propertyType: String(formData.get('propertyType') ?? ''),
-    neighborhood: String(formData.get('neighborhood') ?? ''),
-    parkingSpots: String(formData.get('parkingSpots') ?? ''),
-    floor: String(formData.get('floor') ?? ''),
-    age: String(formData.get('age') ?? ''),
-    orientation: String(formData.get('orientation') ?? ''),
-    disposition: String(formData.get('disposition') ?? ''),
-    descriptionLong: String(formData.get('descriptionLong') ?? ''),
-    notes: String(formData.get('notes') ?? ''),
-    status: String(formData.get('status') ?? 'active'),
-    amenities: String(formData.get('amenities') ?? '[]'),
-    lat: String(formData.get('lat') ?? ''),
-    lng: String(formData.get('lng') ?? ''),
-  };
-
-  // Every bounce keeps the typed values and the import the form came from, so a
-  // retry neither re-keys fields nor loses the imported photos.
-  const bounce: (error: string, errorField?: string) => never = (
-    error,
-    errorField,
-  ) => {
-    const params = new URLSearchParams({ error });
-    if (errorField !== undefined) params.set('errorField', errorField);
-    if (importId) params.set('importId', importId);
-    for (const [k, v] of Object.entries(raw)) {
-      if (v) params.set(k, v);
-    }
-    appendFeeParams(formData, params);
-    redirect(`/${locale}/app/listings/new?${params.toString()}`);
-  };
+  const chosenStatus = String(formData.get('status') ?? 'active');
+  // "Save as draft" with the status left as it came: buyers must not get it.
+  const status =
+    formData.get('intent') === 'draft' && chosenStatus === 'active' ? 'draft' : chosenStatus;
 
   let data: z.infer<typeof createSchema>;
   try {
     data = createSchema.parse({
-      title: raw.title,
+      title: String(formData.get('title') ?? ''),
       slug: nullableString(formData.get('slug')) ?? undefined,
-      status: raw.status,
-      addressFull: raw.addressFull,
+      status,
+      addressFull: String(formData.get('addressFull') ?? ''),
       addressPublicPart: nullableString(formData.get('addressPublicPart')),
-      priceCents: wholeUnitsToCents(formData.get('price') as string | null),
+      priceCents: priceToCents(formData.get('price') as string | null),
       currency: nullableString(formData.get('currency')) ?? 'USD',
       market: createMarket,
       fees: parseFees(formData, createMarket ?? DEFAULT_MARKET),
       beds: nullableInt(formData.get('beds')),
-      baths: nullableInt(formData.get('baths')),
+      baths: halfSteps(formData.get('baths')),
       // H7: convert ft²→m² when the selected market uses imperial units.
       m2: areaInUnitToM2(formData.get('m2'), createMarket),
       m2Covered: areaInUnitToM2(formData.get('m2Covered'), createMarket),
@@ -347,45 +287,24 @@ export async function createListingAction(
     });
     nullUnpairedCoords(data);
   } catch (err) {
-    // The only expected throw here is a ZodError; guard the cast so a
-    // non-Zod error (e.g. a stray SyntaxError) still routes to the friendly
-    // retry page instead of surfacing as an unhandled 500 with lost input.
-    const issue = err instanceof z.ZodError ? err.issues[0] : undefined;
-    bounce(issue?.message ?? 'invalid_input', String(issue?.path?.[0] ?? ''));
+    return refusedInput(err);
   }
 
   // B1: active-listing cap. Block a slot-occupying create once the WORKSPACE's
   // genuinely-active inventory count (active/pending/held — terminal
   // sold/rented are excluded so closed deals never block new listings)
   // reaches the plan's listingCap. Drafts are exempt and existing listings are
-  // never touched. Bounce back to /new (preserving the user's input, like the
-  // validation bounce) with a clear upgrade CTA.
+  // never touched.
   //
   // This is the FRIENDLY gate, not the authoritative one: it reads a count
   // taken before the insert, so concurrent creates at cap-1 all pass it.
   // settleActiveListingSlot below closes that race after the row exists.
-  //
-  // Note: we use raw.status (pre-Zod) rather than data.status here because
-  // redirect() is typed `never` but is a no-op in test environments where it
-  // is mocked — using the raw field keeps `data` access guarded while remaining
-  // semantically equivalent in production (same value, and if parse threw,
-  // redirect already exited the function).
-  // entitledPlan, not plan: a lapsed Pro sub still reads plan: 'pro' (display
-  // copy) but must fall back to the Solo cap floor, same as the knowledge cap.
-  // billedSeats: seat parity scales the workspace ceiling +25 per billed seat
-  // (PRICING.md §1); 0 in Personal, so a solo agent's gate is unchanged.
-  //
-  // Both lookups are skipped outright for a create that occupies no slot (a
-  // draft): listingCapDecision short-circuits on this same predicate and reads
-  // neither argument, so the queries would be two round-trips spent to be
-  // thrown away — on the commonest create path, at that. When they DO run they
-  // run concurrently; they are independent reads of the same workspace.
-  const used = isActiveListingStatus(raw.status)
+  const used = isActiveListingStatus(status)
     ? await countActiveListings(user.id)
     : 0;
-  const capDecision = listingCapDecision(used, raw.status);
+  const capDecision = listingCapDecision(used, status);
   if (!capDecision.allowed) {
-    bounce('listing_limit_exceeded');
+    return { error: 'listing_limit_exceeded' };
   }
 
   const submittedPhotoKeys = formData.getAll('photoKeys').map(String);
@@ -397,7 +316,7 @@ export async function createListingAction(
     }))
     .filter(({ r2Key }) => Boolean(r2Key) && isOwnUploadKey(user.id, r2Key));
   if (uploadedPhotoRefs.some(({ intentToken }) => !intentToken)) {
-    return bounce('upload_intent_required');
+    return { error: 'upload_intent_required' };
   }
   const verifiedUploadedPhotos: Array<{
     r2Key: string;
@@ -408,11 +327,11 @@ export async function createListingAction(
   for (const photo of uploadedPhotoRefs) {
     const sizeCheck = await checkUploadedObjectSize(photo.r2Key);
     if (!sizeCheck.ok) {
-      return bounce(sizeCheck.error);
+      return { error: sizeCheck.error };
     }
     const metadata = await headObject(photo.r2Key);
     if (!metadata) {
-      return bounce('upload_not_found');
+      return { error: 'upload_not_found' };
     }
     verifiedUploadedPhotos.push({
       ...photo,
@@ -423,19 +342,13 @@ export async function createListingAction(
 
   const intent = nullableString(formData.get('intent'));
 
-  // Run the service outside the redirect call so we can route to /new on
-  // failure without accidentally swallowing Next's redirect-control throw.
   let row: Awaited<ReturnType<typeof createListingService>>;
   try {
-    const createPayload =
-      intent === 'publish'
-        ? { ...data, isPublished: data.status === 'active' }
-        : intent === 'draft'
-          ? { ...data, isPublished: false }
-          : data;
-    row = await createListingService(user.id, createPayload);
+    // "Create and publish" goes live further down, once its photos are attached.
+    row = await createListingService(user.id, { ...data, isPublished: false });
   } catch (err) {
-    bounce(err instanceof Error ? err.message : 'create_failed');
+    console.error('[createListing] save failed', err);
+    return { error: 'create_failed' };
   }
 
   // Authoritative cap enforcement. Serializes with every other creator in the
@@ -494,10 +407,22 @@ export async function createListingAction(
     }
   }
 
+  // Without a photo it stays unpublished and its page asks for one, exactly as
+  // the publish button does.
+  let published = false;
+  if (intent === 'publish' && row.status === 'active' && !capDemoted) {
+    try {
+      published = await publishListing(row.id);
+    } catch (err) {
+      console.error('[createListing] publish failed', err);
+    }
+  }
+  await refreshListingMatches(user.id, row.id, { alert: published });
+
   revalidatePath(`/${locale}/app/listings`);
   // Create-and-publish puts the listing on the agent's public storefront right
   // away: drop the cached pages the same way publishing from the detail does.
-  if (row.isPublished && !capDemoted) {
+  if (published) {
     try {
       const profile = await getAgentProfileByUserId(user.id);
       for (const loc of locales) {
@@ -518,13 +443,16 @@ export async function createListingAction(
   );
 }
 
-const updateSchema = createSchema.partial();
+const updateSchema = createSchema
+  .partial()
+  .extend({ title: z.string().max(200, 'title_too_long').nullish() });
 
+/** Redirects once saved, like createListingAction. */
 export async function updateListingAction(
   locale: string,
   listingId: string,
   formData: FormData,
-): Promise<void> {
+): Promise<Refusal | void> {
   const user = await ensureUserOrRedirect(locale);
   await guardNotViewerOnListing(locale, listingId);
 
@@ -533,22 +461,21 @@ export async function updateListingAction(
 
   // Parse defensively: amenities go through parseStringArray (a raw JSON.parse
   // SyntaxError on a crafted/buggy request would otherwise be an unhandled
-  // 500), and a Zod validation failure is caught and bounced back to the
-  // listing page with an error param instead of crashing. The edit form lives
-  // on the listing detail page and re-renders from the DB (which still holds
-  // the last-saved values), so there's nothing to round-trip in the URL.
+  // 500), and a Zod validation failure is returned to the form.
   let data: z.infer<typeof updateSchema>;
   try {
     data = updateSchema.parse({
+      // A caller that sends no title field leaves the saved one alone.
+      title: formData.has('title') ? nullableString(formData.get('title')) : undefined,
       status: formData.get('status') ?? undefined,
       addressFull: nullableString(formData.get('addressFull')) ?? undefined,
       addressPublicPart: nullableString(formData.get('addressPublicPart')),
-      priceCents: wholeUnitsToCents(formData.get('price') as string | null),
+      priceCents: priceToCents(formData.get('price') as string | null),
       currency: nullableString(formData.get('currency')) ?? 'USD',
       market: marketForUpdate,
       fees: parseFees(formData, marketForUpdate ?? DEFAULT_MARKET),
       beds: nullableInt(formData.get('beds')),
-      baths: nullableInt(formData.get('baths')),
+      baths: halfSteps(formData.get('baths')),
       // H7: convert ft²→m² when the selected market uses imperial units.
       m2: areaInUnitToM2(formData.get('m2'), marketForUpdate),
       m2Covered: areaInUnitToM2(formData.get('m2Covered'), marketForUpdate),
@@ -580,12 +507,7 @@ export async function updateListingAction(
     });
     nullUnpairedCoords(data);
   } catch (err) {
-    const issue = err instanceof z.ZodError ? err.issues[0] : undefined;
-    const params = new URLSearchParams({
-      error: issue?.message ?? 'invalid_input',
-      errorField: String(issue?.path?.[0] ?? ''),
-    });
-    redirect(`/${locale}/app/listings/${listingId}?${params.toString()}`);
+    return refusedInput(err);
   }
 
   const existingListing = await getListingPrivate(user.id, listingId);
@@ -604,13 +526,12 @@ export async function updateListingAction(
   let capDemoted = false;
   try {
     const leavingBookable =
-      existingListing.status === 'active' &&
+      existingListing.status !== data.status &&
       (data.status === 'sold' ||
         data.status === 'rented' ||
         data.status === 'held' ||
         data.status === 'draft');
     await updateListingService(user.id, listingId, {
-      title: 'unused on update',
       addressFull: data.addressFull ?? '',
       ...data,
       ...(data.status === 'sold' || data.status === 'rented'
@@ -644,7 +565,9 @@ export async function updateListingAction(
     if (
       existingListing?.priceCents != null &&
       data.priceCents != null &&
-      existingListing.priceCents !== data.priceCents
+      existingListing.priceCents !== data.priceCents &&
+      // Two amounts in different currencies are not a price drop.
+      (data.currency ?? existingListing.currency) === existingListing.currency
     ) {
       try {
         await recordMarketingEvent({
@@ -666,10 +589,12 @@ export async function updateListingAction(
       }
     }
   } catch (err) {
-    const params = new URLSearchParams({
-      error: err instanceof Error ? err.message : 'update_failed',
-    });
-    redirect(`/${locale}/app/listings/${listingId}?${params.toString()}`);
+    console.error('[updateListing] save failed', err);
+    return { error: 'generic' };
+  }
+
+  if (matchFieldsChanged(existingListing, data)) {
+    await refreshListingMatches(user.id, listingId);
   }
 
   revalidatePath(`/${locale}/app/listings`);
@@ -692,7 +617,7 @@ export async function updateListingAction(
   }
   redirect(
     capDemoted
-      ? `/${locale}/app/listings/${listingId}?error=listing_limit_exceeded`
+      ? `/${locale}/app/listings/${listingId}?tab=details&error=listing_limit_exceeded`
       : `/${locale}/app/listings/${listingId}?tab=details&saved=1`,
   );
 }

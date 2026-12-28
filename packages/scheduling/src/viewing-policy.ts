@@ -1,4 +1,4 @@
-import { formatSlotOffer, parseSlotChoice } from './offer';
+import { formatSlotOffer, formatVisitTime } from './offer';
 
 /**
  * Channel-agnostic in-chat viewing booking policy, shared by the WhatsApp
@@ -17,15 +17,31 @@ interface OfferedSlot { startAt: string; endAt: string }
 export interface ViewingPolicyDeps {
   detectViewingIntent: (text: string) => boolean;
   detectOptOut: (text: string) => boolean;
+  /** They call a visit off, move it, cannot come, or ask when it is. */
+  detectVisitChange: (text: string) => boolean;
+  /** The offered time a reply picks, counted from 0. */
+  pickedTimeIndex: (text: string, offered: number) => number | null;
+  /** The visit this buyer has ahead, to that listing if one is given, and the link to manage it. */
+  bookedVisit: (
+    conversationId: string | null,
+    listingId?: string | null,
+  ) => Promise<{ startAt: Date; status?: string; manageUrl?: string | null } | null>;
   acceptsViewings: (listingId: string | null) => Promise<boolean>;
   timezone: (userId: string) => Promise<string>;
   computeOpenSlots: (userId: string) => Promise<{ startUtc: Date; endUtc: Date }[]>;
-  lastOfferedSlots: (conversationId: string | null) => Promise<OfferedSlot[] | null>;
-  rememberOffer: (conversationId: string | null, slots: OfferedSlot[]) => Promise<void>;
+  /** The times a number can still pick, see `openViewingOffer`. */
+  openOffer: (
+    conversationId: string | null,
+    listingId: string | null,
+  ) => Promise<{ slots: OfferedSlot[]; askedSince: boolean } | null>;
+  /** How to call the listing, from what the agent shows; null when nothing. */
+  listingName: (listingId: string | null) => Promise<string | null>;
+  /** The reply offers these: the caller stores them with the message. */
+  onOffer: (slots: OfferedSlot[]) => void;
   requestViewing: (args: {
     userId: string; listingId: string | null; conversationId: string | null; buyerJid: string;
     startAt: Date; endAt: Date; holdExpiryHours: number; bufferMin: number;
-  }) => Promise<{ ok: boolean }>;
+  }) => Promise<{ ok: boolean; reason?: string; manageUrl?: string | null }>;
   settings: (userId: string) => Promise<{ holdExpiryHours: number; slotLengthMin: number; bufferMin: number }>;
   locale: ChatLocale;
   /**
@@ -40,31 +56,45 @@ export interface ViewingPolicyDeps {
 
 export interface ViewingPolicyInput {
   userId: string; buyerJid: string; conversationId: string | null; listingId: string | null; text: string;
+  /** They ask to visit in words the detector does not know. */
+  wantsToVisit?: boolean;
 }
 
 export type ViewingPolicyDecision =
   | { kind: 'answer'; text: string; booked?: boolean }
-  | { kind: 'escalate'; reason: 'no_open_slots'; text: string }
+  | { kind: 'escalate'; reason: 'no_open_slots' | 'visit_change'; text: string }
   | null;
 
 export const MSG = {
   en: {
     noSlots: "I don't have any viewing times open right now, but I'll have the agent reach out.",
-    offer: (l: string) => `Here are some times you can visit:\n${l}\nReply with the number that works.`,
-    booked: "Booked tentatively. I'll confirm with the agent and come right back to you.",
+    offer: (l: string, name: string) => `Here are some times you can visit${name && ` (${name})`}:\n${l}\nReply with the number that works.`,
+    booked: (visit: string) => `Booked tentatively (${visit}). I'll confirm with the agent and come right back to you.`,
+    manage: (url: string) => ` See or cancel your request here: ${url}`,
     taken: 'That one just got taken. Here are fresh times:',
+    change: (when: string) => `Your visit is on ${when}. I've passed your message on to the agent, who will answer you about it.`,
+    asked: (when: string) => `You asked for a visit on ${when}, and the agent has not confirmed it yet. I've passed your message on.`,
+    waiting: 'I have not booked this one: you already have two visits waiting for the agent. I will write as soon as they answer.',
   },
   es: {
     noSlots: 'No tengo horarios de visita disponibles ahora, pero le aviso al agente para que te contacte.',
-    offer: (l: string) => `Estos son algunos horarios para visitar:\n${l}\nRespondé con el número que te sirva.`,
-    booked: 'Reservado de forma tentativa. Lo confirmo con el agente y te aviso enseguida.',
+    offer: (l: string, name: string) => `Estos son algunos horarios para visitar${name && ` (${name})`}:\n${l}\nRespondé con el número que te sirva.`,
+    booked: (visit: string) => `Reservado de forma tentativa (${visit}). Lo confirmo con el agente y te aviso enseguida.`,
+    manage: (url: string) => ` Mirá o cancelá tu solicitud acá: ${url}`,
     taken: 'Ese horario se acaba de ocupar. Estos están libres:',
+    change: (when: string) => `Tu visita es el ${when}. Le pasé tu mensaje al agente, que te va a responder.`,
+    asked: (when: string) => `Pediste una visita para el ${when} y el agente todavía no la confirmó. Le pasé tu mensaje.`,
+    waiting: 'Esta no la reservé: ya tenés dos visitas esperando la respuesta del agente. Te escribo apenas conteste.',
   },
   pt: {
     noSlots: 'Não tenho horários de visita disponíveis agora, mas vou avisar o corretor para entrar em contato.',
-    offer: (l: string) => `Aqui estão alguns horários para visitar:\n${l}\nResponda com o número que funciona.`,
-    booked: 'Reservado provisoriamente. Vou confirmar com o corretor e já te aviso.',
+    offer: (l: string, name: string) => `Aqui estão alguns horários para visitar${name && ` (${name})`}:\n${l}\nResponda com o número que funciona.`,
+    booked: (visit: string) => `Reservado provisoriamente (${visit}). Vou confirmar com o corretor e já te aviso.`,
+    manage: (url: string) => ` Veja ou cancele seu pedido aqui: ${url}`,
     taken: 'Esse horário acabou de ser ocupado. Estes estão livres:',
+    change: (when: string) => `Sua visita é em ${when}. Passei sua mensagem ao corretor, que vai responder.`,
+    asked: (when: string) => `Você pediu uma visita para ${when} e o corretor ainda não confirmou. Passei sua mensagem.`,
+    waiting: 'Esta eu não reservei: você já tem duas visitas esperando a resposta do corretor. Escrevo assim que ele responder.',
   },
 };
 
@@ -72,19 +102,29 @@ export async function decideViewingPolicy(
   input: ViewingPolicyInput,
   deps: ViewingPolicyDeps,
 ): Promise<ViewingPolicyDecision> {
-  // 0) An opt-out ("STOP", "baja", etc.) must always win — even when it starts
+  const m = MSG[deps.locale];
+
+  // 0) About a visit they have already: the agent's to settle, not a new one.
+  // Callers have honored real opt-outs before; "Cancelar" alone may get here.
+  if (deps.detectVisitChange(input.text)) {
+    const change = await visitChange(input, deps);
+    if (change) return change;
+  }
+
+  // 1) An opt-out ("STOP", "baja", etc.) must always win — even when it starts
   // with a digit and we have a pending slot offer. Defer to the normal inbound
   // handler so it runs the real opt-out path (blocklist + ack).
   if (deps.detectOptOut(input.text)) return null;
 
-  const m = MSG[deps.locale];
-
-  // 1) Buyer replying with a number to a prior offer → book it.
-  const offered = await deps.lastOfferedSlots(input.conversationId);
-  if (offered && offered.length > 0) {
-    const idx = parseSlotChoice(input.text, offered.length);
-    if (idx !== null) {
-      const pick = offered[idx]!;
+  // Buyer replying with a number to a prior offer → book it.
+  const offered = await deps.openOffer(input.conversationId, input.listingId);
+  let wantsToVisit = input.wantsToVisit || deps.detectViewingIntent(input.text);
+  if (offered && offered.slots.length > 0) {
+    const idx = deps.pickedTimeIndex(input.text, offered.slots.length);
+    // The number may answer the later question: show the times again, book none.
+    if (idx !== null && offered.askedSince) wantsToVisit = true;
+    else if (idx !== null) {
+      const pick = offered.slots[idx]!;
       // Re-check the listing is still bookable before holding a slot. The 60-min
       // offer window can outlive a status flip (sold/draft/rented/held) or an
       // acceptsViewings toggle, and neither computeOpenSlots (listing-agnostic)
@@ -120,20 +160,58 @@ export async function decideViewingPolicy(
         // booking route.
         bufferMin: settings.bufferMin,
       });
-      if (res.ok) return { kind: 'answer', text: m.booked, booked: true };
+      if (res.ok) {
+        const manage = res.manageUrl ? m.manage(res.manageUrl) : '';
+        const visit = [
+          await deps.listingName(input.listingId),
+          formatVisitTime(new Date(pick.startAt), {
+            timezone: await deps.timezone(input.userId),
+            locale: deps.locale,
+          }),
+        ].filter(Boolean);
+        return { kind: 'answer', text: m.booked(visit.join(', ')) + manage, booked: true };
+      }
+      // Neither has to do with the time, so offering others would only repeat it.
+      if (res.reason === 'buyer_holds_full') return { kind: 'answer', text: m.waiting };
+      if (res.reason === 'agent_holds_full') {
+        return { kind: 'escalate', reason: 'no_open_slots', text: m.noSlots };
+      }
       const fresh = await offerSlots(input, deps, m.taken + '\n');
       return fresh ?? { kind: 'escalate', reason: 'no_open_slots', text: m.noSlots };
     }
   }
 
   // 2) New viewing intent → offer slots.
-  if (deps.detectViewingIntent(input.text)) {
+  if (wantsToVisit) {
+    // "Can I see it on Friday?" with a visit to it on Thursday: two bookings of
+    // the same home are not what they want.
+    if (input.listingId) {
+      const change = await visitChange(input, deps, input.listingId);
+      if (change) return change;
+    }
     if (!(await deps.acceptsViewings(input.listingId))) return null; // let normal AI/escalation handle it
     const offer = await offerSlots(input, deps, '');
     return offer ?? { kind: 'escalate', reason: 'no_open_slots', text: m.noSlots };
   }
 
   return null; // not a viewing turn — defer to the normal AI.
+}
+
+/** Hands a visit they have to the agent; null when there is none. */
+async function visitChange(
+  input: ViewingPolicyInput,
+  deps: ViewingPolicyDeps,
+  listingId?: string,
+): Promise<ViewingPolicyDecision> {
+  const visit = await deps.bookedVisit(input.conversationId, listingId);
+  if (!visit) return null;
+  const m = MSG[deps.locale];
+  const when = formatVisitTime(visit.startAt, {
+    timezone: await deps.timezone(input.userId),
+    locale: deps.locale,
+  });
+  const manage = visit.manageUrl ? m.manage(visit.manageUrl) : '';
+  return { kind: 'escalate', reason: 'visit_change', text: (visit.status === 'pending' ? m.asked(when) : m.change(when)) + manage };
 }
 
 /**
@@ -176,8 +254,7 @@ async function offerSlots(
   // Flows can show more slots than a text list; keep the numbered path at 3.
   const flowSlots = spaced.slice(0, 20);
   const top = spaced.slice(0, 3);
-  await deps.rememberOffer(
-    input.conversationId,
+  deps.onOffer(
     top.map((s) => ({ startAt: s.startUtc.toISOString(), endAt: s.endUtc.toISOString() })),
   );
   if (deps.flowEnabled && deps.flowOffer && !prefix) {
@@ -189,5 +266,6 @@ async function offerSlots(
     }
   }
   const list = formatSlotOffer(top, { timezone: tz, locale: deps.locale });
-  return { kind: 'answer', text: prefix + MSG[deps.locale].offer(list) };
+  const name = (await deps.listingName(input.listingId)) ?? '';
+  return { kind: 'answer', text: prefix + MSG[deps.locale].offer(list, name) };
 }

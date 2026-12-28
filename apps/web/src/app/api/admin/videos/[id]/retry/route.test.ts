@@ -21,7 +21,7 @@ const {
 } = vi.hoisted(() => ({
   videoRow: {
     current: [
-      { id: "vid1", status: "failed", userId: "user-1", orgId: "org-1" },
+      { id: "00000000-0000-4000-8000-000000000001", status: "failed", userId: "user-1", orgId: "org-1" },
     ] as Array<{
       id: string;
       status: string;
@@ -50,7 +50,7 @@ const tx = {
   }),
   update: () => ({
     set: () => ({
-      where: () => ({ returning: async () => [{ id: "vid1" }] }),
+      where: () => ({ returning: async () => [{ id: "00000000-0000-4000-8000-000000000001" }] }),
     }),
   }),
 };
@@ -94,12 +94,12 @@ describe("POST /api/admin/videos/:id/retry", () => {
       role: "agent",
     });
     videoRow.current = [
-      { id: "vid1", status: "failed", userId: "user-1", orgId: "org-1" },
+      { id: "00000000-0000-4000-8000-000000000001", status: "failed", userId: "user-1", orgId: "org-1" },
     ];
   });
 
   it("locks workspace transition and durably enqueues a failed video", async () => {
-    const res = await callRetry("vid1");
+    const res = await callRetry("00000000-0000-4000-8000-000000000001");
     expect(res.status).toBe(200);
     expect(mockLockWorkspaceTransition).toHaveBeenCalledWith(tx, "user-1");
     expect(mockResolveWorkspaceScope).not.toHaveBeenCalled();
@@ -107,9 +107,9 @@ describe("POST /api/admin/videos/:id/retry", () => {
       tx,
       expect.objectContaining({
         topic: "process-video",
-        dedupeKey: expect.stringMatching(/^process-video_vid1_[0-9a-f-]+$/),
+        dedupeKey: expect.stringMatching(/^process-video_00000000-0000-4000-8000-000000000001_[0-9a-f-]+$/),
         payload: {
-          videoId: "vid1",
+          videoId: "00000000-0000-4000-8000-000000000001",
           attemptToken: expect.stringMatching(/^[0-9a-f-]+$/),
         },
       }),

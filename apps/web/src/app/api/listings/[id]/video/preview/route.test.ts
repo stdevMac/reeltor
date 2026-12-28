@@ -82,6 +82,7 @@ vi.mock('@reeltor/db', async () => {
     // user id. This gating test only cares that a valid request 200s, so stub it
     // to the test user's personal brand (null) — the pre-brand-inheritance value.
     resolveBrandName: vi.fn().mockResolvedValue(null),
+    loadWhatsappPairing: vi.fn().mockResolvedValue({ publicE164: null }),
     resolveWorkspaceScope: vi.fn().mockResolvedValue({
       kind: 'personal',
       userId: 'user1',
@@ -100,7 +101,6 @@ vi.mock('@reeltor/db', async () => {
               where: () => [
                 {
                   displayName: 'Agent',
-                  personalWhatsappE164: '+1',
                   palette: {},
                   closingCardTemplate: 'minimal-dark',
                 },

@@ -8,7 +8,9 @@ import { getMarketProfile, type MarketCode } from './markets';
  *      QUALIFICATION_SCHEMAS below.
  *   2. Its `questions[].label` values are ENGLISH prompt-facing labels, exactly
  *      like `renderRequisitosBlock` in @reeltor/conversation: the LLM answers in
- *      the buyer's language, so labels never need translating.
+ *      the buyer's language. Settings shows the agent
+ *      `settings.ai.questions.<key>` from the message catalogs instead: add the
+ *      key there in every locale.
  *   3. Its `rental.suggestedGuarantees` are keys that MUST already exist in
  *      GUARANTEE_LABELS (packages/conversation/src/rental-requirements.ts) or
  *      they will render verbatim to the buyer.

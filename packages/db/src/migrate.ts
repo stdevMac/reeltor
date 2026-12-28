@@ -267,7 +267,20 @@ async function applyMigration(
   return 'transactional';
 }
 
+/**
+ * Two starters (a PaaS running two web instances, an operator's manual run) must
+ * not apply the same file twice. The lock belongs to the session, so it goes away
+ * with the connection. lock_timeout is meant for table locks held by live
+ * traffic; waiting here for the other runner is fine up to statement_timeout.
+ */
+async function waitForOtherRunners(sql: Sql): Promise<void> {
+  await sql.unsafe('SET lock_timeout = 0');
+  await sql.unsafe("SELECT pg_advisory_lock(hashtext('reeltor:migrate'))");
+  await sql.unsafe('RESET lock_timeout');
+}
+
 async function runUp(sql: Sql): Promise<void> {
+  await waitForOtherRunners(sql);
   await sql.unsafe(ENSURE_TABLE_SQL);
   const applied = await appliedSet(sql);
   const files = listMigrationFiles(MIGRATIONS_DIR);

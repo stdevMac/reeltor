@@ -1,3 +1,4 @@
+import { M2_TO_SQFT } from '@reeltor/listings/markets';
 import { parseAreaM2 } from '../../src/scrapers/area';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeLlmClient } from '@reeltor/conversation/llm-client';
@@ -119,8 +120,8 @@ describe('GenericJsonLdScraper & ScraperRegistry fallback', () => {
     expect(parsed.currency).toBe('USD');
     expect(parsed.beds).toBe(3);
     expect(parsed.baths).toBe(2);
-    // 1615 sqft / 10.7639104 ≈ 150 m2
-    expect(parsed.m2).toBe(150);
+    // 1615 sqft / 10.7639104 ≈ 150.04 m2
+    expect(parsed.m2).toBe(150.04);
     expect(parsed.lat).toBeCloseTo(40.731, 2);
     expect(parsed.lng).toBeCloseTo(-74.273, 2);
     expect(parsed.photos).toContain('https://cdn.example-realty.test/photo-1.jpg');
@@ -176,7 +177,7 @@ describe('parseListingText (Paste Listing Text $0 regex + structured LLM)', () =
     expect(en.priceCents).toBe(85_000_000);
     expect(en.beds).toBe(4);
     expect(en.baths).toBe(3);
-    expect(en.m2).toBe(200);
+    expect(en.m2).toBe(200.02);
   });
 
   it('uses structured LLM extraction when provided and fills gaps with regex', async () => {
@@ -207,6 +208,125 @@ describe('parseListingText (Paste Listing Text $0 regex + structured LLM)', () =
   });
 });
 
+describe('pasted price with the currency after the amount', () => {
+  it.each([
+    ['Piso en venta\n250.000 €\n3 habitaciones', 250_000, 'EUR'],
+    ['Piso en venta\n250.000 €\n120 m²', 250_000, 'EUR'],
+    ['250.000 € 3 habitaciones', 250_000, 'EUR'],
+    ['Calle Mayor 45 € 250.000', 250_000, 'EUR'],
+    ['Piso, 250.000 euros', 250_000, 'EUR'],
+    ['Chalet 1,2 millones de euros', 1_200_000, 'EUR'],
+    ['Apartment for sale\n250,000 AED\n2 beds', 250_000, 'AED'],
+    ['Local 3.500 €/m². Precio 420.000 €', 420_000, 'EUR'],
+    ['Apt 1500 $900', 900, undefined],
+  ])('reads "%s"', (text, price, currency) => {
+    expect(parseListingTextRegex(text)).toMatchObject({ priceCents: price * 100, currency });
+  });
+});
+
+describe('a bare "$" in pasted text', () => {
+  it.each([
+    ['Depto en venta en Buenos Aires $ 90.000.000', 'US', 'USD'],
+    ['Casa en venta en CDMX $ 4.500.000', null, undefined],
+    ['Depto en venta $ 90.000.000', 'AR', 'ARS'],
+    ['Casa en venta $ 4.500.000', 'MX', 'MXN'],
+    ['Piso en venta $ 100.000', null, undefined],
+    ['House for sale $450,000', 'AR', undefined],
+    ['Depto en venta U$S 90.000', 'AR', 'USD'],
+  ])('"%s" with market %s is %s', (text, market, currency) => {
+    expect(parseListingTextRegex(text, market).currency).toBe(currency);
+  });
+
+  it('does not take the model\'s guess of US dollars', async () => {
+    const llm = new FakeLlmClient([
+      JSON.stringify({ title: 'Depto', address: 'Palermo', priceCents: 9_000_000_000, currency: 'USD', m2: 40.5 }),
+    ]);
+    const { listing } = await parseListingText({
+      text: 'Depto en venta en Palermo $ 90.000.000',
+      market: 'AR',
+      llm,
+    });
+    expect(listing).toMatchObject({ currency: 'ARS', m2: 40.5 });
+  });
+});
+
+it.each([
+  ['Departamento en venta en Cancún. Precio: USD $250,000', 'MX'],
+  ['House for sale in Santa Fe, New Mexico. $250,000', 'US'],
+])('keeps the US dollars the model read in "%s"', async (text, market) => {
+  const llm = new FakeLlmClient([
+    JSON.stringify({ title: 'Home', address: 'Home', priceCents: 25_000_000, currency: 'USD' }),
+  ]);
+  const { listing } = await parseListingText({ text, market, llm });
+  expect(listing).toMatchObject({ priceCents: 25_000_000, currency: 'USD' });
+});
+
+it.each([
+  ['bare "$" in English in Argentina', 'House for sale $450,000', 'AR', 'USD', 'USD'],
+  ['bare "$" without a market', 'Casa en venta $ 450.000', null, 'ARS', 'ARS'],
+  ['bare "$" in Brazil', 'Casa $ 450.000', 'BR', 'USD', 'USD'],
+  ['bare "$" the market reads', 'Alquilo PH Boedo $ 450.000', 'AR', 'USD', 'ARS'],
+  ['a US listing in Spanish', 'Renta en Houston $1,450, 2 recámaras', 'US', 'MXN', 'USD'],
+  ['an explicit mark', 'Piso en venta 250.000 €', 'ES', 'USD', 'EUR'],
+  ['pesos of an unknown country', 'Casa en venta 4 millones de pesos', 'US', 'MXN', 'MXN'],
+  ['pesos it takes for dollars', 'Casa en venta 4 millones de pesos', 'US', 'USD', undefined],
+  ['a foreign dollar', 'House in Toronto C$450,000', 'US', 'USD', undefined],
+  ['the price the text states', 'Vendo casa USD 90.000. Expensas $ 450.000', 'AR', 'ARS', 'USD'],
+  ['the amount it picked where the parser does not choose', 'Casa en venta. Contado $ 450.000, financiado USD 480.000', 'AR', 'USD', 'ARS'],
+  ['no price the parser finds', 'Casa en venta, 450 mil', 'AR', 'USD', 'USD'],
+])('settles the model\'s currency against %s', async (_case, text, market, guess, expected) => {
+  const llm = new FakeLlmClient([
+    JSON.stringify({ title: 'Home', address: 'Home', priceCents: 45_000_000, currency: guess }),
+  ]);
+  const { listing } = await parseListingText({ text, market, llm });
+  expect(listing.currency).toBe(expected);
+});
+
+describe('sale or rent', () => {
+  it.each([
+    ['House for sale, great rental yield', 'sale'],
+    ['Great rental yield, house for sale', 'sale'],
+    ['Venta. Renta garantizada', 'sale'],
+    ['Apartamento à venda, aluguel garantido', 'sale'],
+    ['Depto en alquiler, ideal para quien vende', 'rent'],
+    ['Alquiler temporal en la costa', 'temporary'],
+    ['Departamento en alquiler temporario', 'temporary'],
+    ['Not for sale: flat for rent', 'rent'],
+    ['Casa en venta, apta alquiler temporal', 'sale'],
+  ] as const)('"%s" is %s', (text, operationType) => {
+    expect(parseListingTextRegex(text).operationType).toBe(operationType);
+    expect(
+      GenericJsonLdScraper.parseHtml(`<title>${text}</title>`).operationType,
+    ).toBe(operationType);
+  });
+});
+
+it('gives back the ft² of a pasted listing', () => {
+  const { m2 } = parseListingTextRegex('Flat for sale, 1,650 sq ft');
+  expect(Math.round(m2! * M2_TO_SQFT)).toBe(1650);
+});
+
+it('does not take the agency for the property', () => {
+  const agency = {
+    '@type': 'RealEstateAgent',
+    name: 'Demo Realty',
+    image: 'https://demo.example/office.jpg',
+    address: { streetAddress: '1 Office Plaza' },
+    geo: { latitude: 30.1, longitude: -97.1 },
+  };
+  const page = (...nodes: unknown[]) =>
+    `<meta property="og:title" content="9 Elm St">${nodes
+      .map((n) => `<script type="application/ld+json">${JSON.stringify(n)}</script>`)
+      .join('')}`;
+  const alone = GenericJsonLdScraper.parseHtml(page(agency));
+  expect(alone).toMatchObject({ title: '9 Elm St', address: '9 Elm St', photos: [] });
+  expect(alone.lat).toBeUndefined();
+  const both = GenericJsonLdScraper.parseHtml(
+    page(agency, { '@type': 'House', name: 'Elm', geo: { latitude: 30.5, longitude: -97.5 } }),
+  );
+  expect(both).toMatchObject({ title: 'Elm', lat: 30.5, lng: -97.5 });
+});
+
 describe('localized amounts and markup', () => {
   it.each([
     ['Casa em Moema R$ 1,2 milhão', 120_000_000, 'BRL'],
@@ -229,12 +349,39 @@ describe('localized amounts and markup', () => {
   });
 
   it.each([
-    ['40,5', 41],
-    ['40.5', 41],
+    ['40,5', 40.5],
+    ['40.5', 40.5],
+    ['1.234,56', 1234.56],
+    ['1,234.56', 1234.56],
     ['1.200', 1200],
     ['1,200', 1200],
     ['85', 85],
-  ])('parses the area %s as %i m²', (raw, m2) => {
+  ])('parses the area %s as %d m²', (raw, m2) => {
     expect(parseAreaM2(raw)).toBe(m2);
+  });
+});
+
+describe('places in a pasted text', () => {
+  it.each([
+    ['Casa en Barrio Cerrado - Nordelta\nPrecio: USD 310.000', undefined],
+    ['Casa en venta en Barrio Privado, Pilar', undefined],
+    ['Casa en venta en Fraccionamiento Privado, Querétaro', undefined],
+    ['Casa en Venta en Condominio, Jiutepec', undefined],
+    ['Apartamento à venda em Condomínio Fechado, Cotia', undefined],
+    ['Casa en venta en Country Club Los Cardales, Campana', 'Country Club Los Cardales'],
+    ['Casa en venta en Barrio Privado Los Alisos, Pilar', 'Barrio Privado Los Alisos'],
+    ['Casa en venta en Barrio Norte, Pilar', 'Barrio Norte'],
+  ])('%s', (text, neighborhood) => {
+    expect(parseListingTextRegex(text).neighborhood).toBe(neighborhood);
+  });
+
+  it.each([
+    ['Apartamento à venda no Jardim Paulista', false],
+    ['Casa à venda, Jardim Europa, Sorocaba', false],
+    ['Piso en Avenida Jardín Botánico, Gijón', false],
+    ['Casa con jardín y pileta', true],
+    ['Casa no Jardim Europa com jardim', true],
+  ])('garden in "%s": %s', (text, garden) => {
+    expect((parseListingTextRegex(text).amenities ?? []).includes('Garden')).toBe(garden);
   });
 });

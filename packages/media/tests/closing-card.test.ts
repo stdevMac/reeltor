@@ -16,6 +16,30 @@ describe('closing-card', () => {
     expect(buf.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
   });
 
+  it('turns a portrait that the phone stored sideways', async () => {
+    const red = await sharp({ create: { width: 400, height: 200, channels: 3, background: 'red' } })
+      .png()
+      .toBuffer();
+    const upright = await sharp({ create: { width: 400, height: 400, channels: 3, background: 'blue' } })
+      .composite([{ input: red, top: 0, left: 0 }])
+      .png()
+      .toBuffer();
+    // Orientation 6: shown after a quarter turn to the right.
+    const sideways = await sharp(await sharp(upright).rotate(-90).toBuffer())
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer();
+    const card = { displayName: 'Jane', email: 'j@x.com' };
+    const [turned, plain] = await Promise.all(
+      [sideways, upright].map(async (avatarPng) =>
+        sharp(await renderClosingCardPng({ ...card, avatarPng })).raw().toBuffer(),
+      ),
+    );
+    let far = 0;
+    for (let i = 0; i < plain!.length; i++) if (Math.abs(plain![i]! - turned![i]!) > 60) far++;
+    expect(far / plain!.length).toBeLessThan(0.001);
+  });
+
   it('renders without optional fields', async () => {
     const buf = await renderClosingCardPng({
       displayName: 'John',

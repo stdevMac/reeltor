@@ -1,6 +1,11 @@
 import { parseAreaM2 } from './area';
-import type { ListingScraper, ScrapedListing } from './types';
+import type { ListingScraper, NormalizedListing, ScrapedListing } from './types';
+import { blockAfter, jsonLdBlocks } from './html';
+import { normalizeListing } from './normalize-listing';
+import { labelledFee } from './labelled-fee';
+import { readPortalPrice } from './pasted-amounts';
 import { extractLdJsonGeo } from './ld-json-geo';
+import { pickOwnGallery } from './navent-gallery';
 import { pinPhotoHosts, PHOTO_CDN_DOMAINS } from './pin-photo-host';
 import { fetchUnlockedHtml } from './web-unlocker';
 import { isChallengePage, usableListingOrThrow } from './challenge';
@@ -21,61 +26,36 @@ function asNumber(s: string | undefined): number | undefined {
 
 // --- Address / title ---
 const ADDR_RE =
-  /class="[^"]*(?:title-location|location-address|section-location|data-location)[^"]*"[^>]*>([^<]+)/i;
-const TITLE_FALLBACK = /<h1[^>]*>([^<]+)<\/h1>/i;
+  /class="[^"<>]{0,200}(?:title-location|location-address|section-location|data-location)[^"<>]{0,200}"[^<>]{0,500}>([^<]+)/i;
+const TITLE_FALLBACK = /<h1[^<>]*>([^<]+)<\/h1>/i;
 
 // --- Price ---
-const PRICE_RE = /class="[^"]*price-value[^"]*"[^>]*>([^<]+)/i;
-const ALT_PRICE_RE = /data-qa="POSTING_CARD_PRICE"[^>]*>([^<]+)/i;
+const PRICE_RE = /class="[^"<>]{0,200}price-value[^"<>]{0,200}"[^<>]{0,500}>([^<]+)/i;
+const ALT_PRICE_RE = /data-qa="POSTING_CARD_PRICE"[^<>]{0,500}>([^<]+)/i;
 
 // --- Basic features (Spanish labels used in Mexico) ---
-const BEDS_RE = /(\d+)\s*(?:dorm|recámar?as?)/i;
-const BATHS_RE = /(\d+)\s*ba[nñ]o/i;
-const SQM_TOTAL_RE = /(\d+(?:[.,]\d+)?)\s*m[²2]\s*(?:tot|$)/im;
-const SQM_COVERED_RE = /(\d+(?:[.,]\d+)?)\s*m[²2]\s*cub/i;
-
-// Mexico-specific: mantenimiento (monthly maintenance fee, like AR expensas)
-const MANTENIMIENTO_RE = /[Mm]antenimiento\s*\$?\s*([\d,.]+)/;
+const BEDS_RE = /(?<!\d)(\d+)\s*(?:dorm|recámar?as?)/i;
+const BATHS_RE = /(?<!\d)(\d+)\s*ba[nñ]o/i;
+const SQM_TOTAL_RE = /(?<![\d.,])(\d[\d.,]{0,15})\s*m[²2]\s*(?:tot|$)/im;
+const SQM_COVERED_RE = /(?<![\d.,])(\d[\d.,]{0,15})\s*m[²2]\s*cub/i;
 
 // --- Photos ---
 
 // --- Amenities ---
-const AMENITIES_BLOCK_RE = /class="[^"]*section-amenities[^"]*"[^>]*>([\s\S]*?)<\/div>/i;
-const AMENITY_ITEM_RE = /<span[^>]*>([^<]+)<\/span>/g;
+const AMENITIES_BLOCK_RE = /class="[^"<>]{0,200}section-amenities[^"<>]{0,200}"[^<>]{0,500}>/i;
+const AMENITY_ITEM_RE = /<span[^<>]*>([^<]+)<\/span>/g;
 
 // --- Description ---
-const DESCRIPTION_RE = /class="[^"]*section-description[^"]*"[^>]*>([^<]+)/i;
+const DESCRIPTION_RE = /class="[^"<>]{0,200}section-description[^"<>]{0,200}"[^<>]{0,500}>([^<]+)/i;
 
 // --- Parking ---
-const ESTACIONAMIENTO_RE = /(\d+)\s*estacionamiento/i;
+const ESTACIONAMIENTO_RE = /(?<!\d)(\d+)\s*estacionamiento/i;
 
 // --- Floor ---
 const PISO_RE = /Piso\s+(\d+)/i;
 
 // --- Age ---
-const AGE_RE = /(A\s+estrenar|\d+\s*a[nñ]os?\b)/i;
-
-function parsePriceParts(raw: string): { priceCents?: number; currency?: string } {
-  const cleaned = raw.replace(/\s+/g, ' ').trim();
-  let currency: string | undefined;
-  if (/USD|U\$S/i.test(cleaned)) currency = 'USD';
-  else if (/MXN|\$/i.test(cleaned)) currency = 'MXN';
-
-  const numStr = cleaned.replace(/[^\d.,]/g, '');
-  // Mexican notation: "1,500,000" = 1500000. Comma is thousands separator.
-  const normalized = numStr.replace(/,/g, '');
-  const num = Number(normalized);
-  const priceCents = Number.isFinite(num) && num > 0 ? Math.round(num * 100) : undefined;
-  return { priceCents, currency };
-}
-
-function parseMantenimientoCents(raw: string): number | undefined {
-  const match = raw.match(MANTENIMIENTO_RE);
-  if (!match?.[1]) return undefined;
-  const normalized = match[1].replace(/,/g, '');
-  const num = Number(normalized);
-  return Number.isFinite(num) && num > 0 ? Math.round(num * 100) : undefined;
-}
+const AGE_RE = /(A\s+estrenar|(?<!\d)\d+\s*a[nñ]os?\b)/i;
 
 export class Inmuebles24Scraper implements ListingScraper {
   readonly source = 'inmuebles24';
@@ -84,16 +64,16 @@ export class Inmuebles24Scraper implements ListingScraper {
     return urlHostInAllowlist(url, INMUEBLES24_HOSTS);
   }
 
-  static parseHtml(html: string): ScrapedListing {
+  static parseHtml(html: string, url?: string): NormalizedListing {
     const listing =
-      Inmuebles24Scraper.parseFromJson(html) ?? Inmuebles24Scraper.parseFromDom(html);
+      Inmuebles24Scraper.parseFromJson(html, url) ?? Inmuebles24Scraper.parseFromDom(html, url);
     listing.photos = pinPhotoHosts(listing.photos, PHOTO_CDN_DOMAINS.inmuebles24);
     const geo = extractLdJsonGeo(html);
     if (geo) {
       listing.lat = geo.lat;
       listing.lng = geo.lng;
     }
-    return listing;
+    return normalizeListing(listing);
   }
 
   /**
@@ -102,14 +82,14 @@ export class Inmuebles24Scraper implements ListingScraper {
    * CDN (naventcdn.com) or inmuebles24.com. We pick the largest-resolution
    * variant per image id by collecting from known photo patterns.
    */
-  private static extractCdnPhotos(html: string): string[] {
+  private static extractCdnPhotos(html: string, url?: string): string[] {
     // Real gallery photos live under /avisos/<numeric/path>/<WxH>/<id>.<ext> on
     // the Navent CDN, served at MANY sizes (100x75 … 1200x1200) plus /resize/
     // variants. A naive "any naventcdn image" match returns the same photo 6-7×
     // over AND sweeps in UI chrome (/ficha/… premium badges), agency logos
     // (/empresas/…) and map tiles. So: anchor to /avisos/, keep ONE 1200x1200
     // URL per photo id, and when the page embeds other listings' galleries keep
-    // only the largest prefix group (the main gallery). Mirrors ZonapropScraper.
+    // only this posting's group. Mirrors ZonapropScraper.
     const RE =
       /https:\/\/([a-z0-9.-]*naventcdn\.com)\/avisos\/(?:resize\/)?((?:\d+\/)+\d+)\/\d+x\d+\/(\d+)\.(?:jpg|jpeg|png|webp)/gi;
     const groups = new Map<string, { host: string; ids: string[]; seen: Set<string> }>();
@@ -127,27 +107,10 @@ export class Inmuebles24Scraper implements ListingScraper {
         g.ids.push(id);
       }
     }
-    // Prefer the group with the most photos (the main gallery). A "similar
-    // listings" carousel can out-count a small main gallery; if the page
-    // exposes the canonical posting id, prefer the group whose prefix matches
-    // it. When no posting id is present (selfId undefined) this is a no-op and
-    // the largest group still wins, byte-for-byte.
-    const selfId = html.match(/"posting(?:Id|_id)":"?(\d+)/)?.[1];
-    let best: { host: string; prefix: string; ids: string[] } | null = null;
-    for (const [prefix, g] of groups) {
-      const isSelf = selfId ? prefix.includes(selfId) : false;
-      const bestIsSelf = best && selfId ? best.prefix.includes(selfId) : false;
-      if (
-        !best ||
-        (isSelf && !bestIsSelf) ||
-        (isSelf === bestIsSelf && g.ids.length > best.ids.length)
-      ) {
-        best = { host: g.host, prefix, ids: g.ids };
-      }
-    }
-    if (!best) return [];
-    return best.ids.map(
-      (id) => `https://${best!.host}/avisos/${best!.prefix}/1200x1200/${id}.jpg`,
+    const own = pickOwnGallery(html, groups, url);
+    if (!own) return [];
+    return own.group.ids.map(
+      (id) => `https://${own.group.host}/avisos/${own.prefix}/1200x1200/${id}.jpg`,
     );
   }
 
@@ -163,7 +126,7 @@ export class Inmuebles24Scraper implements ListingScraper {
     // `[^}]*?` (not `.*?`) keeps `amount` inside the SAME JSON object as
     // `isoCode`, so a later object's amount can't leak across `}` boundaries.
     // `[\d.]+` keeps decimal amounts (e.g. 250000.50) that a bare `\d+` drops.
-    const m = html.match(/"isoCode":"([A-Z]{3})"[^}]*?"amount":([\d.]+),"formattedAmount"/);
+    const m = html.match(/"isoCode":"([A-Z]{3})"[^}]{0,300}?"amount":([\d.]+),"formattedAmount"/);
     if (!m) return {};
     const currency = m[1]!;
     const amount = Number(m[2]);
@@ -187,7 +150,7 @@ export class Inmuebles24Scraper implements ListingScraper {
     return undefined;
   }
 
-  private static parseFromJson(html: string): ScrapedListing | null {
+  private static parseFromJson(html: string, url?: string): ScrapedListing | null {
     const PROPERTY_TYPES: Record<string, ScrapedListing['propertyType']> = {
       Apartment: 'apartment',
       House: 'house',
@@ -196,11 +159,9 @@ export class Inmuebles24Scraper implements ListingScraper {
     };
 
     let realty: Record<string, unknown> | null = null;
-    for (const m of html.matchAll(
-      /<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g,
-    )) {
+    for (const block of jsonLdBlocks(html)) {
       try {
-        const j = JSON.parse(m[1]!.trim()) as Record<string, unknown>;
+        const j = JSON.parse(block.trim()) as Record<string, unknown>;
         const t = String(j['@type'] ?? '');
         if (t in PROPERTY_TYPES || /Apartment|House|Residence/.test(t)) {
           realty = j;
@@ -211,7 +172,7 @@ export class Inmuebles24Scraper implements ListingScraper {
       }
     }
 
-    const photos = Inmuebles24Scraper.extractCdnPhotos(html);
+    const photos = Inmuebles24Scraper.extractCdnPhotos(html, url);
     if (!realty && photos.length === 0) return null;
 
     const { priceCents, currency } = Inmuebles24Scraper.extractJsonPrice(html);
@@ -224,12 +185,12 @@ export class Inmuebles24Scraper implements ListingScraper {
 
     // Merge DOM extras (mantenimiento, amenities, parking, floor) into
     // the JSON parse — JSON values win for core fields, DOM fills gaps.
-    const dom = Inmuebles24Scraper.parseFromDom(html);
+    const dom = Inmuebles24Scraper.parseFromDom(html, url);
 
-    // mantenimiento as a recurring fee (monthly, MXN)
-    const mantenimientoCents = parseMantenimientoCents(html);
-    const fees = mantenimientoCents
-      ? [{ key: 'mantenimiento', amountCents: mantenimientoCents, currency: currency ?? dom.currency ?? 'MXN', cadence: 'monthly' as const }]
+    // Billed in pesos even when the home is priced in dollars.
+    const mantenimiento = labelledFee(html, 'mantenimiento', 'MXN');
+    const fees = mantenimiento
+      ? [{ key: 'mantenimiento', ...mantenimiento, cadence: 'monthly' as const }]
       : undefined;
 
     return {
@@ -241,6 +202,7 @@ export class Inmuebles24Scraper implements ListingScraper {
       operationType: Inmuebles24Scraper.extractOperationType(html),
       priceCents: priceCents ?? dom.priceCents,
       currency: currency ?? dom.currency,
+      pricePeriod: priceCents == null ? dom.pricePeriod : undefined,
       beds: num(realty?.numberOfBedrooms) ?? dom.beds,
       baths: num(realty?.numberOfBathroomsTotal) ?? dom.baths,
       m2: num(floorSize?.value) ?? dom.m2,
@@ -250,14 +212,14 @@ export class Inmuebles24Scraper implements ListingScraper {
       age: dom.age,
       amenities: dom.amenities,
       disposition: rooms ? `${rooms} recámaras` : dom.disposition,
-      expensasCents: mantenimientoCents, // mapped to legacy field
+      expensasCents: mantenimiento?.amountCents, // mapped to legacy field
       fees,
       descriptionLong: strip(realty?.description as string | undefined) ?? dom.descriptionLong,
       photos,
     };
   }
 
-  private static parseFromDom(html: string): ScrapedListing {
+  private static parseFromDom(html: string, url?: string): ScrapedListing {
     const address =
       strip(html.match(ADDR_RE)?.[1]) ??
       strip(html.match(TITLE_FALLBACK)?.[1]) ??
@@ -266,15 +228,13 @@ export class Inmuebles24Scraper implements ListingScraper {
     const priceRaw =
       strip(html.match(PRICE_RE)?.[1]) ??
       strip(html.match(ALT_PRICE_RE)?.[1]);
-    const { priceCents, currency } = priceRaw
-      ? parsePriceParts(priceRaw)
-      : { priceCents: undefined, currency: undefined };
+    const { priceCents, currency, pricePeriod } = readPortalPrice(priceRaw, 'MXN');
 
     const beds = asNumber(html.match(BEDS_RE)?.[1]);
     const baths = asNumber(html.match(BATHS_RE)?.[1]);
 
     const sqmTotalMatch = html.match(SQM_TOTAL_RE);
-    const sqmPlainMatch = html.match(/(\d+(?:[.,]\d+)?)\s*m[²2]/i);
+    const sqmPlainMatch = html.match(/(?<![\d.,])(\d[\d.,]{0,15})\s*m[²2]/i);
     const m2 = parseAreaM2(sqmTotalMatch?.[1]) ?? parseAreaM2(sqmPlainMatch?.[1]);
     const m2Covered = parseAreaM2(html.match(SQM_COVERED_RE)?.[1]);
 
@@ -287,17 +247,17 @@ export class Inmuebles24Scraper implements ListingScraper {
     const ageMatch = html.match(AGE_RE);
     const age = ageMatch ? strip(ageMatch[1]) : undefined;
 
-    const mantenimientoCents = parseMantenimientoCents(html);
+    const mantenimiento = labelledFee(html, 'mantenimiento', 'MXN');
 
     // Neighborhood from comma-separated address parts (2nd segment)
     const addressParts = address.split(',').map((s) => s.trim());
     const neighborhood = addressParts.length >= 2 ? addressParts[1] : undefined;
 
     // Amenities
-    const amenitiesBlockMatch = html.match(AMENITIES_BLOCK_RE);
+    const amenitiesBlock = blockAfter(html, AMENITIES_BLOCK_RE, '</div>');
     const amenities: string[] = [];
-    if (amenitiesBlockMatch?.[1]) {
-      for (const m of amenitiesBlockMatch[1].matchAll(AMENITY_ITEM_RE)) {
+    if (amenitiesBlock) {
+      for (const m of amenitiesBlock.matchAll(AMENITY_ITEM_RE)) {
         const name = strip(m[1]);
         if (name) amenities.push(name);
       }
@@ -311,10 +271,10 @@ export class Inmuebles24Scraper implements ListingScraper {
     // fallback also anchors to /avisos/, keeps ONE size per photo id, and drops
     // UI chrome / agency logos — the old broad src/data-src/JSON-LD regexes
     // returned each photo 6-7× plus non-listing assets.
-    const photos = Inmuebles24Scraper.extractCdnPhotos(html);
+    const photos = Inmuebles24Scraper.extractCdnPhotos(html, url);
 
-    const fees = mantenimientoCents
-      ? [{ key: 'mantenimiento', amountCents: mantenimientoCents, currency: currency ?? 'MXN', cadence: 'monthly' as const }]
+    const fees = mantenimiento
+      ? [{ key: 'mantenimiento', ...mantenimiento, cadence: 'monthly' as const }]
       : undefined;
 
     return {
@@ -323,6 +283,7 @@ export class Inmuebles24Scraper implements ListingScraper {
       neighborhood,
       priceCents,
       currency,
+      pricePeriod,
       beds,
       baths,
       m2,
@@ -330,7 +291,7 @@ export class Inmuebles24Scraper implements ListingScraper {
       parkingSpots,
       floor,
       age,
-      expensasCents: mantenimientoCents,
+      expensasCents: mantenimiento?.amountCents,
       fees,
       amenities: amenities.length > 0 ? amenities : undefined,
       descriptionLong,
@@ -338,13 +299,13 @@ export class Inmuebles24Scraper implements ListingScraper {
     };
   }
 
-  async scrape(url: string): Promise<ScrapedListing> {
+  async scrape(url: string): Promise<NormalizedListing> {
     const html = await fetchUnlockedHtml(url, { country: 'MX', languages: ['es-MX', 'es'] });
     const probe = Inmuebles24Scraper.parseFromJson(html);
     console.log(
       `[inmuebles24] unlocked ${html.length} bytes; challenge=${isChallengePage(html)} ` +
         `address=${probe?.address ? 'yes' : 'no'} photos=${probe?.photos.length ?? 0}`,
     );
-    return usableListingOrThrow(html, Inmuebles24Scraper.parseHtml, 'inmuebles24');
+    return usableListingOrThrow(html, (page) => Inmuebles24Scraper.parseHtml(page, url), 'inmuebles24');
   }
 }

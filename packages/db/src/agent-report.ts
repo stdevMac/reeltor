@@ -11,11 +11,13 @@
  * phone number (channel 'whatsapp') although they came from the web. A future channel (a portal webhook, a CTWA ad click) shows up as its own
  * row with no code change here and no market privileged over another.
  */
-import { and, count, desc, eq, gte, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { db } from './client';
 import { conversations, leads, viewings } from './schema';
-import { aggregateRecordPredicate, resolveWorkspaceScope } from './workspace-scope';
+import { visibleConversationsPredicate, visibleLeadsPredicate } from './lead-visibility';
+import { resolveWorkspaceScope } from './workspace-scope';
 import {
+  BOOKED_VIEWING,
   loadFirstResponseSamples,
   summarizeSpeedToLead,
   type SpeedToLead,
@@ -65,7 +67,8 @@ export async function loadAgentReport(
 ): Promise<AgentReport> {
   const scope = await resolveWorkspaceScope(userId);
   const leadWindow = and(
-    aggregateRecordPredicate(scope, leads),
+    await visibleLeadsPredicate(scope),
+    isNull(leads.mergedIntoLeadId),
     gte(leads.createdAt, opts.since),
     lt(leads.createdAt, opts.until),
   );
@@ -79,6 +82,7 @@ export async function loadAgentReport(
         leads: count(),
         withViewing: sql<number>`count(*) FILTER (WHERE EXISTS (
           SELECT 1 FROM ${viewings} WHERE ${viewings.conversationId} = ${leads.conversationId}
+            AND ${inArray(viewings.status, BOOKED_VIEWING)}
         ))::int`,
       })
       .from(leads)
@@ -91,7 +95,8 @@ export async function loadAgentReport(
       .from(viewings)
       .where(
         and(
-          aggregateRecordPredicate(scope, viewings),
+          await visibleConversationsPredicate(scope, viewings),
+          inArray(viewings.status, BOOKED_VIEWING),
           gte(viewings.createdAt, opts.since),
           lt(viewings.createdAt, opts.until),
         ),
@@ -104,7 +109,7 @@ export async function loadAgentReport(
       .from(viewings)
       .where(
         and(
-          aggregateRecordPredicate(scope, viewings),
+          await visibleConversationsPredicate(scope, viewings),
           isNotNull(viewings.outcome),
           gte(viewings.startAt, opts.since),
           lt(viewings.startAt, opts.until),

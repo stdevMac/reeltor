@@ -21,13 +21,16 @@ import {
   agentProfile,
   listingEvents,
   listings,
+  BOOKED_VIEWING,
   conversations,
   messages,
   ownerReports,
   users,
   viewings,
+  liveAppUrl,
 } from '@reeltor/db';
-import { and, eq, gte, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
+import { messageDeliveredSql, messageKindIn } from '@reeltor/db/message-kind';
 import { getMessages, isLocale, type Locale } from '@reeltor/i18n';
 import {
   createLlmClientAsync,
@@ -40,8 +43,8 @@ import { localWeekStart } from './weekly-digest.js';
 
 /** Agent-local hour for the Monday send. Matches the weekly digest. */
 export const OWNER_REPORT_HOUR = 9;
-/** Never generate more than this many reports for one agent in one run. */
-export const OWNER_REPORT_MAX_LISTINGS = 10;
+/** Listings past this many get their numbers without the paid paragraph. */
+export const OWNER_REPORT_MAX_COMMENTARIES = 10;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 function normalizeLocale(locale: string | null | undefined): Locale {
@@ -170,7 +173,7 @@ export async function runOwnerReportSweep(
       const since = new Date(now.getTime() - WEEK_MS);
       const rendered: RenderedReport[] = [];
 
-      for (const listing of agent.listings.slice(0, OWNER_REPORT_MAX_LISTINGS)) {
+      for (const listing of agent.listings) {
         const stats = await deps.loadStats(agent.userId, listing, {
           since,
           until: now,
@@ -188,7 +191,10 @@ export async function runOwnerReportSweep(
         listingCount++;
         let commentary: string | null = null;
         let reportCost = 0;
-        if (costUsd < deps.runBudgetUsd) {
+        if (
+          rendered.length < OWNER_REPORT_MAX_COMMENTARIES &&
+          costUsd < deps.runBudgetUsd
+        ) {
           const gen = await deps.generateCommentary(stats, normalizeLocale(agent.locale));
           costUsd += gen.costUsd;
           reportCost = gen.costUsd;
@@ -233,7 +239,16 @@ async function listAgents(): Promise<OwnerReportAgent[]> {
     .from(listings)
     .innerJoin(users, eq(users.id, listings.userId))
     .innerJoin(agentProfile, eq(agentProfile.userId, listings.userId))
-    .where(and(eq(listings.ownerReportEnabled, true), isNotNull(agentProfile.timezone)));
+    .where(
+      and(
+        eq(listings.ownerReportEnabled, true),
+        // The Reports page only lists these, so only these can be switched off.
+        eq(listings.status, 'active'),
+        eq(listings.isSample, false),
+        isNotNull(agentProfile.timezone),
+      ),
+    )
+    .orderBy(desc(listings.createdAt), listings.id);
 
   const byUser = new Map<string, OwnerReportAgent>();
   for (const r of rows) {
@@ -266,7 +281,7 @@ export function makeDefaultOwnerReportDeps(): OwnerReportSweepDeps {
     now: () => new Date(),
     runBudgetUsd: Number(process.env.OWNER_REPORT_RUN_BUDGET_USD ?? '1') || 1,
     listAgents,
-    loadStats: async (userId, listing, window) => {
+    loadStats: async (_userId, listing, window) => {
       const [viewsRow] = await db
         .select({ c: sql<number>`count(*)::int` })
         .from(listingEvents)
@@ -278,6 +293,7 @@ export function makeDefaultOwnerReportDeps(): OwnerReportSweepDeps {
             lt(listingEvents.occurredAt, window.until),
           ),
         );
+      // Whoever in the team handled the buyer or the visit.
       const sinceIso = window.since.toISOString();
       const untilIso = window.until.toISOString();
       const [enquiryRow] = await db
@@ -286,15 +302,14 @@ export function makeDefaultOwnerReportDeps(): OwnerReportSweepDeps {
           answered: sql<number>`count(*) FILTER (WHERE (
             SELECT count(*) FROM messages m2
             WHERE m2.conversation_id = conversations.id
-              AND m2.direction = 'out'
-              AND COALESCE(m2.ai_meta->>'source', '') IN ('ai_assist', 'web_chat')
+              AND ${messageKindIn(['ai'], 'm2')}
+              AND ${messageDeliveredSql('m2')}
               AND m2.created_at >= ${sinceIso}::timestamptz AND m2.created_at < ${untilIso}::timestamptz
           ) > 0)::int`,
         })
         .from(conversations)
         .where(
           and(
-            eq(conversations.userId, userId),
             eq(conversations.listingId, listing.listingId),
             eq(conversations.isDemo, false),
             eq(conversations.pendingContact, false),
@@ -311,8 +326,8 @@ export function makeDefaultOwnerReportDeps(): OwnerReportSweepDeps {
         .from(viewings)
         .where(
           and(
-            eq(viewings.userId, userId),
             eq(viewings.listingId, listing.listingId),
+            inArray(viewings.status, BOOKED_VIEWING),
             gte(viewings.createdAt, window.since),
             lt(viewings.createdAt, window.until),
           ),
@@ -366,6 +381,6 @@ export function makeDefaultOwnerReportDeps(): OwnerReportSweepDeps {
       return { commentary: res.commentary, costUsd: res.costUsd };
     },
     sendEmail: async (args) => sendComposedEmail({ ...args, promotional: false }),
-    appUrl: process.env.APP_URL ?? 'http://localhost:3000',
+    appUrl: liveAppUrl(),
   };
 }

@@ -39,6 +39,7 @@ const TRANSITIONS: TransitionMap = {
   },
   taken_over: {
     AGENT_HANDED_BACK: 'auto',
+    AGENT_RESUMED: 'auto',
     AGENT_PAUSED: 'paused',
     AGENT_TOOK_OVER: 'taken_over',
     BUYER_OPTED_OUT: 'opted_out',

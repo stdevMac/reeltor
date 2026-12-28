@@ -51,6 +51,9 @@ export const NOTIFICATION_JOBS = {
   VIEWING_NOTIFICATION: 'viewing.notification',
   CALENDAR_EVENT_SYNC: 'calendar.event-sync',
   MESSAGING_OUTBOUND: 'messaging.outbound',
+  // Not a kind of MESSAGING_OUTBOUND: a v1.4 worker sends whatever text such a
+  // job carries, but fails an unknown job name, which leaves it for a retry.
+  MESSAGING_THREAD_RESUME: 'messaging.thread-resume',
   MESSAGING_DEFERRED_ESCALATION: 'messaging.deferred-escalation',
   SWEEP_OWNER_REPORT: 'sweep.owner-report',
   SWEEP_WA_HEALTH_ALARM: 'sweep.wa-health-alarm',

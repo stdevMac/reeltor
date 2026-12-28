@@ -559,7 +559,6 @@ export async function processImportPhotos(
           to: owner.email,
           locale: owner.locale,
           sourceUrl: row.sourceUrl,
-          reason: 'No photos could be downloaded',
         });
       }
     } catch (mailErr) {

@@ -190,4 +190,13 @@ describe('OverridesEditor', () => {
     );
     expect(screen.queryByText('Overrides saved.')).toBeNull();
   });
+
+  it('keeps the date field while a date is typed', () => {
+    renderEditor({
+      initial: [{ localDate: '2026-06-28', kind: 'block', startMinute: null, endMinute: null, label: null }],
+    });
+    const field = screen.getByLabelText('Date');
+    fireEvent.change(field, { target: { value: '2026-01-28' } });
+    expect(screen.getByLabelText('Date')).toBe(field);
+  });
 });

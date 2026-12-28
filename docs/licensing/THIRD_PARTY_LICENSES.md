@@ -32,6 +32,7 @@ the complete per-version dependency table.
 | `qrcode` | `apps/web`, `packages/media` | MIT | QR code generation for closing cards and flyers |
 | `luxon` | `packages/scheduling` | MIT | DST-safe viewing slot math |
 | `leaflet` | `apps/web` | BSD-2-Clause | Public listing maps and location picker |
+| `libphonenumber-js` | `apps/web` | MIT | Finds phone numbers in web chat messages (server only) |
 | `framer-motion`, `@dnd-kit/*`, `@phosphor-icons/react`, `geist` | `apps/web` | MIT | UI motion, drag-and-drop photo ordering, icons, and web font |
 | `pino`, `tsx`, `undici` | `apps/worker`, `packages/*` | MIT | Structured logging, TypeScript runtime, HTTP client |
 | `@sentry/nextjs`, `@sentry/node` | `apps/web`, `apps/worker` | MIT | Optional error tracking (no-ops when DSN unset) |
