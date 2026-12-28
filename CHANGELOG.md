@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.5.3](https://github.com/stdevMac/reeltor/compare/v1.5.2...v1.5.3) (2026-12-28)
+
+
+### Fixes
+
+* **deps:** bump bullmq from 5.81.6 to 6.9.2 ([#7](https://github.com/stdevMac/reeltor/issues/7)) ([2709d27](https://github.com/stdevMac/reeltor/commit/2709d2769d9717ce32248f599f9558384ec6e68a))
+* **deps:** run the container images and CI on Node 26 ([#20](https://github.com/stdevMac/reeltor/issues/20)) ([58489e4](https://github.com/stdevMac/reeltor/commit/58489e4979f4d0fc99bb0989a1e19fd2dd9cda6a))
+* **deps:** update 18 minor and patch dependencies ([#19](https://github.com/stdevMac/reeltor/issues/19)) ([3440468](https://github.com/stdevMac/reeltor/commit/34404687b53761585475aff9816206c87c41bed5))
+
 ## [1.5.2](https://github.com/stdevMac/reeltor/compare/v1.5.1...v1.5.2) (2026-12-28)
 
 
