@@ -96,6 +96,9 @@ one-shot `migrate` step reuses `reeltor-worker` to execute
 - **Imports**: every portal parser, the generic JSON-LD parser and pasted text
   end in `normalizeListing` (`packages/scrapers/src/scrapers/`), which settles
   currency, rent period, sizes, operation and fees.
+  `pasted-address.ts` finds the street of a pasted ad without a label and takes it
+  out of the public title and description; `pasted-fees.ts` reads HOA, expensas,
+  condomínio and the like.
 - **All persistence via `@reeltor/db`**: Schema in `packages/db/src/schema.ts`
   and SQL migrations under `packages/db/migrations/` are the single source of
   truth.

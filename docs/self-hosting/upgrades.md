@@ -81,6 +81,10 @@ docker compose exec -T worker \
   terrace. The rooftop button is now called "Rooftop" there.
 - **Listing videos need less memory.** On 1.4.0 and older, a render could outgrow the
   worker's 768 MB limit and end as *Failed*. Create those videos again after upgrading.
+- **Pasted ads keep the street private.** Since 1.5.2 a street without a label, such as
+  "Thames 1500, 3° B" or "Welcome to 12 Oak St", goes into the address field and out of
+  the title and description. Listings saved before are not changed: check their public
+  text if the address should stay hidden.
 
 ## Rolling Back a Release
 

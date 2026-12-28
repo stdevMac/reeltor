@@ -1,19 +1,15 @@
-import { randomBytes } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import { NOTE_PREFIX } from './parser';
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 
 /**
- * Returns a 3-char uppercase alphanumeric reply token (base-36 from random
- * bytes). 36^3 = 46,656 combinations. Escalation summaries embed it as
+ * Returns a 3-char uppercase alphanumeric reply token (base-36). 36^3 = 46,656 combinations. Escalation summaries embed it as
  * `[#XYZ]` so the agent can target a specific thread when >1 is escalated.
  */
 export function generateReplyToken(): string {
-  const bytes = randomBytes(3);
   let out = '';
-  for (let i = 0; i < 3; i++) {
-    out += ALPHABET[bytes[i]! % ALPHABET.length];
-  }
+  for (let i = 0; i < 3; i++) out += ALPHABET[randomInt(ALPHABET.length)];
   return out;
 }
 
@@ -50,10 +46,9 @@ export function withoutCodes(text: string, codes: CodeInText[]): string {
   for (const { start, end } of [...codes].sort((a, b) => b.start - a.start)) {
     const before = rest.slice(0, start).replace(/[ \t]+$/, '');
     const first = NOTHING_BEFORE_RE.test(rest.slice(0, start));
-    const after = rest
-      .slice(end)
-      // "#ABC: hello" and "#ABC - hello"
-      .replace(first ? /^(?:\s*[:,.;](?=\s|$)|:|\s+[-–—](?=\s))/ : /^$/, '')
+    const behind = rest.slice(end);
+    // "#ABC: hello" and "#ABC - hello"
+    const after = (first ? behind.replace(/^(?:\s*[:,.;](?=\s|$)|:|\s+[-–—](?=\s))/, '') : behind)
       .replace(/^[ \t]+/, '');
     const joined = before === '' || /\n$/.test(before) || /^(?:\n|$)/.test(after);
     rest = before + (joined ? '' : ' ') + after;
